@@ -447,7 +447,7 @@ void volt_end_lower(void)
     flags_zc(OB(HOPPERS_LAST, O_FLAGS) == 0, 0);
 }
 
-static const Gate gate = { 0x0BFC, 0x0BFE, 0x0C00, 0x11, 6, 6, 0x11, 0x10 };
+static const Gate gate = { 0x0BFC, 0x0BFE, 0x0C00, 0x11, 6, 6, 0x11, 0x10, 8 };
 
 // @lift 2FB0:1762 far overlay=VOLT
 /* event: the gate before the boss's corridor */

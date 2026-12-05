@@ -56,8 +56,9 @@ uint16_t rol16(uint16_t v, int n);
 void ovl_can_break(uint16_t first, uint16_t last);
 void ovl_sound_8(void);
 /* a gate's variables (its event's step, the tile column and row drawn) and tiles: opening
-   (even steps, odd steps, odd steps with 2 set), closing (even, odd steps) */
-typedef struct { uint16_t step, col, row; uint8_t open_even, open_odd, open_odd2, close_even, close_odd; } Gate;
+   (even steps, odd steps, odd steps with 2 set), closing (even, odd steps); how far the player
+   is walked a frame (8 right, FFF8h left) */
+typedef struct { uint16_t step, col, row; uint8_t open_even, open_odd, open_odd2, close_even, close_odd; uint16_t walk; } Gate;
 int ovl_gate_steps(const Gate *g);
 void ovl_flash_tiles(uint16_t vars);
 /* an overlay's random seed, next drop slot, items (those up to items_dropped are drop slots)

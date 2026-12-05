@@ -384,7 +384,7 @@ void dyna_end_walkers(void)
     flags_zc(OB(WALKERS_LAST, O_FLAGS) == 0, 0);
 }
 
-static const Gate gate = { 0x0B17, 0x0B19, 0x0B1B, 4, 2, 2, 4, 3 };
+static const Gate gate = { 0x0B17, 0x0B19, 0x0B1B, 4, 2, 2, 4, 3, 8 };
 
 // @lift 2FB0:14F4 far overlay=DYNA
 /* event: the gate before the boss's corridor */

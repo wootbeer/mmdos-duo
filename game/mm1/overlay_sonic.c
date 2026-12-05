@@ -461,7 +461,7 @@ void sonic_end_flash(void)
     FLASH_AT = 0;
 }
 
-static const Gate gate = { 0x07DD, 0x07DF, 0x07E1, 6, 8, 7, 6, 5 };
+static const Gate gate = { 0x07DD, 0x07DF, 0x07E1, 6, 8, 7, 6, 5, 8 };
 
 // @lift 2FB0:1354 far overlay=SONIC
 /* event: the gate before the boss's corridor */
