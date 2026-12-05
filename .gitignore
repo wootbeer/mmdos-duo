@@ -6,3 +6,4 @@ rig/rig
 client/mmdos-duo
 client/mmdos-duo.exe
 build-cmake/
+game/*/lifted.c

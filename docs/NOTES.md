@@ -96,3 +96,16 @@ last scancode byte (`538F`):
 | | F10 | leave the stage |
 | | Esc | back to the game |
 | after a game over (loc_CCC5) | C / S | continue / stop |
+
+MM1's stage overlays
+--------------------
+Each MM1 stage has a `.BIN` file of 8086 code that the game loads at 2FB0 and calls through
+five entry points (start position, whether a weapon breaks a block, doors and items, screen
+changes, enemies and the boss); the game writes far pointers to its own routines into the
+overlay in return. They are code that ships with the data files, not in MM.EXE, so they are
+not in the decomp yet. With the rest of MM1 in C, they are the only original code still run.
+
+MM1's setup screen cheat
+------------------------
+Pressing N then D on the setup screen makes Mega Man invincible: `sound_on` |= 2 then ^= 3
+leaves 1, which the game turns into the video flag 8 it tests for damage.

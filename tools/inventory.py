@@ -10,6 +10,7 @@ import glob, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASM = {'mm1': 'decomp/mm1/MM.ASM', 'mm3': 'decomp/mm3/MM3.ASM'}
+ENTRY = {'mm1': 0x5254, 'mm3': 0xD5B3}      # where `start` is
 
 
 def routines(game):
@@ -27,7 +28,7 @@ def routines(game):
         if m:
             if out and out[-1][4] is None:
                 out[-1][4] = i
-            off = int(m.group(2), 16) if m.group(2) else None
+            off = int(m.group(2), 16) if m.group(2) else ENTRY[game]
             out.append([sect, off, m.group(1), i, None])
     if out[-1][4] is None:
         out[-1][4] = len(lines)
