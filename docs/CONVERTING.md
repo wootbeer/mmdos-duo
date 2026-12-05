@@ -43,6 +43,9 @@ void rand_next(void)
     runs the original with no interrupts, so a key never comes and it would hang. Such a routine
     runs as C under `-v` without being compared. Better: do the work in C and hand over to the
     original's wait loop with `jmp_far`, which verifies normally.
+  - Code from an overlay (MM1's stage `.BIN` files, all loaded at 2FB0) names the overlay:
+    `// @lift 2FB0:0123 far overlay=SONIC`. It is used only while the game's loader has said that
+    overlay is loaded, with `lift_overlay("SONIC")`.
   - The function is `void name(void)` and follows within a few lines.
   - Both games link into one program, so a function name must not be used by the other game too.
     When in doubt, give MM1's routines an `mm1_` prefix.

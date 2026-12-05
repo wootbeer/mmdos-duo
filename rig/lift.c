@@ -18,6 +18,21 @@ uint16_t game_dseg;
 static uint16_t code_seg;
 static const Lifted **by_lin;     /* routine at each linear address */
 static const Lifted *table;
+static int ntable;
+static char overlay[16];          /* the overlay loaded now */
+
+void lift_overlay(const char *name)
+{
+    snprintf(overlay, sizeof overlay, "%s", name);
+    if (!by_lin) return;
+    /* the overlay's routines take the place of the last one's */
+    for (int i = 0; i < ntable; i++) if (table[i].fn && table[i].overlay) {
+        uint16_t seg = pc_load_seg + table[i].para;
+        const Lifted **slot = &by_lin[LIN(seg, table[i].off)];
+        if (!strcmp(table[i].overlay, overlay)) *slot = &table[i];
+        else if (*slot == &table[i]) *slot = NULL;
+    }
+}
 static int mode;                 /* 0 off, 1 C, 2 verify */
 static int busy;                 /* running original code for a check: no C */
 static int verifying;            /* running C for a check: no nested checks, no interrupts */
@@ -203,10 +218,12 @@ void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, i
     else memset(by_lin, 0, (1 << 20) * sizeof *by_lin);
     table = t;
     if (n > 4096) { fprintf(stderr, "too many routines\n"); exit(1); }
-    for (int i = 0; i < n; i++) if (t[i].fn) {
+    ntable = n;
+    for (int i = 0; i < n; i++) if (t[i].fn && !t[i].overlay) {
         uint16_t seg = t[i].para == LIFT_CODE ? code_seg : pc_load_seg + t[i].para;
         by_lin[LIN(seg, t[i].off)] = &t[i];
     }
+    overlay[0] = 0;
     mode = m;
     if (strict_flags) flag_mask = F_CF | F_ZF | F_SF | F_OF | F_PF;
     if (lim) limit = lim;
