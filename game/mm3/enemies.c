@@ -1,7 +1,8 @@
 /* enemies.c - Mega Man 3: handlers of the ordinary stage enemies (turrets, walkers, falling
  * blocks, a lift). Each runs once a frame with si = its object: the first time it sets the
  * object up from where the stage placed it, after that it draws it, moves it, fires, and
- * takes the player's hits. di and cx come back as they went in. */
+ * takes the player's hits. di and cx come back as they went in. The list runs only objects
+ * marked present, so the "not present" exits are never taken. */
 #include "actors.h"
 
 /* ---- shared steps ---- */
@@ -46,7 +47,7 @@ static void draw(uint8_t mode) { al = mode; call_asm(ASM_DRAW_OBJECT); }
 static void shift_x(uint16_t d) { obj_left(si) += d; obj_x(si) += d; obj_right(si) = add16_f(obj_right(si), d); }
 static void shift_y(uint16_t d) { obj_top(si) += d; obj_y(si) += d; obj_bottom(si) = add16_f(obj_bottom(si), d); }
 
-/* turn around when it was hit (cl hits; damage table bx): cf = destroyed */
+/* it took cl hits: damage from the table for the current weapon; true (cf) when destroyed */
 static int hit_by_player(uint16_t table)
 {
     bx = table;

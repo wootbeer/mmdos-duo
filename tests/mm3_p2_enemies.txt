@@ -1,0 +1,73 @@
+# Mega Man 3: stage 1 with more enemies put in the free slots 1-5 to the right of the player, who fires at them:
+# a three-shot turret, a leaping ambusher whose area covers him, a thrower, a walker, and a falling block whose
+# map tile is gone. Their energy is set low so they are destroyed
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+2200 down right
+2300 pokew 2833 8339
+2300 pokew 2835 B00
+2300 pokew 2837 1F0
+2300 poke 2840 40
+2300 pokew 2861 9C12
+2300 pokew 2863 AD0
+2300 pokew 2865 1F0
+2300 poke 286E 40
+2300 pokew 287D C00
+2300 pokew 287F 900
+2300 pokew 2881 300
+2300 pokew 2883 100
+2300 pokew 288F 8565
+2300 pokew 2891 AE0
+2300 pokew 2893 1F0
+2300 poke 289C 40
+2300 pokew 28BD 99F0
+2300 pokew 28BF AB0
+2300 pokew 28C1 1F0
+2300 poke 28CA 40
+2300 pokew 28EB 97E9
+2300 pokew 28ED AA0
+2300 pokew 28EF 1F0
+2300 poke 28F8 50
+2300 pokew 28F3 0
+2300 poke 28F2 FF
+2310 tap space
+2322 tap space
+2334 tap space
+2340 poke 283D 1
+2340 poke 286B 1
+2340 poke 2899 1
+2340 poke 28C7 1
+2346 tap space
+2358 tap space
+2370 tap space
+2382 tap space
+2394 tap space
+2406 tap space
+2418 tap space
+2430 tap space
+2442 tap space
+2454 tap space
+2466 tap space
+2478 tap space
+2490 tap space
+2500 tap j
+2502 tap space
+2514 tap space
+2526 tap space
+2538 tap space
+2550 tap space
+2562 tap space
+2574 tap space
+2586 tap space
+2598 tap space
