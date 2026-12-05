@@ -7,7 +7,8 @@ DOS services the games call, written in C (`pc.c`). Time comes from the instruct
 (5 million instructions a second, 60 Hz frames), so every run with the same input is identical.
 
 It is for development: to see what the original does, and to check the C version (`game/`) against it,
-routine by routine. The port does not use it.
+routine by routine. The client (`client/`) uses the PC (`machine.c` registers and memory, `pc.c`,
+`lift.c`, `exepack.c`) but not the interpreter: it links `nocpu.c`, which stops if original code is reached.
 
 ```
 make -C rig
@@ -38,6 +39,8 @@ Left/Right and Enter.
 Environment variables:
 
 - `RIG_COV=file` writes which code-segment offsets ran (one byte each), adding to what is there.
-- `RIG_ASM=1` with `-c` lists where original instructions still run (BIOS stubs left out): what
-  keeps the 8086 core needed.
+- `RIG_ASM=1` with `-c` lists where original instructions still run (none now: with `-c` the EXE
+  is unpacked in C, and the BIOS "ROM" stubs are run in C by `pc_rom_step`).
+- `RIG_STUB=1` with `-c` unpacks the EXE with LINK's stub on the interpreter, as without `-c`.
+- `RIG_UNPACK_CHECK=1` unpacks in C, then with the stub, and compares the machines and times at the entry.
 - `RIG_PROF=1` samples where the time goes.

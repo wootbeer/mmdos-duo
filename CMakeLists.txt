@@ -17,7 +17,8 @@ add_custom_command(
   COMMAND ${Python3_EXECUTABLE} tools/gen_lifted.py mm3
   DEPENDS ${GAME_SRC} tools/gen_lifted.py game/mm1/costs.txt game/mm3/costs.txt
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-set(CORE rig/cpu.c rig/pc.c rig/lift.c)
+# the PC both share; the rig adds the 8086 interpreter (cpu.c), the client runs only C (nocpu.c)
+set(CORE rig/machine.c rig/exepack.c rig/pc.c rig/lift.c)
 
 if(MSVC)
   add_compile_options(/W3 /wd4244 /wd4267 /D_CRT_SECURE_NO_WARNINGS)
@@ -25,7 +26,7 @@ else()
   add_compile_options(-Wall)
 endif()
 
-add_executable(rig rig/main.c ${CORE} ${GAME_SRC} ${LIFTED})
+add_executable(rig rig/main.c rig/cpu.c ${CORE} ${GAME_SRC} ${LIFTED})
 if(NOT WIN32)
   target_link_libraries(rig m)
 endif()
@@ -38,7 +39,7 @@ if(NOT SDL2_FOUND)
   endif()
 endif()
 if(TARGET SDL2::SDL2 OR TARGET PkgConfig::SDL2)
-  add_executable(mmdos-duo WIN32 client/main.c ${CORE} ${GAME_SRC} ${LIFTED})
+  add_executable(mmdos-duo WIN32 client/main.c rig/nocpu.c ${CORE} ${GAME_SRC} ${LIFTED})
   if(TARGET SDL2::SDL2)
     if(TARGET SDL2::SDL2main)
       target_link_libraries(mmdos-duo SDL2::SDL2main)

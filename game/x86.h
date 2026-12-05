@@ -7,8 +7,8 @@
  * segment, M8/M16 for anything else). Converted functions call each other as plain C;
  * calls into code not yet converted go through call_asm() (test rig only).
  *
- * In the test rig this is the emulated CPU. The port provides the same `cpu` without an
- * interpreter.
+ * In the test rig this is the emulated CPU. The client has the same `cpu` (rig/machine.c)
+ * without the interpreter (rig/nocpu.c), so there call_asm() must land on C.
  */
 #ifndef X86_H
 #define X86_H

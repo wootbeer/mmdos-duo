@@ -132,6 +132,23 @@ int main(int argc, char **argv)
     }
     pc_init(argv[1]);
     if (pc_load(argv[2])) { fprintf(stderr, "cannot load %s\n", argv[2]); return 1; }
+    if (getenv("RIG_UNPACK_CHECK")) {
+        /* the C unpacking against LINK's stub run on the interpreter: the same machine at the entry? */
+        void *c = pc_snap_new();
+        if (pc_unpack() != 1) { fprintf(stderr, "not EXEPACKed\n"); return 1; }
+        uint16_t ecs = cpu.s[CS], eip = cpu.ip; uint64_t eic = cpu.icount;
+        pc_snap_take(c);
+        cpu.icount = 0;
+        pc_init(argv[1]);
+        pc_load(argv[2]);
+        while (!(cpu.s[CS] == ecs && cpu.ip == eip)) { pc_step(); pc_service(); }
+        int d = pc_snap_diff(c, 0xFFFF, 20);
+        printf("unpack check: entry %04X:%04X, %d differences, instructions %llu (C) %llu (stub)\n", ecs, eip, d,
+               (unsigned long long)eic, (unsigned long long)cpu.icount);
+        return d || eic != cpu.icount;
+    }
+    /* -c runs no original code at all: the C unpacks the EXE too (RIG_STUB=1: the stub does, as in -v) */
+    if (lmode == 1 && !getenv("RIG_STUB") && pc_unpack() < 0) return 1;
     const Lifted *lt = NULL; int ln = 0;
     if (game && !strcmp(game, "mm3")) { lt = mm3_lifted; ln = mm3_nlifted; lift_init(lt, ln, 0x0000, 0x0000, lmode, strict, lim); }
     else if (game && !strcmp(game, "mm1")) { lt = mm1_lifted; ln = mm1_nlifted; lift_init(lt, ln, 0x0FFA, 0x0FFA, lmode, strict, lim); lift_measure_overlays(0x2FB0, ovl_loaded); }

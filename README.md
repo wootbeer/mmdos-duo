@@ -35,9 +35,10 @@ Playing: the mmdos-duo client
 -----------------------------
 
 `client/` is one SDL2 program for both games: pick one from the list, and it runs as it did on
-DOS, setup screen and all, with PC speaker sound, keyboard and gamepad. For now it runs the
-original code on the test rig's 8086 core, with every routine that has been converted to C
-running as C. As the conversion finishes, the core drops out.
+DOS, setup screen and all, with PC speaker sound, keyboard and gamepad. It is all C: every routine
+of both games, on the test rig's PC (memory, video, timer, keyboard, DOS files) without its 8086
+interpreter. The EXE is unpacked in C at load (`rig/exepack.c`); if original code were ever reached,
+the client stops and prints its address (`rig/nocpu.c`).
 
 ```
 cmake -B build-cmake && cmake --build build-cmake       # or: make -C client
@@ -77,8 +78,9 @@ test rig, call by call (`tools/verify.sh mm3`). See [docs/CONVERTING.md](docs/CO
 | Mega Man | 104 of 104, plus 212 in the five stage overlays | 33, all matching | none |
 | Mega Man 3 | 214 of 214 | 66, all matching | none |
 
-No original game code runs during play in either game; `RIG_ASM=1 rig/rig ... -c` shows only the
-EXEPACK stub, which unpacks the program once at load. The main loops and menus wait with `idle()`
+No original game code runs in either game: `RIG_ASM=1 rig/rig ... -c` shows 0 instructions (the
+EXE is unpacked in C, `rig/exepack.c`, checked against LINK's stub with `RIG_UNPACK_CHECK=1`), and
+the client is built without the 8086 interpreter. The main loops and menus wait with `idle()`
 and are checked by comparing the screens of `rig -c` runs with the original's. MM1's stage overlays
 are converted per overlay (`// @lift 2FB0:xxxx far overlay=SONIC`), swapped in when a stage loads. (`tools/inventory.py mm3` counts 212:
 it cannot place `start`, and 9B11 is the inside of the walker routine 99F0, not a routine.)
@@ -103,7 +105,7 @@ Layout
 | `client/` | The SDL2 program that plays both games |
 | `android/` | The same program as an Android app (Gradle, SDL2) |
 | `game/` | The games converted to C (`game/mm1`, `game/mm3`) |
-| `rig/` | Test rig: an 8086 PC in C that runs the original games and checks the C against them |
+| `rig/` | Test rig: an 8086 PC in C that runs the original games and checks the C against them; the client uses its PC without the interpreter (`cpu.c`) |
 | `tests/` | Input scripts for the rig |
 | `tools/verify.sh`, `tools/inventory.py` | Check the converted routines, list conversion progress |
 | `tools/build.py` | Builds both EXEs (and MM1's overlays) and checks them |

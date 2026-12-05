@@ -1,4 +1,4 @@
-/* cpu.h - 8086 interpreter for the test rig. */
+/* cpu.h - the 8086: registers and memory (machine.c), and the interpreter (cpu.c, the test rig only; the client links nocpu.c). */
 #ifndef CPU_H
 #define CPU_H
 #include <stdint.h>

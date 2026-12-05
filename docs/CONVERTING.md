@@ -101,6 +101,12 @@ tools/verify.sh mm3          # every tests/mm3_*.txt with -v; must end with "0 d
   - A mismatch lists the registers, flags and memory that differ.
   - The first 100 calls of each routine are checked per run (`-n N` to change).
 - `rig/rig ... -c` runs the C for real. Use it to see the game still plays, with screenshots from `-s dir -e N`.
+  It runs no original instruction (`RIG_ASM=1` counts them): the EXE is unpacked in C (`rig/exepack.c`;
+  `RIG_STUB=1` runs LINK's stub instead, `RIG_UNPACK_CHECK=1` compares the two), and BIOS and DOS calls go
+  to the rig's C services directly.
+- The client links the same PC (`rig/machine.c`, `pc.c`, `lift.c`, `exepack.c`) but `rig/nocpu.c` in place of
+  the interpreter `rig/cpu.c`: a `call_asm`, `call_far`, `jmp_far` or interrupt vector that reaches code with
+  no C version stops it with the address. Every such target must be converted (or routed to C).
 - `python3 tools/inventory.py mm3 cov.bin` lists the routines and whether the tests reach them.
   - `cov.bin` comes from running the rig with `RIG_COV=cov.bin`. Runs add to it.
 

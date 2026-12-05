@@ -1,8 +1,9 @@
 /* main.c - mmdos-duo: Mega Man (1990) and Mega Man 3 (1992) for DOS in one SDL2 program.
  *
- * Pick a game, then it runs as it did on DOS, setup screen and all. The games' code is the
- * converted C where it is done, and the original instructions everywhere else, on the same
- * machine core the test rig uses (rig/). The original game files are needed. They are looked
+ * Pick a game, then it runs as it did on DOS, setup screen and all. The games' code is all C
+ * (game/), on the test rig's PC (rig/: memory, video, timer, keyboard, DOS files) but without its
+ * 8086 interpreter: the EXE is unpacked in C and no original instruction runs (rig/nocpu.c stops
+ * with the address if one would). The original game files are needed. They are looked
  * for in the folders given on the command line, then gamefiles/mm1 and gamefiles/mm3 next to
  * the program and in the current folder.
  *
@@ -496,7 +497,7 @@ static int start_game(Game *g)
         snprintf(exe, sizeof exe, "%s/%s", g->dir, low);
     }
     pc_init(g->dir);
-    if (pc_load(exe)) { fprintf(stderr, "cannot load %s\n", exe); return 0; }
+    if (pc_load(exe) || pc_unpack() < 0) { fprintf(stderr, "cannot load %s\n", exe); return 0; }
     lift_init(g->lifted, *g->nlifted, g->code_para, g->data_para, 1, 0, 0);
     pc_speaker = on_speaker;
     spk_n = 0; spk_on = 0; spk_t0 = pc_time_us(); spk_frac = 0;

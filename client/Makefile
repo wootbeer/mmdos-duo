@@ -4,7 +4,7 @@ CFLAGS ?= -O2 -Wall
 PYTHON ?= python3
 SDL_CFLAGS := $(shell sdl2-config --cflags)
 SDL_LIBS := $(shell sdl2-config --libs)
-CORE = ../rig/cpu.c ../rig/pc.c ../rig/lift.c
+CORE = ../rig/machine.c ../rig/nocpu.c ../rig/exepack.c ../rig/pc.c ../rig/lift.c
 GAMESRC = $(filter-out %/lifted.c,$(wildcard ../game/mm1/*.c) $(wildcard ../game/mm3/*.c))
 OUT ?= mmdos-duo
 
