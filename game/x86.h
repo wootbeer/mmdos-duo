@@ -74,8 +74,13 @@ void call_asm(uint16_t off);
 void call_far(uint16_t seg, uint16_t off, int pushf);
 /* leave by jumping to seg:off (a far jmp to an old interrupt handler); the routine's own return is skipped */
 void jmp_far(uint16_t seg, uint16_t off);
-/* time passes as if n instructions ran (only matters where the hardware is timed by the CPU) */
-static inline void spend(int n) { cpu.icount += n; }
+/* time passes as if n instructions ran (only matters where the hardware is timed by the CPU).
+   An interrupt that comes due meanwhile is taken, as it would be between the original's
+   instructions (unless interrupts are off). */
+void spend(int n);
+/* wait for the next interrupt, as the original's busy-waits on a variable an interrupt changes
+   (a key, a timer tick): use it in every such loop, e.g. while (!key) idle(); */
+void idle(void);
 
 #include "lift.h"
 #endif

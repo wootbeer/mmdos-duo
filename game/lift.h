@@ -15,4 +15,7 @@ extern const int mm1_nlifted, mm3_nlifted;
 /* m: 0 off, 1 run the C, 2 check the C against the original */
 void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, int m, int strict_flags, int lim);
 void lift_report(const Lifted *t, int n);
+#include <setjmp.h>
+/* when the program exits to DOS from inside C, longjmp here (with 2) */
+void lift_on_exit(jmp_buf *j);
 #endif

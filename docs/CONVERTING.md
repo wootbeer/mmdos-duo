@@ -92,3 +92,21 @@ A routine the tests never reach can't be checked, so make the tests reach it:
 - Add a script `tests/<game>_<something>.txt` with key presses.
 - Or use `<frame> poke <offset> <value>` / `pokew` lines, which write the game's data segment at a frame. Use them to set lives, the stage or a position, and get to bosses, deaths, menus and endings.
 - If it can't be reached at all, say so in its comment: `/* not reached by the tests */`.
+
+Waiting, and routines that never return
+---------------------------------------
+
+The rig and the client do their per-frame work in a callback the machine calls at every frame
+end (`pc_on_frame`), wherever the program is. So a converted routine may run for as long as the
+original did: the setup screen, the stage select, even the whole main loop.
+
+- A busy-wait on something an interrupt changes (a key, a timer tick) becomes `while (...) idle();`.
+  `idle()` lets time pass until an interrupt has been taken and its handler has run.
+- `spend(n)` lets time pass and takes any interrupt that comes due, as the original would between
+  two instructions.
+- Exiting to DOS from C unwinds to the host with `longjmp` (`lift_on_exit`).
+
+The verifier can't check a routine that waits for a key: it runs the original with interrupts
+off, so the key never comes. Mark those `nocheck`, keep as much of their work as possible in
+separate routines that it can check, and check the rest by running with `-c` and looking at the
+screens.
