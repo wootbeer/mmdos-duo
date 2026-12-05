@@ -1,0 +1,22 @@
+# Mega Man 3: in a stage, F9 pauses until another key (here A after F9 is let go); F10 asks
+# "Exit to DOS?": N goes on, Y leaves the game
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+1900 tap f9
+2000 tap a
+2100 tap f10
+2200 tap space
+2300 tap n
+2400 tap f10
+2500 tap y

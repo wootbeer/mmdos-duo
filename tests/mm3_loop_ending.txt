@@ -1,0 +1,22 @@
+# Mega Man 3: the ending. Wily's stage (all robot masters beaten, poke), then its last boss
+# beaten (pokes: the last part, the boss-beaten sequence at its end): the ending picture waits
+# for Space, then the game exits to DOS
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1300 poke 1957 3F
+1400 tap enter
+1900 tap space
+2400 pokew 1A71 E
+2400 pokew 4E0F 40
+2400 poke 53BB 60
+2800 tap enter
+2900 tap space

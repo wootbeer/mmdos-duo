@@ -1,0 +1,26 @@
+# Mega Man 3: Wily's stage. All six robot masters beaten (poke), Enter on Wily: the picture
+# before it waits for Space (Enter does nothing); in the stage, no lives left (poke) and F10 in the weapon menu: at
+# the game over screen S does nothing in Wily's stage, C continues (the picture again, Space)
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1300 poke 1957 3F
+1400 tap enter
+1800 tap enter
+1900 tap space
+2400 poke 53AB 0
+2450 tap esc
+2500 tap f10
+3000 tap s
+3200 tap c
+3600 tap space
+4100 down right
+4200 up right

@@ -1,0 +1,18 @@
+# Mega Man 3: a stage file that is not there (its name poked to point at other text): the disk
+# prompt, A (abort), the fatal-error screen, a key, and out to DOS through the exit at D881
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1300 pokew 5620 5E2F
+1400 tap right
+1450 tap enter
+1700 tap a
+1900 tap space
