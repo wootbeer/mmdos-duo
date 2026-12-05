@@ -22,6 +22,8 @@ void pc_debug(void);
 void pc_prof_dump(void);
 void pc_service(void);                          /* timer and keyboard interrupts due now */
 extern int (*pc_hook)(void);                    /* called before each instruction; 1 = it ran something instead */
+/* the PC speaker changed: on = gate and data both on, div = PIT channel 2 divisor (1193182 Hz / div) */
+extern void (*pc_speaker)(double us, int on, uint16_t div);
 extern uint16_t pc_load_seg;                    /* where the program was loaded */
 void *pc_snap_new(void);
 void pc_snap_take(void *m);

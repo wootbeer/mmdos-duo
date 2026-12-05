@@ -1,7 +1,7 @@
 Mega Man DOS Duo
 ================
 
-A decomp of the two DOS Mega Man games by Hi-Tech Expressions, and (to come) one PC and Android port that plays both.
+A decomp of the two DOS Mega Man games by Hi-Tech Expressions, their conversion to C, and one program that plays both (SDL2; Android to come).
 
 - **Mega Man** (1990), `MM.EXE`
 - **Mega Man 3: The Robots are Revolting** (1992), `MM3.EXE`
@@ -13,7 +13,7 @@ Status
 
 | Game | Source | Builds to the original | Instructions | Relocations |
 |---|---|---|---|---|
-| Mega Man | `decomp/mm1/MM.ASM` | MM.EXE, SHA-1 `6681f504f208a59bfd29af5eb97c43abfb9d71bd` | 5,740 | 176 |
+| Mega Man | `decomp/mm1/MM.ASM` | MM.EXE, SHA-1 `6681f504f208a59bfd29af5eb97c43abfb9d71bd` | 5,811 | 176 |
 | Mega Man 3 | `decomp/mm3/MM3.ASM` | MM3.EXE, SHA-1 `b3e8eab6c477a9e3466039e4742ed5103e0d8b44` | 10,347 | 24 |
 
 Both games were written in 8086 assembly (MASM), not C, so the decomp is assembly source that builds back to the exact bytes of the shipped executables, EXEPACK and all.
@@ -31,10 +31,43 @@ python tools/build.py
 
 Writes `build/mm1/MM.EXE` and `build/mm3/MM3.EXE` and checks them against the originals. No game files are needed for this.
 
+Playing: the mmdos-duo client
+-----------------------------
+
+`client/` is one SDL2 program for both games: pick one from the list, and it runs as it did on
+DOS, setup screen and all, with PC speaker sound, keyboard and gamepad. For now it runs the
+original code on the test rig's 8086 core, with every routine that has been converted to C
+running as C. As the conversion finishes, the core drops out.
+
+```
+cmake -B build-cmake && cmake --build build-cmake       # or: make -C client
+```
+
+On Windows, give CMake SDL2 from vcpkg or the SDL2 development zip (`-DSDL2_DIR=...\SDL2-2.x\cmake`),
+or build in MSYS2. Put the game files in `gamefiles/mm1` and `gamefiles/mm3` next to the program
+(or in the current folder), or give their folders on the command line. `mmdos-duo mm3` starts a
+game straight away.
+
+| | Keyboard | Gamepad |
+|---|---|---|
+| Move | arrows | d-pad, left stick |
+| Jump | J | A |
+| Fire | Space | B, X |
+| Enter / Esc | Enter / Esc | Start / Back |
+| Game speed | F1 / F2 | |
+| Full screen | F11, Alt+Enter | |
+| Back to the game list | F12 | |
+
+Converting to C
+---------------
+
+Each routine is rewritten in C at its original address and checked against the original in the
+test rig, call by call (`tools/verify.sh mm3`). See [docs/CONVERTING.md](docs/CONVERTING.md).
+
 Game Files
 ----------
 
-Put your game folders in `gamefiles/mm1` and `gamefiles/mm3` (ignored by git). Only the tools that regenerate sources from the originals and the test rig use them.
+Put your game folders in `gamefiles/mm1` and `gamefiles/mm3` (ignored by git). The client, the test rig and the tools that regenerate sources from the originals use them.
 
 | Game | Files |
 |---|---|
@@ -48,8 +81,11 @@ Layout
 |---|---|
 | `decomp/mm1`, `decomp/mm3` | The games' assembly source, and the EXEPACK stub each EXE carries |
 | `decomp/masm.inc` | Macros so NASM writes the same encodings MASM did |
-| `rig/` | Test rig: an 8086 PC in C that runs the original games (development only) |
+| `client/` | The SDL2 program that plays both games |
+| `game/` | The games converted to C (`game/mm1`, `game/mm3`) |
+| `rig/` | Test rig: an 8086 PC in C that runs the original games and checks the C against them |
 | `tests/` | Input scripts for the rig |
+| `tools/verify.sh`, `tools/inventory.py` | Check the converted routines, list conversion progress |
 | `tools/build.py` | Builds both EXEs and checks them |
 | `tools/mz.py` | MZ files and LINK /EXEPACK, unpack and pack |
 | `tools/gen_asm.py`, `tools/gen_stub.py` | Made the first sources from the originals (run once, needs `pip install capstone`) |
@@ -60,3 +96,4 @@ License
 -------
 
 The project's own code and tools are MIT, see [LICENSE](LICENSE). The games remain the property of their rights holders.
+The client's text font is drawn from DejaVu Sans Mono, see [client/FONT-LICENSE](client/FONT-LICENSE).

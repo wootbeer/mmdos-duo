@@ -1,0 +1,17 @@
+/* lift.h - the table of converted routines (game/<game>/lifted.c, generated) */
+#ifndef LIFT_H
+#define LIFT_H
+#include <stdint.h>
+
+/* a converted routine, and how it returns */
+enum { RET_NEAR, RET_FAR, RET_IRET };
+/* para: segment relative to the load segment, or LIFT_CODE for the game's code segment */
+#define LIFT_CODE 0xFFFF
+typedef struct { uint16_t para, off; void (*fn)(void); const char *name; int ret; } Lifted;
+
+extern const Lifted mm1_lifted[], mm3_lifted[];
+extern const int mm1_nlifted, mm3_nlifted;
+/* m: 0 off, 1 run the C, 2 check the C against the original */
+void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, int m, int strict_flags, int lim);
+void lift_report(const Lifted *t, int n);
+#endif
