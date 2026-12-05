@@ -109,7 +109,7 @@ void ega_load_mask(void)
 // @lift 1AAD near
 /* draw tile ah at di in the page (es = A000, write mode 1, ds = data segment), and unless
    masking is off its mask into the data segment's copy. di moves down 16 rows, cx is kept (dx = cx). */
-void ega_draw_tile(void)
+void mm1_ega_draw_tile(void)
 {
     al = 0;
     ax >>= 3;
@@ -139,14 +139,14 @@ void ega_map_tile(void)
     ch = ah;
     dx = 0x3CE; ax = 0x0105; outw(dx, ax);          /* write mode 1 */
     ah = ch;
-    ega_draw_tile();
+    mm1_ega_draw_tile();
     dx = 0x3CE; ax = 0x0005; outw(dx, ax);
 }
 
 // @lift 1B2C near
 /* scroll the view bx pixels right and cx down. On crossing a tile, the page shown is copied
    one tile over into the back page (and the mask copy with it) and the new edge's tiles drawn. */
-void ega_scroll(void)
+void mm1_ega_scroll(void)
 {
     uint16_t sds = ds, ses = es, ssi = si, sdi = di;
     ds = DATA_SEG;
@@ -170,7 +170,7 @@ void ega_scroll(void)
         if (!(D8(scroll_dirs) & 8)) { bx += D16(map_bottom); di += 0x1F80; }
         for (cx = 0x15; cx; cx--) {
             ah = D8(bx);
-            ega_draw_tile();
+            mm1_ega_draw_tile();
             bx++;
             di -= 0x29E;
         }
@@ -180,7 +180,7 @@ void ega_scroll(void)
         if (!(D8(scroll_dirs) & 2)) { bx += 0x14; di += 0x28; }
         for (cx = 0x0D; cx; cx--) {
             ah = D8(bx);
-            ega_draw_tile();
+            mm1_ega_draw_tile();
             flags_add16(bx, D16(map_width));
             bx += D16(map_width);
         }
@@ -244,7 +244,7 @@ void ega_bar(void)
 /* the blit of ega_sprite: spr_width columns by spr_rows rows from ds:si to the page at di,
    each column a mask byte and 4 planes. Masked (the usual), the mask is ANDed with the page's
    tile masks (cs = data segment here), so the sprite goes behind the tiles that have one. */
-void ega_blit_sprite(void)
+void mm1_ega_blit_sprite(void)
 {
     es = 0xA000;
     di += D16(page_show);
@@ -357,7 +357,7 @@ void ega_sprite(void)
         } while (--cx);
         di = d0; si = s0;
     }
-    ega_blit_sprite();
+    mm1_ega_blit_sprite();
 done:
     di = DATA_SEG; ds = di;
     D8(vid_flags) &= ~VF_OPAQUE;
@@ -516,7 +516,7 @@ void ega_redraw(void)
         uint16_t rd = di, rb = bx;
         for (cx = 0x15; cx; cx--) {
             ah = DS8(bx);
-            ega_draw_tile();
+            mm1_ega_draw_tile();
             bx++;
             di -= 0x29E;
         }
@@ -580,7 +580,7 @@ void ega_free(void)
 // @lift 207B near
 /* set up EGA: mode 0Dh, the palette, 42-byte rows, the vertical display end (BFh, 7Fh on a
    VGA), the row offsets, the mirror table and the driver table. cf clear. */
-void ega_init(void)
+void mm1_ega_init(void)
 {
     ds = DATA_SEG;
     ax = 0x000D; dos_int(0x10);

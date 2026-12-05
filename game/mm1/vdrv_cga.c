@@ -111,7 +111,7 @@ void cga_load_mask(void)
 // @lift 2B4C near
 /* draw tile ah at di in the buffer at es (ds = data segment), and unless masking is off its
    mask into the buffer's masks. di moves down 16 rows, cx kept (dx = cx). */
-void cga_draw_tile(void)
+void mm1_cga_draw_tile(void)
 {
     al = 0;
     ax >>= 2;
@@ -139,13 +139,13 @@ void cga_map_tile(void)
     bx = (bx - D16(scroll_tile_y)) << 5;
     di += row_ofs(bx);
     es = D16(page_back);
-    cga_draw_tile();
+    mm1_cga_draw_tile();
 }
 
 // @lift 2BB2 near
-/* scroll the view bx pixels right and cx down (see ega_scroll): copy the shown buffer one
+/* scroll the view bx pixels right and cx down (see mm1_ega_scroll): copy the shown buffer one
    tile over into the back one (and its masks), and draw the new edge. */
-void cga_scroll(void)
+void mm1_cga_scroll(void)
 {
     uint16_t sds = ds, ses = es, ssi = si, sdi = di;
     ds = DATA_SEG;
@@ -176,7 +176,7 @@ void cga_scroll(void)
         if (!(D8(scroll_dirs) & 8)) { bx += D16(map_bottom); di += 0x3F00; }
         for (cx = 0x15; cx; cx--) {
             ah = D8(bx);
-            cga_draw_tile();
+            mm1_cga_draw_tile();
             bx++;
             di -= 0x53C;
         }
@@ -186,7 +186,7 @@ void cga_scroll(void)
         if (!(D8(scroll_dirs) & 2)) { bx += 0x14; di += 0x50; }
         for (cx = 0x0D; cx; cx--) {
             ah = D8(bx);
-            cga_draw_tile();
+            mm1_cga_draw_tile();
             flags_add16(bx, D16(map_width));
             bx += D16(map_width);
         }
@@ -460,7 +460,7 @@ void cga_redraw(void)
         uint16_t rd = di, rb = bx;
         for (cx = 0x15; cx; cx--) {
             ah = DS8(bx);
-            cga_draw_tile();
+            mm1_cga_draw_tile();
             bx++;
             di -= 0x53C;
         }
