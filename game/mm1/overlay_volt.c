@@ -381,10 +381,10 @@ void volt_dropper_f(void)
 
 // @lift 2FB0:1477 near overlay=VOLT
 /* the end of the lower swingers' event: they and two droppers go, two map tiles change, the
-   block gets its energy back */
+   block gets its energy back. (It pushes di but pops si: si is left at di) */
 void volt_end_swingers_low(void)
 {
-    uint16_t sds = ds, ssi = si;
+    uint16_t sds = ds;
     for (uint16_t o = SWINGERS; o <= SWINGERS_LAST; o += OBJ_SIZE) OB(o, O_FLAGS) &= 0x3F;
     OB(DROPPERS, O_FLAGS) &= 0x7F;
     OB(DROPPERS + 0x1C, O_FLAGS) &= 0x7F;
@@ -396,7 +396,7 @@ void volt_end_swingers_low(void)
     MAP8(0x36EA) = al;
     MAP8(0x37DA) = ah;
     C8(BLOCKS + 2) = 1;
-    si = ssi;
+    si = di;
     ds = sds;
 }
 
