@@ -94,13 +94,21 @@ static void verify(const Lifted *l)
 }
 
 static uint8_t *cov;              /* RIG_COV=file: which code offsets ran */
+static uint64_t *asm_ran;         /* RIG_ASM: original instructions run in -c, by linear address */
+static uint64_t asm_total;
 
 static int hook(void)
 {
     if (cov && cpu.s[CS] == code_seg) cov[cpu.ip] = 1;
     if (!mode || busy) return 0;
     const Lifted *l = by_lin[LIN(cpu.s[CS], cpu.ip)];
-    if (!l) return 0;
+    if (!l) {
+        if (asm_ran && !verifying && cpu.s[CS] != 0xF000 && !(cpu.s[CS] == code_seg && cpu.ip == SENTINEL)) {
+            asm_ran[LIN(cpu.s[CS], cpu.ip)]++;
+            asm_total++;
+        }
+        return 0;
+    }
     if (mode == 2 && !verifying && !(l->ret & LIFT_NOCHECK) && checks[IDX(l)] < limit) verify(l);
     else run_c(l);
     return 1;
@@ -205,6 +213,7 @@ void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, i
     if (!snap_a) { snap_a = pc_snap_new(); snap_b = pc_snap_new(); }
     memset(checks, 0, sizeof checks); memset(fails, 0, sizeof fails); memset(skipped, 0, sizeof skipped);
     if (getenv("RIG_COV") && !cov) cov = calloc(1, 65536);
+    if (getenv("RIG_ASM") && !asm_ran) asm_ran = calloc(1 << 20, sizeof *asm_ran);
     pc_hook = mode || cov ? hook : NULL;
 }
 
@@ -216,6 +225,20 @@ void lift_report(const Lifted *t, int n)
         if (f) { uint8_t old[65536]; if (fread(old, 1, 65536, f) == 65536) for (int i = 0; i < 65536; i++) cov[i] |= old[i]; fclose(f); }
         f = fopen(getenv("RIG_COV"), "wb");
         if (f) { fwrite(cov, 1, 65536, f); fclose(f); }
+    }
+    if (asm_ran) {
+        /* what of the original still runs: by place, the most first (BIOS stubs left out) */
+        fprintf(stderr, "original instructions run: %llu\n", (unsigned long long)asm_total);
+        for (int k = 0; k < 25 && asm_total; k++) {
+            uint32_t best = 0;
+            for (uint32_t a = 0; a < (1 << 20); a++) if (asm_ran[a] > asm_ran[best]) best = a;
+            if (!asm_ran[best]) break;
+            long seg = (long)best >> 4;
+            fprintf(stderr, "  %05X (code+%04lX): %llu\n", best, (long)best - ((long)code_seg << 4),
+                    (unsigned long long)asm_ran[best]);
+            (void)seg;
+            asm_ran[best] = 0;
+        }
     }
     if (mode != 2) return;
     int total = 0, bad = 0, used = 0;
