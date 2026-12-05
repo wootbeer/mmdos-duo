@@ -6,11 +6,12 @@ Plan
    so the source can move. Keep `tools/build.py` matching after every change.
 3. **Test rig** - working (`rig/`). Both games run in it from the setup screen into the stages in EGA,
    deterministic, with scripted input and screenshots. Next: check C code against it, function by function.
-4. **C version** - nearly done (`game/`): all but the key-waiting screens and the main loops. Each routine is rewritten in C at its original address and
+4. **C version** - done (`game/`): every routine of both games, MM1's stage overlays included, runs as C;
+   the 8086 core now only unpacks the EXE and holds memory. Next: plain parameters and structures. Each routine was rewritten in C at its original address and
    checked against the original in the rig (`-v`). While the conversion runs, the C keeps the original
    interface (registers, variables at their addresses, `game/x86.h`); once a whole call tree is C, it
    moves to plain parameters and named structures. The assembly decomps stay as they are, for history.
-5. **One client** - working (`client/`) on the 8086 core plus the C; next, the main loops in C so the core can go. Shared platform code on SDL2 (window, EGA/CGA/Tandy/VGA picture, PC speaker sound,
+5. **One client** - working (`client/`) on the 8086 core plus the C; next, drop the 8086 core (load the unpacked image directly) and pace CGA by frames. Shared platform code on SDL2 (window, EGA/CGA/Tandy/VGA picture, PC speaker sound,
    input, timing, file loading), each game's logic on top, pick the game at start.
 6. **Enhancements** - gamepad and remapping, scaling and filters, full screen, Steam Deck,
    Android (touch controls, folder picker), quality of life options, all off by default.
