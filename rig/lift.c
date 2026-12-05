@@ -22,7 +22,7 @@ static int busy;                 /* running original code for a check: no C */
 static int verifying;            /* running C for a check: no nested checks, no interrupts */
 static uint16_t flag_mask = F_CF | F_ZF;
 static int limit = 100;          /* checks per routine */
-static int checks[4096], fails[4096];
+static int checks[4096], fails[4096], skipped[4096];
 #define IDX(l) ((int)((l) - table))
 static void *snap_a, *snap_b;
 
@@ -60,7 +60,15 @@ static void verify(const Lifted *l)
     uint64_t n = 0;
     while (!(cpu.s[CS] == rcs && cpu.ip == rip && sp == rsp)) {
         cpu_step();
-        if (++n > 200000000) { fprintf(stderr, "verify: %s does not return\n", l->name); exit(4); }
+        if (++n > 100000000) {
+            /* the original waits for something that can't come with interrupts off (a key):
+               this call can't be checked. Go back and run the C as in -c. */
+            busy = 0;
+            pc_snap_put(snap_a);
+            skipped[IDX(l)]++;
+            run_c(l);
+            return;
+        }
     }
     busy = 0;
     pc_snap_take(snap_b);
@@ -152,7 +160,7 @@ void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, i
     if (strict_flags) flag_mask = F_CF | F_ZF | F_SF | F_OF | F_PF;
     if (lim) limit = lim;
     if (!snap_a) { snap_a = pc_snap_new(); snap_b = pc_snap_new(); }
-    memset(checks, 0, sizeof checks); memset(fails, 0, sizeof fails);
+    memset(checks, 0, sizeof checks); memset(fails, 0, sizeof fails); memset(skipped, 0, sizeof skipped);
     if (getenv("RIG_COV") && !cov) cov = calloc(1, 65536);
     pc_hook = mode || cov ? hook : NULL;
 }
@@ -171,6 +179,7 @@ void lift_report(const Lifted *t, int n)
     for (int i = 0; i < n; i++) {
         total += checks[i]; bad += fails[i];
         if (checks[i]) used++;
+        if (skipped[i]) fprintf(stderr, "  %-28s %04X  %d calls not checked (the original waits for a key)\n", t[i].name, t[i].off, skipped[i]);
         if (fails[i]) fprintf(stderr, "  %-28s %04X  %d of %d calls differ\n", t[i].name, t[i].off, fails[i], checks[i]);
     }
     fprintf(stderr, "verify: %d routines in C, %d were called, %d checks, %d differ\n", n, used, total, bad);

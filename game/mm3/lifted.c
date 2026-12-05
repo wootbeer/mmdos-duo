@@ -60,6 +60,72 @@ void cga_draw_tile(void);
 void cga_draw_map_tile(void);
 void cga_scroll(void);
 void cga_draw_bar(void);
+void robot_flyer_guard(void);
+void walker_2071(void);
+void walker_21b5(void);
+void walker_mine_layer(void);
+void walker_shooter(void);
+void turret_four_way(void);
+void robot_patroller(void);
+void walker_puncher(void);
+void walker_stop_shoot(void);
+void wanderer_slow(void);
+void wanderer_fast(void);
+void piece_fall(void);
+void piece_slide(void);
+void piece_hop(void);
+void shot_fire_ahead(void);
+void shot_place_if_free(void);
+void shot_place(void);
+void shot_fire_ahead_near(void);
+void shot_place_flashing_if_free(void);
+void shot_place_flashing(void);
+void shot_drop_at(void);
+void shot_hover_launch(void);
+void shot_spread(void);
+void shot_aimed(void);
+void shot_bouncer_if_free(void);
+void shot_bouncer(void);
+void shot_lob(void);
+void shot_straight_move(void);
+void shot_hover_move(void);
+void shot_homing_move(void);
+void shot_ricochet_move(void);
+void shot_falling_move(void);
+void shot_lob_move(void);
+void platform_push_x(void);
+void platform_push_y(void);
+void objects_run(void);
+void restart_camera(void);
+void disk_prompt_show(void);
+void disk_error_handler(void);
+void disk_error_install(void);
+void text_print_cs(void);
+void fatal_file_error(void);
+void level_file_read(void);
+void file_byte(void);
+void file_word(void);
+void file_copy(void);
+void rle_unpack(void);
+void lzw_unwind(void);
+void lzw_read_code(void);
+void lzw_reset(void);
+void lzw_next_byte(void);
+void lzw_next_word(void);
+void lzw_unpack(void);
+void picture_load(void);
+void sprites_load(void);
+void objects_from_map(void);
+void tile_anims_from_map(void);
+void tiles_load(void);
+void obj_clear(void);
+void objects_load(void);
+void map_load(void);
+void spr_flush(void);
+void spr_queue(void);
+void frame_end(void);
+void level_begin(void);
+void text_type_out(void);
 void sound_play(void);
 void map_tile_at(void);
 void apply_friction(void);
@@ -154,6 +220,72 @@ const Lifted mm3_lifted[] = {
     { LIFT_CODE, 0x7721, cga_draw_map_tile, "cga_draw_map_tile", RET_NEAR },
     { LIFT_CODE, 0x7745, cga_scroll, "cga_scroll", RET_NEAR },
     { LIFT_CODE, 0x7889, cga_draw_bar, "cga_draw_bar", RET_NEAR },
+    { LIFT_CODE, 0x9D45, robot_flyer_guard, "robot_flyer_guard", RET_NEAR },
+    { LIFT_CODE, 0x9E7C, walker_2071, "walker_2071", RET_NEAR },
+    { LIFT_CODE, 0x9E87, walker_21b5, "walker_21b5", RET_NEAR },
+    { LIFT_CODE, 0x9E92, walker_mine_layer, "walker_mine_layer", RET_NEAR },
+    { LIFT_CODE, 0x9E9D, walker_shooter, "walker_shooter", RET_NEAR },
+    { LIFT_CODE, 0x9FC3, turret_four_way, "turret_four_way", RET_NEAR },
+    { LIFT_CODE, 0xA085, robot_patroller, "robot_patroller", RET_NEAR },
+    { LIFT_CODE, 0xA220, walker_puncher, "walker_puncher", RET_NEAR },
+    { LIFT_CODE, 0xA390, walker_stop_shoot, "walker_stop_shoot", RET_NEAR },
+    { LIFT_CODE, 0xA4A8, wanderer_slow, "wanderer_slow", RET_NEAR },
+    { LIFT_CODE, 0xA4AF, wanderer_fast, "wanderer_fast", RET_NEAR },
+    { LIFT_CODE, 0xA630, piece_fall, "piece_fall", RET_NEAR },
+    { LIFT_CODE, 0xA68A, piece_slide, "piece_slide", RET_NEAR },
+    { LIFT_CODE, 0xA719, piece_hop, "piece_hop", RET_NEAR },
+    { LIFT_CODE, 0xA7BB, shot_fire_ahead, "shot_fire_ahead", RET_NEAR },
+    { LIFT_CODE, 0xA7E8, shot_place_if_free, "shot_place_if_free", RET_NEAR },
+    { LIFT_CODE, 0xA7EE, shot_place, "shot_place", RET_NEAR },
+    { LIFT_CODE, 0xA828, shot_fire_ahead_near, "shot_fire_ahead_near", RET_NEAR },
+    { LIFT_CODE, 0xA85B, shot_place_flashing_if_free, "shot_place_flashing_if_free", RET_NEAR },
+    { LIFT_CODE, 0xA861, shot_place_flashing, "shot_place_flashing", RET_NEAR },
+    { LIFT_CODE, 0xA89B, shot_drop_at, "shot_drop_at", RET_NEAR },
+    { LIFT_CODE, 0xA8CE, shot_hover_launch, "shot_hover_launch", RET_NEAR },
+    { LIFT_CODE, 0xA934, shot_spread, "shot_spread", RET_NEAR },
+    { LIFT_CODE, 0xA9A2, shot_aimed, "shot_aimed", RET_NEAR },
+    { LIFT_CODE, 0xA9F3, shot_bouncer_if_free, "shot_bouncer_if_free", RET_NEAR },
+    { LIFT_CODE, 0xA9F9, shot_bouncer, "shot_bouncer", RET_NEAR },
+    { LIFT_CODE, 0xAA44, shot_lob, "shot_lob", RET_NEAR },
+    { LIFT_CODE, 0xAA85, shot_straight_move, "shot_straight_move", RET_NEAR },
+    { LIFT_CODE, 0xAB0D, shot_hover_move, "shot_hover_move", RET_NEAR },
+    { LIFT_CODE, 0xAB95, shot_homing_move, "shot_homing_move", RET_NEAR },
+    { LIFT_CODE, 0xAC35, shot_ricochet_move, "shot_ricochet_move", RET_NEAR },
+    { LIFT_CODE, 0xACC7, shot_falling_move, "shot_falling_move", RET_NEAR },
+    { LIFT_CODE, 0xAD36, shot_lob_move, "shot_lob_move", RET_NEAR },
+    { LIFT_CODE, 0xADA8, platform_push_x, "platform_push_x", RET_NEAR },
+    { LIFT_CODE, 0xAE7D, platform_push_y, "platform_push_y", RET_NEAR },
+    { LIFT_CODE, 0xAF83, objects_run, "objects_run", RET_NEAR },
+    { LIFT_CODE, 0xAFAC, restart_camera, "restart_camera", RET_NEAR },
+    { LIFT_CODE, 0xAFBF, disk_prompt_show, "disk_prompt_show", RET_NEAR },
+    { LIFT_CODE, 0xAFED, disk_error_handler, "disk_error_handler", RET_IRET },
+    { LIFT_CODE, 0xB020, disk_error_install, "disk_error_install", RET_NEAR },
+    { LIFT_CODE, 0xB030, text_print_cs, "text_print_cs", RET_NEAR },
+    { LIFT_CODE, 0xB044, fatal_file_error, "fatal_file_error", RET_NEAR },
+    { LIFT_CODE, 0xB0CB, level_file_read, "level_file_read", RET_NEAR },
+    { LIFT_CODE, 0xB13B, file_byte, "file_byte", RET_NEAR },
+    { LIFT_CODE, 0xB168, file_word, "file_word", RET_NEAR },
+    { LIFT_CODE, 0xB194, file_copy, "file_copy", RET_NEAR },
+    { LIFT_CODE, 0xB1C3, rle_unpack, "rle_unpack", RET_NEAR },
+    { LIFT_CODE, 0xB1F3, lzw_unwind, "lzw_unwind", RET_NEAR },
+    { LIFT_CODE, 0xB20A, lzw_read_code, "lzw_read_code", RET_NEAR },
+    { LIFT_CODE, 0xB261, lzw_reset, "lzw_reset", RET_NEAR },
+    { LIFT_CODE, 0xB285, lzw_next_byte, "lzw_next_byte", RET_NEAR },
+    { LIFT_CODE, 0xB32D, lzw_next_word, "lzw_next_word", RET_NEAR },
+    { LIFT_CODE, 0xB33C, lzw_unpack, "lzw_unpack", RET_NEAR },
+    { LIFT_CODE, 0xB344, picture_load, "picture_load", RET_NEAR },
+    { LIFT_CODE, 0xB391, sprites_load, "sprites_load", RET_NEAR },
+    { LIFT_CODE, 0xB42B, objects_from_map, "objects_from_map", RET_NEAR },
+    { LIFT_CODE, 0xB4B8, tile_anims_from_map, "tile_anims_from_map", RET_NEAR },
+    { LIFT_CODE, 0xB4FC, tiles_load, "tiles_load", RET_NEAR },
+    { LIFT_CODE, 0xB55D, obj_clear, "obj_clear", RET_NEAR },
+    { LIFT_CODE, 0xB56B, objects_load, "objects_load", RET_NEAR },
+    { LIFT_CODE, 0xB625, map_load, "map_load", RET_NEAR },
+    { LIFT_CODE, 0xB6B7, spr_flush, "spr_flush", RET_NEAR },
+    { LIFT_CODE, 0xB6FB, spr_queue, "spr_queue", RET_NEAR },
+    { LIFT_CODE, 0xB839, frame_end, "frame_end", RET_NEAR },
+    { LIFT_CODE, 0xB8A5, level_begin, "level_begin", RET_NEAR },
+    { LIFT_CODE, 0xB9CA, text_type_out, "text_type_out", RET_NEAR },
     { LIFT_CODE, 0xBA9B, sound_play, "sound_play", RET_NEAR },
     { LIFT_CODE, 0xBABD, map_tile_at, "map_tile_at", RET_NEAR },
     { LIFT_CODE, 0xBADC, apply_friction, "apply_friction", RET_NEAR },
@@ -188,4 +320,4 @@ const Lifted mm3_lifted[] = {
     { LIFT_CODE, 0xD3C9, text_print, "text_print", RET_NEAR },
     { LIFT_CODE, 0xD40F, setup_draw, "setup_draw", RET_NEAR },
 };
-const int mm3_nlifted = 92;
+const int mm3_nlifted = 158;
