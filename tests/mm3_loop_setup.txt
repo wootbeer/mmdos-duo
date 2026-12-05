@@ -1,0 +1,41 @@
+# Mega Man 3: the setup screen. Up on the first line and Down on the last do nothing, Left/Right
+# stop at the first and last choice, Enter away from "Start Game" does nothing, the hidden keys
+# N then D (invincible, "n") and F three times (retrace wait, "f"). EGA, Animation off, Masking
+# on (off, then on again), Sound on, Joystick off; then the title pictures, a stage, play
+20 tap up
+30 tap left
+40 tap right
+50 tap right
+60 tap right
+70 tap left
+80 tap enter
+90 tap down
+100 tap right
+110 tap right
+120 tap down
+130 tap right
+140 tap left
+150 tap n
+160 tap d
+170 tap f
+180 tap f
+190 tap f
+200 tap down
+210 tap down
+220 tap right
+230 tap down
+240 tap down
+250 tap up
+260 tap down
+300 tap enter
+700 tap space
+1000 tap space
+1300 tap space
+1500 tap left
+1550 tap enter
+2000 down right
+2100 tap j
+2200 tap space
+2300 up right
+2400 down left
+2500 up left

@@ -1,0 +1,29 @@
+# Mega Man 3: game over. No lives left (poke), F10 in the weapon menu kills the player; at
+# the game over screen Space does nothing and S goes to the stage select; a stage again, game
+# over again, and C continues (the stage starts over)
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+1800 poke 53AB 0
+1850 tap esc
+1900 tap f10
+2400 tap space
+2500 tap s
+2800 tap right
+2850 tap enter
+3300 poke 53AB 0
+3350 tap esc
+3400 tap f10
+3950 tap c
+4400 down right
+4500 up right

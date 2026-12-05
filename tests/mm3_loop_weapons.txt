@@ -1,0 +1,49 @@
+# Mega Man 3: the weapon menu (Esc). All weapons won, two energy tanks and little health
+# (pokes): E fills the health; E again with full health and F4 (joystick off) do nothing, Esc
+# goes back; each weapon key P B S W O L T, each followed by a shot; then F10 in the menu (the
+# player dies)
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+1800 poke 1957 3F
+1800 poke 53AC 2
+1800 poke F09 8
+1900 tap esc
+1950 tap e
+2000 tap esc
+2050 tap e
+2100 tap f4
+2150 tap esc
+2200 tap esc
+2250 tap b
+2300 tap space
+2350 tap esc
+2400 tap s
+2450 tap space
+2500 tap esc
+2550 tap w
+2600 tap space
+2650 tap esc
+2700 tap o
+2750 tap space
+2800 tap esc
+2850 tap l
+2900 tap space
+2950 tap esc
+3000 tap t
+3050 tap space
+3100 tap esc
+3150 tap p
+3200 tap space
+3300 tap esc
+3350 tap f10
