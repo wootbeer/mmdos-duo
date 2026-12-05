@@ -3,7 +3,8 @@
  *   rig GAMEDIR EXE [-f FRAMES] [-i SCRIPT] [-s DIR] [-e N] [-t]
  *
  *   -f  frames to run (60 per second of game time), default 600
- *   -i  input script: lines of "<frame> down|up|tap <key>", # comments
+ *   -i  input script: lines of "<frame> down|up|tap <key>", or "<frame> poke|pokew <offset> <value>"
+ *       (hex, in the game's data segment; needs -g) to set up a state for a test. # comments
  *   -s  write a screenshot (PPM) every N frames (-e, default 60) and at the end into DIR
  *   -t  print the text screen at the end (and with each screenshot)
  */
@@ -30,7 +31,7 @@ static const Key keys[] = {
     {"up",72},{"left",75},{"right",77},{"down",80},{NULL,0}
 };
 
-typedef struct { long frame; int down; uint8_t sc; } Ev;
+typedef struct { long frame; int down; uint8_t sc; int poke; uint16_t off, val; } Ev;   /* poke: 1 byte, 2 word */
 static Ev evs[4096]; static int nev;
 
 static int keycode(const char *n)
@@ -45,12 +46,17 @@ static void load_script(const char *path)
     if (!f) { perror(path); exit(1); }
     char line[256];
     while (fgets(line, sizeof line, f)) {
-        long fr; char act[16], key[32];
-        if (line[0] == '#' || sscanf(line, "%ld %15s %31s", &fr, act, key) != 3) continue;
+        long fr; char act[16], key[32]; unsigned o, v;
+        if (line[0] == '#') continue;
+        if (sscanf(line, "%ld %15s %x %x", &fr, act, &o, &v) == 4 && !strncmp(act, "poke", 4)) {
+            evs[nev++] = (Ev){fr, 0, 0, act[4] == 'w' ? 2 : 1, o, v};
+            continue;
+        }
+        if (sscanf(line, "%ld %15s %31s", &fr, act, key) != 3) continue;
         int sc = keycode(key);
         if (!strcmp(act, "tap")) {
-            evs[nev++] = (Ev){fr, 1, sc}; evs[nev++] = (Ev){fr + 8, 0, sc};
-        } else evs[nev++] = (Ev){fr, !strcmp(act, "down"), sc};
+            evs[nev++] = (Ev){fr, 1, sc, 0, 0, 0}; evs[nev++] = (Ev){fr + 8, 0, sc, 0, 0, 0};
+        } else evs[nev++] = (Ev){fr, !strcmp(act, "down"), sc, 0, 0, 0};
     }
     fclose(f);
 }
@@ -94,7 +100,11 @@ int main(int argc, char **argv)
     if (game && !strcmp(game, "mm3")) { lt = mm3_lifted; ln = mm3_nlifted; lift_init(lt, ln, 0x0000, 0x0000, lmode, strict, lim); }
     else if (game && !strcmp(game, "mm1")) { lt = mm1_lifted; ln = mm1_nlifted; lift_init(lt, ln, 0x0FFA, 0x0FFA, lmode, strict, lim); }
     for (long fr = 0; fr < frames; fr++) {
-        for (int i = 0; i < nev; i++) if (evs[i].frame == fr) key_event(evs[i].down ? evs[i].sc : evs[i].sc | 0x80);
+        for (int i = 0; i < nev; i++) if (evs[i].frame == fr) {
+            if (evs[i].poke == 1) SET8(game_dseg, evs[i].off, evs[i].val);
+            else if (evs[i].poke == 2) SET16(game_dseg, evs[i].off, evs[i].val);
+            else key_event(evs[i].down ? evs[i].sc : evs[i].sc | 0x80);
+        }
         if (!pc_run_frame()) { printf("exited at frame %ld\n", fr); break; }
         if (every && fr % every == 0 && fr) shot(dir, fr, text);
     }

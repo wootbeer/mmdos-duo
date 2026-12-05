@@ -195,9 +195,11 @@ class Gen:
                     t = cs.start + imm
                     if not (cs.start <= t < cs.end) or t in covered:
                         continue
-                    # start of a gap, after the end of some flow
+                    # start of a gap, after the end of some flow; or an interrupt handler
+                    # given to DOS (mov dx, handler ... int 21h with ah = 25h), wherever it is
                     prev = max((x for x in self.code if x < t), default=None)
-                    if prev is None or prev + self.code[prev].size != t or not ends_flow(self.code[prev]):
+                    after_flow = prev is not None and prev + self.code[prev].size == t and ends_flow(self.code[prev])
+                    if not after_flow and not (op == 0xBA and self._sets_vector(a)):
                         continue
                     if self._plausible(t, cs, covered):
                         new.append((cs, imm))
@@ -208,6 +210,24 @@ class Gen:
                 self.labels.setdefault(cs.start + o, None)
                 self.calls.add(cs.start + o)
             self.trace(new)
+
+    def _sets_vector(self, a):
+        """The instruction at a is followed (within 3 instructions) by mov ax, 25xxh / mov ah, 25h
+        and int 21h."""
+        seq = []
+        x = a + self.code[a].size
+        for _ in range(4):
+            ins = self.code.get(x)
+            if ins is None:
+                break
+            seq.append(ins.bytes)
+            x += ins.size
+        for k in range(len(seq) - 1):
+            b = seq[k]
+            if ((b[0] == 0xB8 and len(b) == 3 and b[2] == 0x25) or (b[0] == 0xB4 and b[1] == 0x25)) \
+                    and seq[k + 1] == b'\xcd\x21':
+                return True
+        return False
 
     def fill_gaps(self):
         """Inside the code area, an untraced stretch right after a ret/jmp that decodes cleanly

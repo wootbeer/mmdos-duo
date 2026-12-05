@@ -1,0 +1,26 @@
+# Mega Man in TANDY mode: setup (joystick off), title, first stage: walk right, jump, fire
+30 tap right
+45 tap right
+60 tap right
+90 tap down
+102 tap down
+114 tap down
+126 tap down
+138 tap right
+150 tap down
+162 tap enter
+600 tap space
+760 down right
+900 tap j
+1000 tap space
+1100 tap j
+1200 tap space
+1400 up right
+1420 down left
+1500 tap j
+1600 up left
+1650 down right
+1700 tap j
+1800 tap space
+2000 tap j
+2400 up right

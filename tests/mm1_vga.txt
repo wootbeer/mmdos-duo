@@ -1,0 +1,25 @@
+# Mega Man in VGA mode: setup (joystick off), title, first stage: walk right, jump, fire
+30 tap right
+45 tap right
+75 tap down
+87 tap down
+99 tap down
+111 tap down
+123 tap right
+135 tap down
+147 tap enter
+600 tap space
+760 down right
+900 tap j
+1000 tap space
+1100 tap j
+1200 tap space
+1400 up right
+1420 down left
+1500 tap j
+1600 up left
+1650 down right
+1700 tap j
+1800 tap space
+2000 tap j
+2400 up right

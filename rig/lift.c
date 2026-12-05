@@ -15,13 +15,15 @@
 
 uint16_t game_dseg;
 static uint16_t code_seg;
-static const Lifted *by_off[65536];
+static const Lifted **by_lin;     /* routine at each linear address */
+static const Lifted *table;
 static int mode;                 /* 0 off, 1 C, 2 verify */
 static int busy;                 /* running original code for a check: no C */
 static int verifying;            /* running C for a check: no nested checks, no interrupts */
 static uint16_t flag_mask = F_CF | F_ZF;
 static int limit = 100;          /* checks per routine */
-static int checks[65536], fails[65536];
+static int checks[4096], fails[4096];
+#define IDX(l) ((int)((l) - table))
 static void *snap_a, *snap_b;
 
 #define SENTINEL 0xFFFF          /* return address no game code uses */
@@ -69,23 +71,26 @@ static void verify(const Lifted *l)
         if (++n > 200000000) { fprintf(stderr, "verify: C %s does not return\n", l->name); exit(4); }
     }
     verifying = 0;
-    checks[l->off]++;
+    checks[IDX(l)]++;
     if (pc_snap_diff(snap_b, 0, 0)) {
-        fails[l->off]++;
-        if (fails[l->off] <= 3) {
-            fprintf(stderr, "MISMATCH %s (%04X) call %d:\n", l->name, l->off, checks[l->off]);
+        fails[IDX(l)]++;
+        if (fails[IDX(l)] <= 3) {
+            fprintf(stderr, "MISMATCH %s (%04X) call %d:\n", l->name, l->off, checks[IDX(l)]);
             pc_snap_diff(snap_b, flag_mask, 12);
         }
     }
     pc_snap_put(snap_b);
 }
 
+static uint8_t *cov;              /* RIG_COV=file: which code offsets ran */
+
 static int hook(void)
 {
-    if (busy || cpu.s[CS] != code_seg) return 0;
-    const Lifted *l = by_off[cpu.ip];
+    if (cov && cpu.s[CS] == code_seg) cov[cpu.ip] = 1;
+    if (!mode || busy) return 0;
+    const Lifted *l = by_lin[LIN(cpu.s[CS], cpu.ip)];
     if (!l) return 0;
-    if (mode == 2 && !verifying && checks[l->off] < limit) verify(l);
+    if (mode == 2 && !verifying && checks[IDX(l)] < limit) verify(l);
     else run_c(l);
     return 1;
 }
@@ -133,22 +138,36 @@ void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, i
 {
     code_seg = pc_load_seg + code_para;
     game_dseg = pc_load_seg + data_para;
-    for (int i = 0; i < n; i++) by_off[t[i].off] = &t[i];
+    by_lin = calloc(1 << 20, sizeof *by_lin);
+    table = t;
+    if (n > 4096) { fprintf(stderr, "too many routines\n"); exit(1); }
+    for (int i = 0; i < n; i++) if (t[i].fn) {
+        uint16_t seg = t[i].para == LIFT_CODE ? code_seg : pc_load_seg + t[i].para;
+        by_lin[LIN(seg, t[i].off)] = &t[i];
+    }
     mode = m;
     if (strict_flags) flag_mask = F_CF | F_ZF | F_SF | F_OF | F_PF;
     if (lim) limit = lim;
     snap_a = pc_snap_new(); snap_b = pc_snap_new();
-    if (mode) pc_hook = hook;
+    if (getenv("RIG_COV")) cov = calloc(1, 65536);
+    if (mode || cov) pc_hook = hook;
 }
 
 void lift_report(const Lifted *t, int n)
 {
+    if (cov) {
+        /* merge with what an earlier run wrote, so several scripts add up */
+        FILE *f = fopen(getenv("RIG_COV"), "rb");
+        if (f) { uint8_t old[65536]; if (fread(old, 1, 65536, f) == 65536) for (int i = 0; i < 65536; i++) cov[i] |= old[i]; fclose(f); }
+        f = fopen(getenv("RIG_COV"), "wb");
+        if (f) { fwrite(cov, 1, 65536, f); fclose(f); }
+    }
     if (mode != 2) return;
     int total = 0, bad = 0, used = 0;
     for (int i = 0; i < n; i++) {
-        total += checks[t[i].off]; bad += fails[t[i].off];
-        if (checks[t[i].off]) used++;
-        if (fails[t[i].off]) fprintf(stderr, "  %-28s %04X  %d of %d calls differ\n", t[i].name, t[i].off, fails[t[i].off], checks[t[i].off]);
+        total += checks[i]; bad += fails[i];
+        if (checks[i]) used++;
+        if (fails[i]) fprintf(stderr, "  %-28s %04X  %d of %d calls differ\n", t[i].name, t[i].off, fails[i], checks[i]);
     }
     fprintf(stderr, "verify: %d routines in C, %d were called, %d checks, %d differ\n", n, used, total, bad);
 }
