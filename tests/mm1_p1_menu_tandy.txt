@@ -1,0 +1,30 @@
+# Mega Man with the Tandy driver (patched in as in mm1_p1_tandy.txt): the weapon screen (Esc),
+# the cheats there, the joystick, and quitting (F10)
+100 pokew 5277 D6B0
+30 tap right
+45 tap right
+60 tap right
+90 tap down
+102 tap down
+114 tap down
+126 tap down
+138 tap right
+150 tap down
+162 tap enter
+600 tap space
+# Esc: the weapon screen (screen tiles and energy bars straight to the screen).
+# (Times are for tools/verify.sh: with -v the stage comes sooner than in a plain run.)
+640 tap esc
+# with the joystick switched on for a while, F4 recalibrates it
+760 poke 1149 1
+770 tap f4
+820 poke 1149 0
+# F10 refills Mega Man's energy (a bar redrawn)
+860 tap f10
+# P: back to the stage, with the P weapon
+950 tap p
+# the joystick on for a while in the stage (the rig's stick reads as held left)
+1000 poke 1149 1
+1100 poke 1149 0
+# F10 quits: timer and keyboard back, the driver's memory freed
+1300 tap f10
