@@ -29,7 +29,7 @@ Needs Python 3 and [NASM](https://www.nasm.us/) 2.15 or newer. Works the same on
 python tools/build.py
 ```
 
-Writes `build/mm1/MM.EXE` and `build/mm3/MM3.EXE` and checks them against the originals. No game files are needed for this.
+Writes `build/mm1/MM.EXE` (and MM1's five stage overlays, `build/mm1/*.BIN`) and `build/mm3/MM3.EXE` and checks them against the originals. No game files are needed for this.
 
 Playing: the mmdos-duo client
 -----------------------------
@@ -95,7 +95,7 @@ Layout
 
 | Path | What |
 |---|---|
-| `decomp/mm1`, `decomp/mm3` | The games' assembly source, and the EXEPACK stub each EXE carries |
+| `decomp/mm1`, `decomp/mm3` | The games' assembly source, and the EXEPACK stub each EXE carries; `decomp/mm1/overlays` MM1's stage overlays |
 | `decomp/masm.inc` | Macros so NASM writes the same encodings MASM did |
 | `client/` | The SDL2 program that plays both games |
 | `android/` | The same program as an Android app (Gradle, SDL2) |
@@ -103,9 +103,9 @@ Layout
 | `rig/` | Test rig: an 8086 PC in C that runs the original games and checks the C against them |
 | `tests/` | Input scripts for the rig |
 | `tools/verify.sh`, `tools/inventory.py` | Check the converted routines, list conversion progress |
-| `tools/build.py` | Builds both EXEs and checks them |
+| `tools/build.py` | Builds both EXEs (and MM1's overlays) and checks them |
 | `tools/mz.py` | MZ files and LINK /EXEPACK, unpack and pack |
-| `tools/gen_asm.py`, `tools/gen_stub.py` | Made the first sources from the originals (run once, needs `pip install capstone`) |
+| `tools/gen_asm.py`, `tools/gen_stub.py`, `tools/gen_overlay.py` | Made the first sources from the originals (run once, needs `pip install capstone`) |
 | `tools/games.py` | What the tools know about each game |
 | `docs/` | Notes and plan |
 
