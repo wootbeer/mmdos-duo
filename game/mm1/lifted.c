@@ -3,6 +3,6 @@
 
 
 const Lifted mm1_lifted[] = {
-    { 0, 0, 0, 0 },
+    { 0, 0, 0, 0, 0 },
 };
 const int mm1_nlifted = 0;

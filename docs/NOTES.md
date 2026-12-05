@@ -64,3 +64,17 @@ Shared code
 The games share their engine's design (the setup screen, file loading, drawing) but the code was reworked
 between them: Mega Man keeps its variables in the code segment and uses far buffers, Mega Man 3 is a single
 DS = CS segment. Few routines are byte-identical. The sharing will happen in the C version.
+
+MM3's Tandy option
+------------------
+The setup screen offers CGA, EGA and TANDY. The video init table (`loc_5054` in MM3.ASM) is
+indexed by that choice and its TANDY slot points at the CGA routine, so choosing TANDY gives
+the same 4-colour CGA mode 4 picture. A Tandy 16-colour (mode 9) routine is in the program
+(`sub_749A`) but nothing reaches it, and part of it is not even traced as code. It looks like
+Tandy support was started and then dropped for this release. MM1 has a working Tandy mode.
+
+MM1's keyboard handler
+----------------------
+MM1 keeps its keyboard interrupt handler (`sub_code_1668`) among the variables at the start
+of its code segment. `tools/gen_asm.py` finds it from the `mov dx, handler` that goes with
+`int 21h` function 25h (set interrupt vector).

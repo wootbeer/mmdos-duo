@@ -75,5 +75,7 @@ static inline void spend(int n) { cpu.icount += n; }
 
 /* a converted routine, and how it returns */
 enum { RET_NEAR, RET_FAR, RET_IRET };
-typedef struct { uint16_t off; void (*fn)(void); const char *name; int ret; } Lifted;
+/* para: segment relative to the load segment, or LIFT_CODE for the game's code segment */
+#define LIFT_CODE 0xFFFF
+typedef struct { uint16_t para, off; void (*fn)(void); const char *name; int ret; } Lifted;
 #endif

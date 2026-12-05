@@ -1,0 +1,23 @@
+# Mega Man in CGA mode: setup (joystick off), title, first stage: walk right, jump, fire
+45 tap down
+57 tap down
+69 tap down
+81 tap down
+93 tap right
+105 tap down
+117 tap enter
+600 tap space
+760 down right
+900 tap j
+1000 tap space
+1100 tap j
+1200 tap space
+1400 up right
+1420 down left
+1500 tap j
+1600 up left
+1650 down right
+1700 tap j
+1800 tap space
+2000 tap j
+2400 up right

@@ -1,0 +1,20 @@
+# Mega Man 3 in TANDY mode: stage select right, Enter, play
+30 tap right
+45 tap right
+70 tap down
+80 tap down
+90 tap down
+100 tap down
+110 tap right
+120 tap down
+130 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+2200 down right
+2500 tap j
+2600 tap space
+2700 tap j
+2800 up right
