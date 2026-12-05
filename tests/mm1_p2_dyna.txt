@@ -1,0 +1,32 @@
+# dyna stage with its weapon from the start (part 2 tests). The setup screen as mm1_ega,
+# the intro skipped (bosses_beaten 1213h = 40h), then the weapon poked (1215h = 3) and fired.
+# The checks (100 per routine) cover the first 100 frames of the stage, so it all happens early.
+30 tap right
+60 tap down
+72 tap down
+84 tap down
+96 tap down
+108 tap right
+120 tap down
+132 tap enter
+200 poke 1213 40
+600 tap space
+880 tap right
+900 tap enter
+933 pokew 1215 3
+930 down right
+940 tap space
+950 tap space
+962 tap j
+975 tap space
+990 up right
+992 down left
+995 tap space
+1010 tap space
+1020 tap j
+1030 tap space
+1040 up left
+1045 tap space
+1060 tap space
+1080 tap space
+1100 tap space
