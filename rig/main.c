@@ -12,6 +12,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../game/x86.h"
+
+void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, int m, int strict_flags, int lim);
+void lift_report(const Lifted *t, int n);
+extern const Lifted mm3_lifted[]; extern const int mm3_nlifted;
+extern const Lifted mm1_lifted[]; extern const int mm1_nlifted;
 
 typedef struct { const char *name; uint8_t sc; } Key;
 static const Key keys[] = {
@@ -68,16 +74,25 @@ int main(int argc, char **argv)
 {
     if (argc < 3) { fprintf(stderr, "usage: rig GAMEDIR EXE [-f N] [-i SCRIPT] [-s DIR] [-e N] [-t]\n"); return 1; }
     long frames = 600, every = 60; const char *dir = NULL; int text = 0;
+    const char *game = NULL; int lmode = 0, strict = 0, lim = 0;
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "-f") && i + 1 < argc) frames = atol(argv[++i]);
         else if (!strcmp(argv[i], "-i") && i + 1 < argc) load_script(argv[++i]);
         else if (!strcmp(argv[i], "-s") && i + 1 < argc) dir = argv[++i];
         else if (!strcmp(argv[i], "-e") && i + 1 < argc) every = atol(argv[++i]);
         else if (!strcmp(argv[i], "-t")) text = 1;
+        else if (!strcmp(argv[i], "-g") && i + 1 < argc) game = argv[++i];
+        else if (!strcmp(argv[i], "-c")) lmode = 1;
+        else if (!strcmp(argv[i], "-v")) lmode = 2;
+        else if (!strcmp(argv[i], "-vf")) { lmode = 2; strict = 1; }
+        else if (!strcmp(argv[i], "-n") && i + 1 < argc) lim = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-ta")) text = 2;
     }
     pc_init(argv[1]);
     if (pc_load(argv[2])) { fprintf(stderr, "cannot load %s\n", argv[2]); return 1; }
+    const Lifted *lt = NULL; int ln = 0;
+    if (game && !strcmp(game, "mm3")) { lt = mm3_lifted; ln = mm3_nlifted; lift_init(lt, ln, 0x0000, 0x0000, lmode, strict, lim); }
+    else if (game && !strcmp(game, "mm1")) { lt = mm1_lifted; ln = mm1_nlifted; lift_init(lt, ln, 0x0FFA, 0x0FFA, lmode, strict, lim); }
     for (long fr = 0; fr < frames; fr++) {
         for (int i = 0; i < nev; i++) if (evs[i].frame == fr) key_event(evs[i].down ? evs[i].sc : evs[i].sc | 0x80);
         if (!pc_run_frame()) { printf("exited at frame %ld\n", fr); break; }
@@ -85,6 +100,7 @@ int main(int argc, char **argv)
     }
     shot(dir, frames, text);
     pc_debug();
+    if (lt) lift_report(lt, ln);
     pc_prof_dump();
     printf("frames %llu, instructions %llu, mode %02X, CS:IP %04X:%04X\n",
            (unsigned long long)pc_frame(), (unsigned long long)cpu.icount, pc_video_mode(), cpu.s[CS], cpu.ip);

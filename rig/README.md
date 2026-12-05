@@ -6,8 +6,8 @@ EGA, CGA and Tandy video, the timer, PIC, keyboard, joystick and PC speaker port
 DOS services the games call, written in C (`pc.c`). Time comes from the instruction count only
 (5 million instructions a second, 60 Hz frames), so every run with the same input is identical.
 
-It is for development: to see what the original does, and later to check the C version against it.
-The port does not use it.
+It is for development: to see what the original does, and to check the C version (`game/`) against it,
+routine by routine. The port does not use it.
 
 ```
 make -C rig
@@ -22,6 +22,12 @@ rig/rig gamefiles/mm1 gamefiles/mm1/MM.EXE -f 2100 -i tests/mm1_start.txt -s sho
 | `-s DIR` | write screenshots (PPM) into DIR |
 | `-e N` | a screenshot every N frames (and one at the end) |
 | `-t` / `-ta` | print the text screen (and its attributes) with each screenshot |
+
+| `-g mm1\|mm3` | which game, for the options below |
+| `-c` | run the C versions of converted routines (`game/`) in place of the original code |
+| `-v` | verify them: each call runs the original, then the C from the same state, and compares registers, CF/ZF, memory, EGA, timer, keyboard and DOS state. The run carries on from the original's result |
+| `-vf` | as `-v`, comparing all arithmetic flags |
+| `-n N` | checks per routine (default 100) |
 
 Environment: `RIG_TRACE=1` logs every DOS and video BIOS call, `RIG_PROF=1` prints where the time went.
 

@@ -6,8 +6,10 @@ Plan
    so the source can move. Keep `tools/build.py` matching after every change.
 3. **Test rig** - working (`rig/`). Both games run in it from the setup screen into the stages in EGA,
    deterministic, with scripted input and screenshots. Next: check C code against it, function by function.
-4. **C version** - rewrite each game in readable C, function by function, checked against the rig.
-   The assembly decomps stay as they are, for history.
+4. **C version** - in progress (`game/`). Each routine is rewritten in C at its original address and
+   checked against the original in the rig (`-v`). While the conversion runs, the C keeps the original
+   interface (registers, variables at their addresses, `game/x86.h`); once a whole call tree is C, it
+   moves to plain parameters and named structures. The assembly decomps stay as they are, for history.
 5. **One client** - shared platform code on SDL2 (window, EGA/CGA/Tandy/VGA picture, PC speaker sound,
    input, timing, file loading), each game's logic on top, pick the game at start.
 6. **Enhancements** - gamepad and remapping, scaling and filters, full screen, Steam Deck,

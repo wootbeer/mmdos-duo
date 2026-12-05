@@ -7,19 +7,95 @@
 #include <stdlib.h>
 #include <string.h>
 
-static uint8_t mem[0x110000];
+
+typedef struct { uint16_t seg, size; int used; } Block;
+
+/* everything the machine is, so it can be saved and restored (pc_save / pc_restore) */
+typedef struct {
+    uint8_t mem[0x110000];
+    int exited;
+    uint8_t pic_mask, pic_isr, pic_irr;
+    uint16_t pit_div[3], pit_latch[3];
+    int pit_lohi[3], pit_mode[3], pit_wstate[3], pit_rstate[3];
+    double pit0_next;
+    uint8_t port61;
+    uint8_t kq[64]; int kq_n;
+    uint8_t port60;
+    uint16_t bios_keys[32]; int bk_n;
+    int shift_state;
+    uint8_t plane[4][0x10000];
+    uint8_t latch[4];
+    uint8_t seq_idx, seq[8], gc_idx, gc[16], crtc_idx, crtc[32], attr_idx, attr[32];
+    int attr_ff;
+    int vmode;
+    uint64_t frame_no;
+    uint8_t joy_buttons;
+    uint64_t joy_fired;
+    int joy_x, joy_y;
+    Block blocks[64]; int nblocks;
+    int cursor_x, cursor_y;
+    uint16_t psp_seg;
+    double next_frame_us;
+    Cpu cpu;
+    long fpos[32];
+} Machine;
+
+static Machine S;
+#define mem S.mem
+#define exited S.exited
+#define pic_mask S.pic_mask
+#define pic_isr S.pic_isr
+#define pic_irr S.pic_irr
+#define pit_div S.pit_div
+#define pit_latch S.pit_latch
+#define pit_lohi S.pit_lohi
+#define pit_mode S.pit_mode
+#define pit_wstate S.pit_wstate
+#define pit_rstate S.pit_rstate
+#define pit0_next S.pit0_next
+#define port61 S.port61
+#define kq S.kq
+#define kq_n S.kq_n
+#define port60 S.port60
+#define bios_keys S.bios_keys
+#define bk_n S.bk_n
+#define shift_state S.shift_state
+#define plane S.plane
+#define latch S.latch
+#define seq_idx S.seq_idx
+#define seq S.seq
+#define gc_idx S.gc_idx
+#define gc S.gc
+#define crtc_idx S.crtc_idx
+#define crtc S.crtc
+#define attr_idx S.attr_idx
+#define attr S.attr
+#define attr_ff S.attr_ff
+#define vmode S.vmode
+#define frame_no S.frame_no
+#define joy_buttons S.joy_buttons
+#define joy_fired S.joy_fired
+#define joy_x S.joy_x
+#define joy_y S.joy_y
+#define blocks S.blocks
+#define nblocks S.nblocks
+#define cursor_x S.cursor_x
+#define cursor_y S.cursor_y
+#define psp_seg S.psp_seg
+#define next_frame_us S.next_frame_us
 static char gamedir[512];
-static int exited;
+uint16_t pc_load_seg;
+
 
 /* ---------------- time, PIC, PIT ---------------- */
 static double now_us(void) { return cpu.icount * US_PER_INS; }
 double pc_time_us(void) { return now_us(); }
 
-static uint8_t pic_mask, pic_isr, pic_irr;
-static uint16_t pit_div[3] = { 0, 0, 0 }, pit_latch[3];
-static int pit_lohi[3], pit_mode[3], pit_wstate[3], pit_rstate[3];
-static double pit0_next;
-static uint8_t port61;
+
+
+
+
+
 
 static double pit_period_us(int ch) { return (pit_div[ch] ? pit_div[ch] : 65536) * 1e6 / 1193182.0; }
 
@@ -40,10 +116,10 @@ static void check_irqs(void)
 }
 
 /* ---------------- keyboard ---------------- */
-static uint8_t kq[64]; static int kq_n;
-static uint8_t port60;
-static uint16_t bios_keys[32]; static int bk_n;
-static int shift_state;
+
+
+
+
 
 void key_event(uint8_t sc)
 {
@@ -54,11 +130,11 @@ static const char sc_ascii[] =
     "\0\x1b" "1234567890-=\b\tqwertyuiop[]\r\0asdfghjkl;'`\0\\zxcvbnm,./\0*\0 ";
 
 /* ---------------- EGA ---------------- */
-static uint8_t plane[4][0x10000];
-static uint8_t latch[4];
-static uint8_t seq_idx, seq[8], gc_idx, gc[16], crtc_idx, crtc[32], attr_idx, attr[32];
-static int attr_ff;
-static int vmode = 3;
+
+
+
+
+
 
 static const uint8_t ega_default_pal[16] = { 0, 1, 2, 3, 4, 5, 20, 7, 56, 57, 58, 59, 60, 61, 62, 63 };
 
@@ -117,13 +193,13 @@ static void vga_wr(uint32_t a, uint8_t v)
 /* vertical retrace: 60 Hz frames, retrace in the last 1.3 ms */
 #define FRAME_US (1e6 / 60.0)
 #define RETRACE_US 1300.0
-static uint64_t frame_no;
+
 static int in_retrace(void) { double t = now_us(); double f = t - (uint64_t)(t / FRAME_US) * FRAME_US; return f >= FRAME_US - RETRACE_US; }
 
 /* ---------------- ports ---------------- */
-static uint8_t joy_buttons = 0xF0;      /* high nibble: buttons, 1 = up */
-static uint64_t joy_fired;               /* instruction count of the last write to 201h */
-static int joy_x = 40, joy_y = 40;      /* axis timing in port reads (centred) */
+
+
+
 
 static uint8_t in8(uint16_t p)
 {
@@ -225,8 +301,7 @@ static FILE *open_game_file(const char *dosname, const char *mode)
 
 /* ---------------- DOS memory ---------------- */
 #define MEM_TOP 0xA000
-typedef struct { uint16_t seg, size; int used; } Block;
-static Block blocks[64]; static int nblocks;
+
 
 static void mem_init(uint16_t start)
 {
@@ -311,8 +386,8 @@ static void set_zf(int on)
     mem[a] = f; mem[a + 1] = f >> 8;
 }
 
-static int cursor_x, cursor_y;
-static uint16_t psp_seg;
+
+
 
 static void set_mode(int m)
 {
@@ -484,8 +559,10 @@ static void callback(int n)
 void pc_init(const char *dir)
 {
     snprintf(gamedir, sizeof gamedir, "%s", dir);
-    memset(mem, 0, sizeof mem);
-    cpu.mem = mem;
+    memset(&S, 0, sizeof S);
+    vmode = 3; joy_buttons = 0xF0; joy_x = joy_y = 40;
+    next_frame_us = FRAME_US - RETRACE_US;
+    cpu.memory = mem;
     cpu.in8 = in8; cpu.out8 = out8; cpu.callback = callback;
     cpu.rd = vga_rd; cpu.wr = vga_wr; cpu.io_lo = 0xA0000; cpu.io_hi = 0xC0000;
     for (int n = 0; n < 256; n++) {
@@ -522,6 +599,7 @@ int pc_load(const char *path)
     uint16_t largest;
     if (!mem_alloc(want, &psp_seg, &largest)) { if (!mem_alloc(largest, &psp_seg, &largest)) return 3; }
     uint16_t load = psp_seg + 0x10;
+    pc_load_seg = load;
     memcpy(mem + load * 16, buf + hdrp * 16, size);
     for (int i = 0; i < nrel; i++) {
         uint16_t o = buf[relo + i * 4] | buf[relo + i * 4 + 1] << 8, s = buf[relo + i * 4 + 2] | buf[relo + i * 4 + 3] << 8;
@@ -543,9 +621,9 @@ int pc_exited(void) { return exited; }
 uint64_t pc_frame(void) { return frame_no; }
 int pc_video_mode(void) { return vmode; }
 
-static double next_frame_us = FRAME_US - RETRACE_US;
 
-static void service(void)
+
+void pc_service(void)
 {
     double t = now_us();
     if (t >= pit0_next) { irq(0); pit0_next += pit_period_us(0); if (pit0_next < t) pit0_next = t + pit_period_us(0); }
@@ -559,12 +637,14 @@ void pc_run_us(double us)
 {
     double end = now_us() + us;
     while (now_us() < end && !exited) {
-        if (cpu.halted) { cpu.icount += 8; service(); continue; }
+        if (cpu.halted) { cpu.icount += 8; pc_service(); continue; }
+        if (pc_hook && pc_hook()) { pc_service(); continue; }
         cpu_step();
-        service();
+        pc_service();
     }
 }
 
+int (*pc_hook)(void);
 static uint32_t prof[0x10000]; static int prof_on = -1;
 void pc_prof_dump(void)
 {
@@ -575,10 +655,11 @@ int pc_run_frame(void)
 {
     if (prof_on < 0) prof_on = getenv("RIG_PROF") != NULL;
     while (now_us() < next_frame_us && !exited) {
-        if (cpu.halted) { cpu.icount += 8; service(); continue; }
+        if (cpu.halted) { cpu.icount += 8; pc_service(); continue; }
         if (prof_on && !(cpu.icount & 255)) prof[cpu.ip]++;
+        if (pc_hook && pc_hook()) { pc_service(); continue; }
         cpu_step();
-        service();
+        pc_service();
     }
     next_frame_us += FRAME_US;
     frame_no++;
@@ -662,3 +743,97 @@ void pc_debug(void)
     fprintf(stderr, "\nseq2 %02X gc: ", seq[2]); for (int i = 0; i < 9; i++) fprintf(stderr, "%02X ", gc[i]);
     fprintf(stderr, "\npit0 div %d, pic mask %02X isr %02X\n", pit_div[0], pic_mask, pic_isr);
 }
+
+/* the rest uses the Machine fields by their full names */
+#undef mem
+#undef exited
+#undef pic_mask
+#undef pic_isr
+#undef pic_irr
+#undef pit_div
+#undef pit_latch
+#undef pit_lohi
+#undef pit_mode
+#undef pit_wstate
+#undef pit_rstate
+#undef pit0_next
+#undef port61
+#undef kq
+#undef kq_n
+#undef port60
+#undef bios_keys
+#undef bk_n
+#undef shift_state
+#undef plane
+#undef latch
+#undef seq_idx
+#undef seq
+#undef gc_idx
+#undef gc
+#undef crtc_idx
+#undef crtc
+#undef attr_idx
+#undef attr
+#undef attr_ff
+#undef vmode
+#undef frame_no
+#undef joy_buttons
+#undef joy_fired
+#undef joy_x
+#undef joy_y
+#undef blocks
+#undef nblocks
+#undef cursor_x
+#undef cursor_y
+#undef psp_seg
+#undef next_frame_us
+
+/* ---------------- snapshots ---------------- */
+void *pc_snap_new(void) { return malloc(sizeof(Machine)); }
+void pc_snap_take(void *m)
+{
+    S.cpu = cpu;
+    for (int i = 0; i < 32; i++) S.fpos[i] = files[i] ? ftell(files[i]) : -1;
+    memcpy(m, &S, sizeof S);
+}
+void pc_snap_put(const void *m)
+{
+    memcpy(&S, m, sizeof S);
+    cpu.icount = S.cpu.icount; memcpy(cpu.r, S.cpu.r, sizeof cpu.r); memcpy(cpu.s, S.cpu.s, sizeof cpu.s);
+    cpu.ip = S.cpu.ip; cpu.flags = S.cpu.flags; cpu.halted = S.cpu.halted;
+    for (int i = 0; i < 32; i++) if (files[i] && S.fpos[i] >= 0) fseek(files[i], S.fpos[i], SEEK_SET);
+}
+
+/* compare the current machine with a snapshot; prints up to `max` differences, returns how many */
+int pc_snap_diff(const void *ref, uint16_t flag_mask, int max)
+{
+    const Machine *b = ref;
+    int n = 0;
+    S.cpu = cpu;
+    static const char *rn[] = { "ax", "cx", "dx", "bx", "sp", "bp", "si", "di" }, *sn[] = { "es", "cs", "ss", "ds" };
+#define REPORT(...) do { if (n++ < max) fprintf(stderr, "    " __VA_ARGS__); } while (0)
+    for (int i = 0; i < 8; i++) if (cpu.r[i] != b->cpu.r[i]) REPORT("%s %04X, original %04X\n", rn[i], cpu.r[i], b->cpu.r[i]);
+    for (int i = 0; i < 4; i++) if (cpu.s[i] != b->cpu.s[i]) REPORT("%s %04X, original %04X\n", sn[i], cpu.s[i], b->cpu.s[i]);
+    if (cpu.ip != b->cpu.ip) REPORT("ip %04X, original %04X\n", cpu.ip, b->cpu.ip);
+    if ((cpu.flags ^ b->cpu.flags) & flag_mask) REPORT("flags %04X, original %04X\n", cpu.flags & flag_mask, b->cpu.flags & flag_mask);
+    uint32_t stk = LIN(b->cpu.s[SS], b->cpu.r[SP]);            /* below the stack pointer is dead */
+    for (uint32_t a = 0; a < 0x100000; a++)
+        if (S.mem[a] != b->mem[a] && !(a < stk && a + 0x1000 >= stk)) { REPORT("mem %05X %02X, original %02X\n", a, S.mem[a], b->mem[a]); }
+    for (int p = 0; p < 4; p++)
+        for (int a = 0; a < 0x10000; a++)
+            if (S.plane[p][a] != b->plane[p][a]) REPORT("plane %d %04X %02X, original %02X\n", p, a, S.plane[p][a], b->plane[p][a]);
+    if (memcmp(S.latch, b->latch, 4)) REPORT("EGA latches\n");
+    if (memcmp(S.seq, b->seq, sizeof S.seq) || memcmp(S.gc, b->gc, sizeof S.gc) || memcmp(S.crtc, b->crtc, sizeof S.crtc) ||
+        memcmp(S.attr, b->attr, sizeof S.attr) || S.seq_idx != b->seq_idx || S.gc_idx != b->gc_idx || S.crtc_idx != b->crtc_idx ||
+        S.attr_idx != b->attr_idx || S.attr_ff != b->attr_ff) REPORT("EGA registers\n");
+    if (memcmp(S.pit_div, b->pit_div, sizeof S.pit_div) || S.port61 != b->port61) REPORT("timer or speaker\n");
+    if (S.pic_mask != b->pic_mask || S.pic_isr != b->pic_isr || S.pic_irr != b->pic_irr) REPORT("PIC\n");
+    if (S.kq_n != b->kq_n || S.port60 != b->port60 || S.bk_n != b->bk_n) REPORT("keyboard\n");
+    if (S.vmode != b->vmode) REPORT("video mode\n");
+    if (S.nblocks != b->nblocks || memcmp(S.blocks, b->blocks, sizeof S.blocks)) REPORT("DOS memory\n");
+    for (int i = 0; i < 32; i++) if (files[i] && ftell(files[i]) != b->fpos[i]) REPORT("file %d position\n", i);
+    if (S.exited != b->exited) REPORT("exit\n");
+#undef REPORT
+    return n;
+}
+uint8_t *pc_mem(void) { return S.mem; }
