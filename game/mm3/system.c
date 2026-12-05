@@ -1,7 +1,8 @@
 /* system.c - Mega Man 3: random numbers, keyboard, joystick, timer and PC speaker. */
 #include "mm3.h"
 
-/* 5F0A: next random number in ax (dx kept) */
+// @lift 5F0A near
+/* next random number in ax (dx kept) */
 void rand_next(void)
 {
     uint32_t p = (uint32_t)0xE51D * rand_seed;
@@ -11,7 +12,8 @@ void rand_next(void)
     set_cf((uint16_t)p > 0xFFFF - 0x3619);
 }
 
-/* 5F1A: keyboard interrupt. Arrows, Space and J go to input_bits, F1/F2 change the slowdown.
+// @lift 5F1A iret
+/* keyboard interrupt. Arrows, Space and J go to input_bits, F1/F2 change the slowdown.
    Ctrl, Alt and Del go on to the BIOS (so Ctrl+Alt+Del still works). */
 void kb_isr(void)
 {
@@ -46,7 +48,7 @@ void kb_isr(void)
     outb(0x20, 0x20);
 }
 
-/* 5FBA */
+// @lift 5FBA near
 void kb_install(void)
 {
     slowdown = 0;
@@ -58,7 +60,7 @@ void kb_install(void)
     ds = sds;
 }
 
-/* 5FE0 */
+// @lift 5FE0 near
 void kb_restore(void)
 {
     uint16_t sds = ds;
@@ -70,7 +72,8 @@ void kb_restore(void)
     ds = sds;
 }
 
-/* 5FFD: read the joystick four times; di = x, si = y (averaged). Each read times the
+// @lift 5FFD near
+/* read the joystick four times; di = x, si = y (averaged). Each read times the
    one-shots on port 201h by counting loop rounds, so the time spent here is kept exact. */
 void joy_read(void)
 {
@@ -96,7 +99,8 @@ void joy_read(void)
     spend(6);
 }
 
-/* 6046: joystick to input_bits, like the keyboard handler does for keys */
+// @lift 6046 near
+/* joystick to input_bits, like the keyboard handler does for keys */
 void joy_poll(void)
 {
     joy_read();
@@ -114,7 +118,8 @@ void joy_poll(void)
     else { if (!(input_bits & bl)) input_bits |= bl; set_zf(0); }
 }
 
-/* 60AC: the stick is centred now; set the dead zone to a quarter either side */
+// @lift 60AC near
+/* the stick is centred now; set the dead zone to a quarter either side */
 void joy_calibrate(void)
 {
     joy_read();
@@ -125,7 +130,8 @@ void joy_calibrate(void)
     di >>= 2; si >>= 2;
 }
 
-/* 60D8: timer interrupt, 72.8 a second. Plays the current sound on the PC speaker, one
+// @lift 60D8 iret
+/* timer interrupt, 72.8 a second. Plays the current sound on the PC speaker, one
    divisor per tick, and every fourth tick counts a game tick and goes on to the old handler. */
 void timer_isr(void)
 {
@@ -152,7 +158,8 @@ void timer_isr(void)
     ax = sax; bx = sbx;
 }
 
-/* 6124: start the timer at 72.8 Hz (divisor 4000h) with our handler */
+// @lift 6124 near
+/* start the timer at 72.8 Hz (divisor 4000h) with our handler */
 void timer_install(void)
 {
     uint16_t sds = ds;
@@ -170,7 +177,8 @@ void timer_install(void)
     ds = sds;
 }
 
-/* 615F: speaker off, timer back to 18.2 Hz and the old handler */
+// @lift 615F near
+/* speaker off, timer back to 18.2 Hz and the old handler */
 void timer_restore(void)
 {
     uint16_t sds = ds;

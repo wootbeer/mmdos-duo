@@ -1,7 +1,12 @@
 CC ?= cc
 CFLAGS ?= -O2 -Wall
-GAME = $(wildcard ../game/mm1/*.c) $(wildcard ../game/mm3/*.c)
-rig: main.c cpu.c pc.c lift.c cpu.h pc.h ../game/x86.h $(GAME) $(wildcard ../game/*/*.h)
-	$(CC) $(CFLAGS) -o $@ main.c cpu.c pc.c lift.c $(GAME)
+PYTHON ?= python3
+GAMESRC = $(filter-out %/lifted.c,$(wildcard ../game/mm1/*.c) $(wildcard ../game/mm3/*.c))
+OUT ?= rig
+
+$(OUT): main.c cpu.c pc.c lift.c cpu.h pc.h ../game/x86.h $(GAMESRC) $(wildcard ../game/*/*.h) ../tools/gen_lifted.py
+	$(PYTHON) ../tools/gen_lifted.py mm1
+	$(PYTHON) ../tools/gen_lifted.py mm3
+	$(CC) $(CFLAGS) -o $@ main.c cpu.c pc.c lift.c $(GAMESRC) ../game/mm1/lifted.c ../game/mm3/lifted.c
 clean:
 	rm -f rig
