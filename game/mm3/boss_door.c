@@ -130,8 +130,9 @@ out:
 }
 
 // @lift 970E near
-/* object type 25: the door out of the boss room (not reached by the tests). When the boss is
-   beaten and the player touches it: opens, walks him out, closes */
+/* object type 25: the door out of the boss room. When the boss is beaten and the player touches
+   it: opens, walks him out, closes (the stage tests never get there; mm3_p2_exit_door puts one
+   by the player) */
 void exit_door_run(void)
 {
     uint16_t save_di = di, save_cx = cx;

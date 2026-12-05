@@ -5,7 +5,8 @@
 // @lift 80F0 near
 /* a shot hit the breakable tile at map index di (es = map). Counts its hits down; returns cf
    set when it breaks (and counts it in breakables_done if its tile type has bit 20h).
-   Nothing calls it: dead code, reached only by a test that makes it an object handler. */
+   Nothing calls it: dead code, run only by a test that makes it an object handler, and its
+   hit and break paths are not reached by the tests. */
 void breakable_hit(void)
 {
     uint16_t n = breakables_n;
@@ -31,7 +32,8 @@ void breakable_hit(void)
 
 // @lift 8121 near
 /* split the map index the player's shot hit (hit_tile_pos) into row and column, once per new
-   index. ax = the index, dx = the column when split */
+   index. ax = the index, dx = the column when split. Called from the status bar code, which runs
+   as the stage starts, when the index is still 0: the split is not reached by the tests */
 void hit_tile_locate(void)
 {
     ax = hit_tile_pos;
@@ -47,7 +49,7 @@ void hit_tile_locate(void)
 }
 
 // @lift 813F near
-/* an empty handler that clears ax. Nothing calls it (not reached by the tests, but checked by one that makes it a handler) */
+/* an empty handler that clears ax. Nothing calls it; mm3_p2_objects makes it an object handler to check it */
 void handler_zero_ax(void)
 {
     ax = 0;
@@ -55,7 +57,7 @@ void handler_zero_ax(void)
 }
 
 // @lift 8142 near
-/* an empty handler. Nothing calls it (not reached by the tests, but checked by one that makes it a handler) */
+/* an empty handler. Nothing calls it; mm3_p2_objects makes it an object handler to check it */
 void handler_nothing(void)
 {
 }
