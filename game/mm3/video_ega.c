@@ -355,11 +355,11 @@ void ega_blit_sprite(void)
     spr_dst_skip = (uint8_t)(EGA_ROW - spr_cols);
     bx = spr_dst_skip;
     uint8_t rows = spr_rows;
-    if (!(video_flags & (VF_NO_MASKING | VF_SPRITE_OPAQUE))) {
+    int masked = !(video_flags & (VF_NO_MASKING | VF_SPRITE_OPAQUE));
+    if (masked) {
         bx = tiles_seg;
         es = 0xA000;
     }
-    int masked = !(video_flags & (VF_NO_MASKING | VF_SPRITE_OPAQUE));
     do {
         uint8_t c = spr_cols;
         do {
