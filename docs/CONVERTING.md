@@ -37,7 +37,9 @@ void rand_next(void)
 
 - The marker line gives the offset in the code segment and how the routine returns: `near`, `far` or `iret`.
   - A routine in another segment gives that segment too, relative to the load segment: `// @lift 0000:8838 far`.
-  - A routine that waits for a key adds `nocheck` (`// @lift 4A67 near nocheck`). The verifier
+  - If the original routine doesn't return within 100 million instructions under `-v`, it is
+    taken to be waiting for a key: that call is reported as not checked and the C runs instead.
+  - A routine that always waits for a key adds `nocheck` (`// @lift 4A67 near nocheck`). The verifier
     runs the original with no interrupts, so a key never comes and it would hang. Such a routine
     runs as C under `-v` without being compared. Better: do the work in C and hand over to the
     original's wait loop with `jmp_far`, which verifies normally.
