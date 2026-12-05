@@ -1,0 +1,20 @@
+# The stage select in C (main loop tests), EGA, the intro skipped (bosses_beaten 1213h = 40h):
+# right to Dynaman, right again at the edge (nothing), left, right, Enter; his picture, his stage.
+30 tap right
+60 tap down
+72 tap down
+84 tap down
+96 tap down
+108 tap right
+120 tap down
+132 tap enter
+200 poke 1213 40
+600 tap space
+700 tap right
+720 tap right
+740 tap left
+760 tap right
+800 tap enter
+1000 down right
+1100 tap j
+1200 up right

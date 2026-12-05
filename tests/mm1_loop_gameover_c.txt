@@ -1,0 +1,19 @@
+# Game over in C (main loop tests), EGA, the intro stage: lives (1211h) and energy (0A1Dh) poked
+# to 0, he bursts, GAME OVER; S does nothing in the intro stage, C continues: he beams in again
+# with 2 lives, the weapons refilled.
+30 tap right
+60 tap down
+72 tap down
+84 tap down
+96 tap down
+108 tap right
+120 tap down
+132 tap enter
+600 tap space
+700 poke 1211 0
+700 poke 0A1D 0
+820 tap s
+900 tap c
+1000 down right
+1100 tap j
+1200 up right

@@ -1,0 +1,26 @@
+# The setup screen in C (main loop tests), CGA: Animation and Masking OFF, then ON again with
+# left; up at the top and left at the first choice do nothing; Enter away from "Start Game"
+# does nothing; joystick off; start. Title, Space, the intro stage, walk and fire.
+20 tap up
+32 tap left
+44 tap down
+56 tap right
+68 tap right
+80 tap down
+92 tap right
+104 tap left
+116 tap up
+128 tap left
+140 tap enter
+152 tap down
+164 tap down
+176 tap down
+188 tap right
+200 tap down
+212 tap down
+224 tap enter
+600 tap space
+760 down right
+900 tap j
+1000 tap space
+1100 up right

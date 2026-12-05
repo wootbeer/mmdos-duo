@@ -1,0 +1,20 @@
+# Game over in C (main loop tests), EGA, Voltman's stage (the intro skipped): lives (1211h) and
+# energy (0A1Dh) poked to 0, GAME OVER; S goes back to the stage select; Dynaman's stage.
+30 tap right
+60 tap down
+72 tap down
+84 tap down
+96 tap down
+108 tap right
+120 tap down
+132 tap enter
+200 poke 1213 40
+600 tap space
+700 tap enter
+780 poke 1211 0
+780 poke 0A1D 0
+950 tap s
+1050 tap right
+1090 tap enter
+1300 down right
+1400 up right

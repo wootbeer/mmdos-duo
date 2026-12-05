@@ -1,0 +1,20 @@
+# The setup screen in C (main loop tests), VGA (the EGA driver with VGA timing): the N, D
+# cheat (invincible: vid_flags 8), Masking OFF; joystick off. Title, Space, the intro stage,
+# where the dog can't hurt him.
+30 tap right
+42 tap right
+54 tap n
+66 tap d
+78 tap down
+90 tap down
+102 tap right
+114 tap down
+126 tap down
+138 tap right
+150 tap down
+162 tap enter
+600 tap space
+760 down right
+900 tap j
+1000 tap space
+1300 up right
