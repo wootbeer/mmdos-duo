@@ -1,0 +1,280 @@
+# Mega Man 3: stage 1 with objects put in the free slots 1-7 next to the player: a placed item, the empty handlers,
+# the dead breakable-tile routine as a handler, and enemies he shoots so they drop items
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+2200 down right
+2300 pokew 2833 830B
+2300 pokew 2835 A90
+2300 pokew 2837 1F0
+2300 poke 2840 40
+2300 pokew 2861 8338
+2300 poke 286E 40
+2300 pokew 288F 8142
+2300 poke 289C 40
+2300 pokew 28BD 813F
+2300 poke 28CA 40
+2300 pokew 4DFD 1
+2300 pokew 4D67 FFFF
+2300 pokew 28EB 80F0
+2300 poke 28F8 40
+2300 pokew 2919 99E5
+2300 pokew 291B AC0
+2300 pokew 291D 1F0
+2300 poke 2926 40
+2300 pokew 2947 99E5
+2300 pokew 2949 AD8
+2300 pokew 294B 1F0
+2300 poke 2954 40
+2302 poke 2923 1
+2302 poke 2951 1
+2314 tap space
+2326 tap space
+2330 pokew 2919 99E5
+2330 pokew 291B AC0
+2330 pokew 291D 1F0
+2330 poke 2926 40
+2330 pokew 2947 99E5
+2330 pokew 2949 AD8
+2330 pokew 294B 1F0
+2330 poke 2954 40
+2332 poke 2923 1
+2332 poke 2951 1
+2338 tap space
+2350 tap space
+2360 pokew 2919 99E5
+2360 pokew 291B AC0
+2360 pokew 291D 1F0
+2360 poke 2926 40
+2360 pokew 2947 99E5
+2360 pokew 2949 AD8
+2360 pokew 294B 1F0
+2360 poke 2954 40
+2362 poke 2923 1
+2362 poke 2951 1
+2362 tap space
+2374 tap space
+2386 tap space
+2390 pokew 2919 99E5
+2390 pokew 291B AC0
+2390 pokew 291D 1F0
+2390 poke 2926 40
+2390 pokew 2947 99E5
+2390 pokew 2949 AD8
+2390 pokew 294B 1F0
+2390 poke 2954 40
+2392 poke 2923 1
+2392 poke 2951 1
+2398 tap space
+2410 tap space
+2420 pokew 2919 99E5
+2420 pokew 291B AC0
+2420 pokew 291D 1F0
+2420 poke 2926 40
+2420 pokew 2947 99E5
+2420 pokew 2949 AD8
+2420 pokew 294B 1F0
+2420 poke 2954 40
+2422 poke 2923 1
+2422 poke 2951 1
+2422 tap space
+2434 tap space
+2446 tap space
+2450 pokew 2919 99E5
+2450 pokew 291B AC0
+2450 pokew 291D 1F0
+2450 poke 2926 40
+2450 pokew 2947 99E5
+2450 pokew 2949 AD8
+2450 pokew 294B 1F0
+2450 poke 2954 40
+2452 poke 2923 1
+2452 poke 2951 1
+2458 tap space
+2470 tap space
+2480 pokew 2919 99E5
+2480 pokew 291B AC0
+2480 pokew 291D 1F0
+2480 poke 2926 40
+2480 pokew 2947 99E5
+2480 pokew 2949 AD8
+2480 pokew 294B 1F0
+2480 poke 2954 40
+2482 poke 2923 1
+2482 poke 2951 1
+2482 tap space
+2494 tap space
+2500 tap j
+2506 tap space
+2510 pokew 2919 99E5
+2510 pokew 291B AC0
+2510 pokew 291D 1F0
+2510 poke 2926 40
+2510 pokew 2947 99E5
+2510 pokew 2949 AD8
+2510 pokew 294B 1F0
+2510 poke 2954 40
+2512 poke 2923 1
+2512 poke 2951 1
+2518 tap space
+2530 tap space
+2540 pokew 2919 99E5
+2540 pokew 291B AC0
+2540 pokew 291D 1F0
+2540 poke 2926 40
+2540 pokew 2947 99E5
+2540 pokew 2949 AD8
+2540 pokew 294B 1F0
+2540 poke 2954 40
+2542 poke 2923 1
+2542 poke 2951 1
+2542 tap space
+2554 tap space
+2566 tap space
+2570 pokew 2919 99E5
+2570 pokew 291B AC0
+2570 pokew 291D 1F0
+2570 poke 2926 40
+2570 pokew 2947 99E5
+2570 pokew 2949 AD8
+2570 pokew 294B 1F0
+2570 poke 2954 40
+2572 poke 2923 1
+2572 poke 2951 1
+2578 tap space
+2590 tap space
+2600 pokew 2919 99E5
+2600 pokew 291B AC0
+2600 pokew 291D 1F0
+2600 poke 2926 40
+2600 pokew 2947 99E5
+2600 pokew 2949 AD8
+2600 pokew 294B 1F0
+2600 poke 2954 40
+2602 poke 2923 1
+2602 poke 2951 1
+2602 tap space
+2614 tap space
+2626 tap space
+2630 pokew 2919 99E5
+2630 pokew 291B AC0
+2630 pokew 291D 1F0
+2630 poke 2926 40
+2630 pokew 2947 99E5
+2630 pokew 2949 AD8
+2630 pokew 294B 1F0
+2630 poke 2954 40
+2632 poke 2923 1
+2632 poke 2951 1
+2638 tap space
+2650 tap space
+2660 pokew 2919 99E5
+2660 pokew 291B AC0
+2660 pokew 291D 1F0
+2660 poke 2926 40
+2660 pokew 2947 99E5
+2660 pokew 2949 AD8
+2660 pokew 294B 1F0
+2660 poke 2954 40
+2662 poke 2923 1
+2662 poke 2951 1
+2662 tap space
+2674 tap space
+2686 tap space
+2690 pokew 2919 99E5
+2690 pokew 291B AC0
+2690 pokew 291D 1F0
+2690 poke 2926 40
+2690 pokew 2947 99E5
+2690 pokew 2949 AD8
+2690 pokew 294B 1F0
+2690 poke 2954 40
+2692 poke 2923 1
+2692 poke 2951 1
+2698 tap space
+2710 tap space
+2720 pokew 2919 99E5
+2720 pokew 291B AC0
+2720 pokew 291D 1F0
+2720 poke 2926 40
+2720 pokew 2947 99E5
+2720 pokew 2949 AD8
+2720 pokew 294B 1F0
+2720 poke 2954 40
+2722 poke 2923 1
+2722 poke 2951 1
+2722 tap space
+2734 tap space
+2746 tap space
+2750 pokew 2919 99E5
+2750 pokew 291B AC0
+2750 pokew 291D 1F0
+2750 poke 2926 40
+2750 pokew 2947 99E5
+2750 pokew 2949 AD8
+2750 pokew 294B 1F0
+2750 poke 2954 40
+2752 poke 2923 1
+2752 poke 2951 1
+2758 tap space
+2770 tap space
+2780 pokew 2919 99E5
+2780 pokew 291B AC0
+2780 pokew 291D 1F0
+2780 poke 2926 40
+2780 pokew 2947 99E5
+2780 pokew 2949 AD8
+2780 pokew 294B 1F0
+2780 poke 2954 40
+2782 poke 2923 1
+2782 poke 2951 1
+2782 tap space
+2794 tap space
+2806 tap space
+2810 pokew 2919 99E5
+2810 pokew 291B AC0
+2810 pokew 291D 1F0
+2810 poke 2926 40
+2810 pokew 2947 99E5
+2810 pokew 2949 AD8
+2810 pokew 294B 1F0
+2810 poke 2954 40
+2812 poke 2923 1
+2812 poke 2951 1
+2818 tap space
+2830 tap space
+2840 pokew 2919 99E5
+2840 pokew 291B AC0
+2840 pokew 291D 1F0
+2840 poke 2926 40
+2840 pokew 2947 99E5
+2840 pokew 2949 AD8
+2840 pokew 294B 1F0
+2840 poke 2954 40
+2842 poke 2923 1
+2842 poke 2951 1
+2842 tap space
+2854 tap space
+2866 tap space
+2870 pokew 2919 99E5
+2870 pokew 291B AC0
+2870 pokew 291D 1F0
+2870 poke 2926 40
+2870 pokew 2947 99E5
+2870 pokew 2949 AD8
+2870 pokew 294B 1F0
+2870 poke 2954 40
+2872 poke 2923 1
+2872 poke 2951 1
+2878 tap space
+2890 tap space

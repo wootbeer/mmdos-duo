@@ -1,0 +1,29 @@
+# Mega Man 3: stage 1; the boss room's exit door (type 25) put in a free slot over the player with the boss-beaten
+# walk-out state set; he jumps into it, and its counter is moved on so it opens, walks him through and closes in 100 calls
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+2200 down right
+2500 tap j
+2300 pokew 2A89 970E
+2300 pokew 2A8B A80
+2300 pokew 2A8D 1F0
+2300 poke 2A96 40
+2301 pokew 2A99 A70
+2301 pokew 2A9B A80
+2301 pokew 2A9D A90
+2301 pokew 2A9F 1C0
+2301 pokew 2AA1 1E0
+2301 pokew 2AA3 1F0
+2305 poke 53BB 80
+2310 tap j
