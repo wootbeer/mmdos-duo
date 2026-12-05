@@ -78,3 +78,21 @@ MM1's keyboard handler
 MM1 keeps its keyboard interrupt handler (`sub_code_1668`) among the variables at the start
 of its code segment. `tools/gen_asm.py` finds it from the `mov dx, handler` that goes with
 `int 21h` function 25h (set interrupt vector).
+
+MM3's keys
+----------
+Besides the arrows, Space (fire) and J (jump), MM3 acts on key *releases* it finds in the
+last scancode byte (`538F`):
+
+| Where | Key | What |
+|---|---|---|
+| anywhere | F1 / F2 | slower / faster (`5390`, 0-64) |
+| stage select | Left / Right, Enter | move, choose (with Joystick ON: stick and fire) |
+| stage select | F10 | quit |
+| weapon menu (loc_D061) | P | Mega buster |
+| | B, S, W, O, L, T | Bit, Shark, Wave, Oil, Blade, Torch weapons, once won (bits of `1957`) |
+| | E | use an energy tank (count in `53AC`) |
+| | F4 | calibrate the joystick again (Joystick ON only) |
+| | F10 | leave the stage |
+| | Esc | back to the game |
+| after a game over (loc_CCC5) | C / S | continue / stop |
