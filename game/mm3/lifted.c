@@ -11,6 +11,55 @@ void joy_calibrate(void);
 void timer_isr(void);
 void timer_install(void);
 void timer_restore(void);
+void ega_anim_tile(void);
+void ega_put_row(void);
+void ega_convert_sprites(void);
+void ega_store_tile(void);
+void ega_store_tile_mask(void);
+void ega_draw_tile(void);
+void ega_draw_map_tile(void);
+void ega_scroll(void);
+void ega_draw_bar(void);
+void ega_blit_sprite(void);
+void ega_draw_sprite(void);
+void ega_wait_retraces(void);
+void ega_show_page(void);
+void ega_animate_tiles(void);
+void ega_draw_tile_shown(void);
+void ega_draw_bar_shown(void);
+void ega_draw_picture_shown(void);
+void ega_clear_page(void);
+void ega_draw_screen(void);
+void ega_nothing(void);
+void ega_free_memory(void);
+void ega_init(void);
+void tandy_put_row(void);
+void tandy_convert_sprites(void);
+void tandy_store_tile(void);
+void tandy_store_tile_mask(void);
+void tandy_draw_tile(void);
+void tandy_draw_tile_dx(void);
+void tandy_draw_map_tile(void);
+void tandy_scroll(void);
+void tandy_draw_bar(void);
+void tandy_blit_sprite(void);
+void tandy_draw_sprite(void);
+void tandy_show_page(void);
+void tandy_animate_tiles(void);
+void tandy_draw_tile_shown(void);
+void tandy_draw_bar_shown(void);
+void tandy_draw_screen(void);
+void tandy_copy_page0(void);
+void tandy_free_memory(void);
+void tandy_init(void);
+void cga_put_row(void);
+void cga_convert_sprites(void);
+void cga_store_tile(void);
+void cga_store_tile_mask(void);
+void cga_draw_tile(void);
+void cga_draw_map_tile(void);
+void cga_scroll(void);
+void cga_draw_bar(void);
 void sound_play(void);
 void map_tile_at(void);
 void apply_friction(void);
@@ -56,6 +105,55 @@ const Lifted mm3_lifted[] = {
     { LIFT_CODE, 0x60D8, timer_isr, "timer_isr", RET_IRET },
     { LIFT_CODE, 0x6124, timer_install, "timer_install", RET_NEAR },
     { LIFT_CODE, 0x615F, timer_restore, "timer_restore", RET_NEAR },
+    { LIFT_CODE, 0x6190, ega_anim_tile, "ega_anim_tile", RET_NEAR },
+    { LIFT_CODE, 0x61D5, ega_put_row, "ega_put_row", RET_NEAR },
+    { LIFT_CODE, 0x6236, ega_convert_sprites, "ega_convert_sprites", RET_NEAR },
+    { LIFT_CODE, 0x62D6, ega_store_tile, "ega_store_tile", RET_NEAR },
+    { LIFT_CODE, 0x6372, ega_store_tile_mask, "ega_store_tile_mask", RET_NEAR },
+    { LIFT_CODE, 0x6393, ega_draw_tile, "ega_draw_tile", RET_NEAR },
+    { LIFT_CODE, 0x63DE, ega_draw_map_tile, "ega_draw_map_tile", RET_NEAR },
+    { LIFT_CODE, 0x6417, ega_scroll, "ega_scroll", RET_NEAR },
+    { LIFT_CODE, 0x6568, ega_draw_bar, "ega_draw_bar", RET_NEAR },
+    { LIFT_CODE, 0x65FC, ega_blit_sprite, "ega_blit_sprite", RET_NEAR },
+    { LIFT_CODE, 0x66C3, ega_draw_sprite, "ega_draw_sprite", RET_NEAR },
+    { LIFT_CODE, 0x67DE, ega_wait_retraces, "ega_wait_retraces", RET_NEAR },
+    { LIFT_CODE, 0x67FC, ega_show_page, "ega_show_page", RET_NEAR },
+    { LIFT_CODE, 0x685D, ega_animate_tiles, "ega_animate_tiles", RET_NEAR },
+    { LIFT_CODE, 0x68B3, ega_draw_tile_shown, "ega_draw_tile_shown", RET_NEAR },
+    { LIFT_CODE, 0x6904, ega_draw_bar_shown, "ega_draw_bar_shown", RET_NEAR },
+    { LIFT_CODE, 0x6992, ega_draw_picture_shown, "ega_draw_picture_shown", RET_NEAR },
+    { LIFT_CODE, 0x6A19, ega_clear_page, "ega_clear_page", RET_NEAR },
+    { LIFT_CODE, 0x6A3B, ega_draw_screen, "ega_draw_screen", RET_NEAR },
+    { LIFT_CODE, 0x6A83, ega_nothing, "ega_nothing", RET_NEAR },
+    { LIFT_CODE, 0x6A84, ega_free_memory, "ega_free_memory", RET_NEAR },
+    { LIFT_CODE, 0x6AD3, ega_init, "ega_init", RET_NEAR },
+    { LIFT_CODE, 0x6CA9, tandy_put_row, "tandy_put_row", RET_NEAR },
+    { LIFT_CODE, 0x6CED, tandy_convert_sprites, "tandy_convert_sprites", RET_NEAR },
+    { LIFT_CODE, 0x6D82, tandy_store_tile, "tandy_store_tile", RET_NEAR },
+    { LIFT_CODE, 0x6DDF, tandy_store_tile_mask, "tandy_store_tile_mask", RET_NEAR },
+    { LIFT_CODE, 0x6E2A, tandy_draw_tile, "tandy_draw_tile", RET_NEAR },
+    { LIFT_CODE, 0x6E2F, tandy_draw_tile_dx, "tandy_draw_tile_dx", RET_NEAR },
+    { LIFT_CODE, 0x6E91, tandy_draw_map_tile, "tandy_draw_map_tile", RET_NEAR },
+    { LIFT_CODE, 0x6EB7, tandy_scroll, "tandy_scroll", RET_NEAR },
+    { LIFT_CODE, 0x6FFC, tandy_draw_bar, "tandy_draw_bar", RET_NEAR },
+    { LIFT_CODE, 0x7067, tandy_blit_sprite, "tandy_blit_sprite", RET_NEAR },
+    { LIFT_CODE, 0x70E3, tandy_draw_sprite, "tandy_draw_sprite", RET_NEAR },
+    { LIFT_CODE, 0x71EC, tandy_show_page, "tandy_show_page", RET_NEAR },
+    { LIFT_CODE, 0x7278, tandy_animate_tiles, "tandy_animate_tiles", RET_NEAR },
+    { LIFT_CODE, 0x72BC, tandy_draw_tile_shown, "tandy_draw_tile_shown", RET_NEAR },
+    { LIFT_CODE, 0x7315, tandy_draw_bar_shown, "tandy_draw_bar_shown", RET_NEAR },
+    { LIFT_CODE, 0x73AA, tandy_draw_screen, "tandy_draw_screen", RET_NEAR },
+    { LIFT_CODE, 0x73FD, tandy_copy_page0, "tandy_copy_page0", RET_NEAR },
+    { LIFT_CODE, 0x744B, tandy_free_memory, "tandy_free_memory", RET_NEAR },
+    { LIFT_CODE, 0x749A, tandy_init, "tandy_init", RET_NEAR },
+    { LIFT_CODE, 0x75C5, cga_put_row, "cga_put_row", RET_NEAR },
+    { LIFT_CODE, 0x7609, cga_convert_sprites, "cga_convert_sprites", RET_NEAR },
+    { LIFT_CODE, 0x765C, cga_store_tile, "cga_store_tile", RET_NEAR },
+    { LIFT_CODE, 0x76A4, cga_store_tile_mask, "cga_store_tile_mask", RET_NEAR },
+    { LIFT_CODE, 0x76D8, cga_draw_tile, "cga_draw_tile", RET_NEAR },
+    { LIFT_CODE, 0x7721, cga_draw_map_tile, "cga_draw_map_tile", RET_NEAR },
+    { LIFT_CODE, 0x7745, cga_scroll, "cga_scroll", RET_NEAR },
+    { LIFT_CODE, 0x7889, cga_draw_bar, "cga_draw_bar", RET_NEAR },
     { LIFT_CODE, 0xBA9B, sound_play, "sound_play", RET_NEAR },
     { LIFT_CODE, 0xBABD, map_tile_at, "map_tile_at", RET_NEAR },
     { LIFT_CODE, 0xBADC, apply_friction, "apply_friction", RET_NEAR },
@@ -90,4 +188,4 @@ const Lifted mm3_lifted[] = {
     { LIFT_CODE, 0xD3C9, text_print, "text_print", RET_NEAR },
     { LIFT_CODE, 0xD40F, setup_draw, "setup_draw", RET_NEAR },
 };
-const int mm3_nlifted = 43;
+const int mm3_nlifted = 92;

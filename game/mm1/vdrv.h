@@ -124,16 +124,16 @@ void load_sprites(void);
 void draw_anim_tile(void);
 void scroll_track(void);
 /* vdrv_ega.c */
-void ega_blit_sprite(void);
-void ega_draw_tile(void);
-void ega_init(void);
+void mm1_ega_blit_sprite(void);
+void mm1_ega_draw_tile(void);
+void mm1_ega_init(void);
 /* vdrv_tandy.c */
-void tandy_blit_sprite(void);
-void tandy_draw_tile(void);
-void tandy_draw_tile_dx(void);
-void tandy_init(void);
+void mm1_tandy_blit_sprite(void);
+void mm1_tandy_draw_tile(void);
+void mm1_tandy_draw_tile_dx(void);
+void mm1_tandy_init(void);
 /* vdrv_cga.c */
 void cga_blit_sprite(void);
-void cga_draw_tile(void);
+void mm1_cga_draw_tile(void);
 void cga_init(void);
 #endif

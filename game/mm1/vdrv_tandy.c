@@ -134,7 +134,7 @@ void tandy_load_mask(void)
 // @lift 2324 near
 /* draw tile ah at di in the buffer at es, and unless masking is off its mask at di in the
    buffer at dx. ds = data segment. di moves down 16 rows; cx and es kept. */
-void tandy_draw_tile_dx(void)
+void mm1_tandy_draw_tile_dx(void)
 {
     uint16_t scx = cx, sds = ds;
     al = 0;
@@ -165,10 +165,10 @@ void tandy_draw_tile_dx(void)
 
 // @lift 2320 near
 /* draw tile ah at di in the buffer at es, its mask into the shown mask buffer */
-void tandy_draw_tile(void)
+void mm1_tandy_draw_tile(void)
 {
     dx = DS16(page_show_mask);
-    tandy_draw_tile_dx();
+    mm1_tandy_draw_tile_dx();
 }
 
 // @lift 238B far
@@ -181,13 +181,13 @@ void tandy_map_tile(void)
     di += row_ofs(bx);
     es = D16(page_back);
     dx = D16(page_back_mask);
-    tandy_draw_tile_dx();
+    mm1_tandy_draw_tile_dx();
 }
 
 // @lift 23B9 near
-/* scroll the view bx pixels right and cx down (see ega_scroll): copy the shown buffers one
+/* scroll the view bx pixels right and cx down (see mm1_ega_scroll): copy the shown buffers one
    tile over into the back ones, and draw the new edge (its masks go to the shown mask buffer). */
-void tandy_scroll(void)
+void mm1_tandy_scroll(void)
 {
     uint16_t sds = ds, ses = es, ssi = si, sdi = di;
     ax = DATA_SEG; ds = ax;
@@ -217,7 +217,7 @@ void tandy_scroll(void)
         if (!(D8(scroll_dirs) & 8)) { bx += D16(map_bottom); di += 0x7E00; }
         for (cx = 0x15; cx; cx--) {
             ah = D8(bx);
-            tandy_draw_tile();
+            mm1_tandy_draw_tile();
             bx++;
             di -= 0xA78;
         }
@@ -227,7 +227,7 @@ void tandy_scroll(void)
         if (!(D8(scroll_dirs) & 2)) { bx += 0x14; di += 0xA0; }
         for (cx = 0x0D; cx; cx--) {
             ah = D8(bx);
-            tandy_draw_tile();
+            mm1_tandy_draw_tile();
             flags_add16(bx, D16(map_width));
             bx += D16(map_width);
         }
@@ -270,7 +270,7 @@ void tandy_bar(void)
 /* the blit of tandy_sprite: spr_width bytes by spr_rows rows from ds:si (mask byte, pixel
    byte) to the buffer bx at di. Masked, the tile masks in the buffer dx keep it behind tiles.
    Unmasked, the pixel byte is written as it is (the mask is worked out and then dropped). */
-void tandy_blit_sprite(void)
+void mm1_tandy_blit_sprite(void)
 {
     ax = D16(spr_units);
     al -= D8(spr_width);
@@ -379,7 +379,7 @@ void tandy_sprite(void)
     }
     bx = M16(es, page_show);
     dx = M16(es, page_show_mask);
-    tandy_blit_sprite();
+    mm1_tandy_blit_sprite();
 done:
     di = DATA_SEG; ds = di;
     D8(vid_flags) &= ~VF_OPAQUE;
@@ -530,7 +530,7 @@ void tandy_redraw(void)
         uint16_t rd = di, rb = bx;
         for (cx = 0x15; cx; cx--) {
             ah = DS8(bx);
-            tandy_draw_tile();
+            mm1_tandy_draw_tile();
             bx++;
             di -= 0xA78;
         }
@@ -585,7 +585,7 @@ void tandy_free(void)
 // @lift 2929 near
 /* set up Tandy: mode 9, the palette, five buffers, the row offsets and the driver table.
    cf on error (no memory). */
-void tandy_init(void)
+void mm1_tandy_init(void)
 {
     ax = DATA_SEG; ds = ax;
     ax = 0x0009; dos_int(0x10);

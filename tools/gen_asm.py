@@ -203,6 +203,7 @@ class Gen:
                         continue
                     if self._plausible(t, cs, covered):
                         new.append((cs, imm))
+            new += self._table_stores(covered)
             new = list(set(new))
             if not new:
                 return
@@ -210,6 +211,37 @@ class Gen:
                 self.labels.setdefault(cs.start + o, None)
                 self.calls.add(cs.start + o)
             self.trace(new)
+
+    def _table_stores(self, covered):
+        """A run of mov word [mem], imm stores (filling a table of routine pointers, like a video
+        driver's) where at least two of the values are known routines: the other values that
+        decode as code are routines too."""
+        found = []
+        addrs = sorted(self.code)
+        run = []
+
+        def flush():
+            if len(run) < 3:
+                return
+            for cs in self.segs:
+                if not cs.code:
+                    continue
+                known = sum(1 for v in run if cs.start + v in self.code)
+                if known < 2:
+                    continue
+                for v in run:
+                    t = cs.start + v
+                    if cs.start <= t < cs.end and t not in covered and self._plausible(t, cs, covered):
+                        found.append((cs, v))
+        for a in addrs:
+            b = self.code[a].bytes
+            if len(b) == 6 and b[0] == 0xC7 and b[1] == 0x06 and (a + 4) not in self.reloc_sites:
+                run.append(struct.unpack('<H', b[4:6])[0])
+                continue
+            flush()
+            run = []
+        flush()
+        return found
 
     def _sets_vector(self, a):
         """The instruction at a is followed (within 3 instructions) by mov ax, 25xxh / mov ah, 25h
