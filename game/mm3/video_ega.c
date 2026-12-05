@@ -201,7 +201,8 @@ void ega_draw_tile(void)
 }
 
 // @lift 63DE near
-/* 5E11: draw tile ah at map column di, row bx on the shown page */
+/* 5E11: draw tile ah at map column di, row bx on the shown page (when a shot breaks a block).
+   Not reached by the tests. */
 void ega_draw_map_tile(void)
 {
     uint16_t ses = es;
@@ -672,7 +673,7 @@ void ega_draw_screen(void)
 }
 
 // @lift 6A83 near
-/* 5E2B: nothing to do on EGA */
+/* 5E2B: nothing to do on EGA. Not reached by the tests: the game never calls 5E2B. */
 void ega_nothing(void)
 {
 }

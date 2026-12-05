@@ -458,7 +458,7 @@ void tandy_animate_tiles(void)
     }
     uint16_t sds = ds;
     es = draw_page;
-    ds = MAP_SEG;
+    ax = ds = MAP_SEG;
     di = 0;
     si = map_screen;
     bh = 0;
@@ -547,7 +547,7 @@ void tandy_draw_screen(void)
     show_back = tandy_back1;
     dx = draw_back;
     es = draw_page;
-    ds = MAP_SEG;
+    ax = ds = MAP_SEG;
     uint16_t line = 0, map = map_screen;
     for (uint16_t rows = 13; rows; rows--) {
         di = line;
