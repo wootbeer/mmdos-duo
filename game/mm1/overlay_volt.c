@@ -542,21 +542,7 @@ void volt_collide(void)
     ovl_collide();
 }
 
-/* shots hit enemy si (cl hits, 80h an explosion piece; ah the weapon), after the collision: the
-   buster takes a unit a hit, Sonic destroys it, Volt and Dyna do nothing. 1 if it is beaten */
-static int hit_by(void)
-{
-    if (cl == 0) return 0;
-    if (cl & 0x80) return 1;
-    ch = 0;
-    if (!(--ah & 0x80)) return (--ah & 0x80) != 0;
-    for (;;) {
-        if ((int8_t)OB(si, O_ENERGY)-- <= 1) return 1;
-        if (--cx == 0) return 0;
-    }
-}
-
-/* as hit_by, but an explosion takes only two units */
+/* as ovl_hit_sonic_kills, but an explosion takes only two units */
 static int hit_by_tough(void)
 {
     if (cl == 0) return 0;
@@ -566,7 +552,7 @@ static int hit_by_tough(void)
         if (e <= 2) return 1;
         cl &= 0x7F;
     }
-    return hit_by();
+    return ovl_hit_sonic_kills();
 }
 
 /* the flier is placed 140h right of the player at his height (es:bx = the player), if it is to
@@ -623,7 +609,7 @@ void volt_flier(void)
         if (ax >= OW(si, O_X)) { flier_again(); continue; }
         ah = 0x80;
         volt_collide();
-        if (hit_by()) ovl_kill();
+        if (ovl_hit_sonic_kills()) ovl_kill();
     }
     flags_zc(0, 0);
     di = sdi;
@@ -775,7 +761,7 @@ place:
     if (!(OB(si, O_FLAGS) & 0x80)) goto done;
     ah = 0x80;
     volt_collide();
-    if (hit_by()) {
+    if (ovl_hit_sonic_kills()) {
         ovl_kill();
         for (uint16_t b = BOLTS; b <= BOLTS_LAST; b += OBJ_SIZE) OB(b, O_FLAGS) &= 0x7F;
     }
@@ -796,44 +782,7 @@ void volt_hoppers(void)
    drift 2 a frame toward the player; one hit destroys them, and they come back 0Ah across */
 void volt_swingers(void)
 {
-    uint16_t sds = ds, sdi = di;
-    ax = OVL_SEG;
-    ds = ax;
-    for (si = SWINGERS; si <= SWINGERS_LAST; si += OBJ_SIZE) {
-        if (!(OB(si, O_FLAGS) & 0x80)) continue;
-        di = OW(si, O_FRAME);
-        al = 0x80;
-        queue_sprite();
-        if (C8(SCREEN_STATE) & 0x80) continue;
-        if (OB(si, O_ENERGY) == 0) {
-            if (ovl_burst_drop(&drops) && (OB(si, O_FLAGS) & 0x40)) {
-                OB(si, O_FLAGS) |= 0x80;
-                OW(si, O_X) += ax = OW(si, 0x0A);
-                OB(si, O_ENERGY) = 1;
-            }
-            continue;
-        }
-        OB(si, O_ANIM)++;
-        OW(si, O_FRAME) = OB(si, O_ANIM) & 1 ? 0x23C : 0x22A;
-        OW(si, O_VX) += ax = OW(si, 0x0C);
-        ax = OW(si, O_VX);
-        if ((int16_t)ax >= 10 || (int16_t)ax <= -10) OW(si, 0x0C) = -OW(si, 0x0C);
-        OW(si, O_VY) += bx = OW(si, 0x10);
-        bx = OW(si, O_VY);
-        if ((int16_t)bx >= 10 || (int16_t)bx <= -10) OW(si, 0x10) = -OW(si, 0x10);
-        es = C16(OVL_PLAYER + 2); di = C16(OVL_PLAYER);
-        ax += 2;
-        cx = M16(es, di);
-        if (cx <= OW(si, O_X)) ax -= 4;
-        OW(si, O_X) += ax;
-        OW(si, O_Y) += bx;
-        ah = 0x80;
-        volt_collide();
-        if (cl) ovl_kill();
-    }
-    flags_zc(0, 0);
-    di = sdi;
-    ds = sds;
+    ovl_swingers(&drops, SWINGERS, SWINGERS_LAST, 0x22A);
 }
 
 // @lift 2FB0:20AF near overlay=VOLT
@@ -900,84 +849,10 @@ void volt_sparks(void)
    walls; one hit destroys them */
 void volt_droppers(void)
 {
-    uint16_t sds = ds, sdi = di;
-    ax = OVL_SEG;
-    ds = ax;
-    for (si = DROPPERS; si <= DROPPERS_LAST; si += OBJ_SIZE) {
-        if (!(OB(si, O_FLAGS) & 0x80)) continue;
-        di = OW(si, O_FRAME);
-        al = 0x80;
-        queue_sprite();
-        if (C8(SCREEN_STATE) & 0x80) continue;
-        if (OB(si, O_ENERGY) == 0) { ovl_burst_drop(&drops); continue; }
-        ax = OW(si, O_Y);
-        if (ax < OW(si, 0x0E)) OW(si, O_Y) += 8;
-        else {
-            OB(si, O_ANIM)++;
-            OW(si, O_FRAME) = ax = OB(si, O_ANIM) & 4 ? 0x218 : 0x206;
-            cx = 4;
-            if (OB(si, O_FACE) & 0x80) cx = -cx;
-            move_object_x();
-            OW(si, O_X) += cx;
-            if (dl) OB(si, O_FACE) = ~OB(si, O_FACE);
-        }
-        ah = 0x80;
-        volt_collide();
-        if (cl) ovl_kill();
-    }
-    flags_zc(0, 0);
-    di = sdi;
-    ds = sds;
+    ovl_droppers(&drops, DROPPERS, DROPPERS_LAST, 0x206);
 }
 
-/* Voltman throws: his four bolts fly off in the four diagonals, and two shots go to the sides */
-static void boss_throw(void)
-{
-    static const struct { uint16_t frame, vx, vy; } shield[4] = {
-        { 0x2F0, 8, 0xFFFA }, { 0x2F0, 0xFFF8, 0xFFFA }, { 0x302, 8, 6 }, { 0x302, 0xFFF8, 6 },
-    };
-    OB(si, O_ANIM) = 3;
-    OW(si, O_FRAME) = 0x2DE;
-    for (int k = 0; k < 4; k++) {
-        uint16_t b = SHIELD + k * OBJ_SIZE;
-        OW(b, O_FRAME) = shield[k].frame;
-        OW(b, O_VX) = shield[k].vx;
-        OW(b, O_VY) = shield[k].vy;
-    }
-    ax = OW(si, O_X);
-    bx = OW(si, O_Y);
-    OB(SIDE_SHOTS, O_FLAGS) |= 0x80;
-    OW(SIDE_SHOTS, O_FRAME) = 0x10A;
-    ax -= 0x18;
-    OW(SIDE_SHOTS, O_X) = ax;
-    OW(SIDE_SHOTS, O_Y) = bx;
-    OW(SIDE_SHOTS, O_VX) = 0xFFF4;
-    OB(SHOTS_LAST, O_FLAGS) |= 0x80;
-    OW(SHOTS_LAST, O_FRAME) = 0x10A;
-    ax += 0x30;
-    OW(SHOTS_LAST, O_X) = ax;
-    OW(SHOTS_LAST, O_Y) = bx;
-    OW(SHOTS_LAST, O_VX) = 0x0C;
-    ax = 0x0A;
-    play_sound();
-}
-
-/* the shield of four bolts round Voltman, standing still */
-static void boss_shield(void)
-{
-    ax = OW(si, O_X);
-    bx = OW(si, O_Y);
-    for (int k = 0; k < 4; k++) {
-        uint16_t b = SHIELD + k * OBJ_SIZE;
-        OB(b, O_FLAGS) |= 0x80;
-        OB(b, O_FACE) = k & 1 ? 0xFF : 0;
-        OW(b, O_FRAME) = k < 2 ? 0x2F0 : 0x302;
-        OW(b, O_X) = ax;
-        OW(b, O_VX) = 0;
-        OW(b, O_Y) = bx;
-        OW(b, O_VY) = 0;
-    }
-}
+static const OvlVoltman voltman = { BOSS, SHIELD, 0x2BA, 0x2F0, 0, 0 };
 
 // @lift 2FB0:2204 near overlay=VOLT
 /* Voltman: faces the player; his energy bar. With no shield he jumps up; on the ground behind
@@ -988,129 +863,7 @@ static void boss_shield(void)
    he was */
 void volt_boss(void)
 {
-    uint16_t sds = ds, sdi = di;
-    ax = OVL_SEG;
-    ds = ax;
-    si = BOSS;
-    if (!(OB(si, O_FLAGS) & 0x80)) goto shots;
-    es = C16(OVL_PLAYER + 2); bx = C16(OVL_PLAYER);
-    al = 0;
-    bx = M16(es, bx);
-    if (!(bx > OW(si, O_X))) al--;
-    OB(si, O_FACE) = al;
-    di = OW(si, O_FRAME);
-    al = 2;
-    queue_sprite();
-    di = 0x0BF5;
-    ch = OB(si, O_ENERGY);
-    cl = 7;
-    call_far(C16(OVL_DRAW_BAR + 2), C16(OVL_DRAW_BAR), 0);
-    if (C8(SCREEN_STATE) & 0x80) goto shots;
-    if (!(OW(si, O_STATE) & 0x80)) {               /* on the ground */
-        OW(si, O_VX) = 0;
-        al = OB(SHIELD, O_FLAGS) | OB(SHIELD + 0x1C, O_FLAGS) | OB(SHIELD + 0x38, O_FLAGS) | OB(SHIELD + 0x54, O_FLAGS);
-        if (!(al & 0x80)) {                         /* no shield: up */
-            OW(si, O_FRAME) = 0x2CC;
-            OW(si, O_STATE) = 0x80;
-            OW(si, O_VY) = 0xFFF0;
-        } else if (OW(SHIELD, O_VX) == 0) {         /* behind his shield */
-            if ((int8_t)--OB(si, O_ANIM) >= 0) {    /* a jump */
-                OW(si, O_FRAME) = 0x2CC;
-                OW(si, O_STATE) = 0x80;
-                volt_rand();
-                ax = (rol16(ax, 2) & 2) + 4;
-                if (OB(si, O_FACE) & 0x80) ax = -ax;
-                OW(si, O_VX) = ax;
-                volt_rand();
-                ax = -((rol16(ax, 2) & 2) + 0x0E);
-                OW(si, O_VY) = ax;
-            } else {
-                OW(si, O_FRAME) = 0x2BA;
-                if (OB(si, O_ANIM) <= 0xF5) boss_throw();
-            }
-        }
-    } else {                                        /* in the air, or landed */
-        if (OB(si, O_COUNT) != 0) {
-            OW(si, O_FRAME) = 0x2CC;
-            if (--OB(si, O_COUNT) != 0) {
-                OW(si, O_FRAME) = 0x2BA;
-                if (OB(si, O_COUNT) == 5) boss_shield();
-                goto hit;
-            }
-        }
-    }
-    cx = OW(si, O_VX);
-    move_object_x();
-    OW(si, O_X) += cx;
-    bx = 0;
-    cx = 0;
-    ah = OW(si, O_VX) ? 2 : 1;
-    move_object_y();
-    OW(si, O_Y) += cx;
-    if (dl & 8) OB(si, O_COUNT) = 0x0A;            /* landed */
-hit:
-    ah = 0x80;
-    volt_collide();
-    if ((OB(SHIELD, O_FLAGS) & 0x80) && OW(SHIELD, O_VX) == 0) goto shots;
-    if (cl == 0) goto shots;
-    if (cl & 0x80) {
-        int8_t e = (int8_t)OB(si, O_ENERGY);
-        OB(si, O_ENERGY) -= 2;
-        if (e <= 2) goto beaten;
-        cl &= 0x7F;
-    }
-    if (cl == 0) goto shots;
-    ch = 0;
-    al = 1;
-    if (!(--ah & 0x80)) {
-        al = 6;
-        if (!(--ah & 0x80)) goto shots;
-    }
-    for (;;) {
-        int8_t e = (int8_t)OB(si, O_ENERGY);
-        OB(si, O_ENERGY) -= al;
-        if (e <= (int8_t)al) goto beaten;
-        if (--cx == 0) break;
-    }
-shots:
-    for (si = SHIELD; si <= SHOTS_LAST; si += OBJ_SIZE) {
-        if (!(OB(si, O_FLAGS) & 0x80)) continue;
-        di = OW(si, O_FRAME);
-        al = 2;
-        queue_sprite();
-        if (!get_cf()) { OB(si, O_FLAGS) &= 0x7F; continue; }
-        if (C8(SCREEN_STATE) & 0x80) continue;
-        OW(si, O_X) += ax = OW(si, O_VX);
-        OW(si, O_Y) += bx = OW(si, O_VY);
-        ax |= bx;
-        if (ax == 0 && si <= SHIELD_LAST) { /* the shield: with him, turning */
-            OW(si, O_X) = ax = OW(BOSS, O_X);
-            OW(si, O_Y) = bx = OW(BOSS, O_Y);
-            ax = OW(si, O_FRAME) + 0x24;
-            if (ax > 0x34A) {
-                ax -= 0x6C;
-                uint16_t sax = ax;
-                ax = 0x0C;
-                play_sound();
-                ax = sax;
-            }
-            OW(si, O_FRAME) = ax;
-        }
-        ah = 0;
-        volt_collide();
-    }
-    flags_zc(0, 0);
-    di = sdi;
-    ds = sds;
-    return;
-beaten:
-    OB(si, O_FLAGS) &= 0x7F;
-    set_zf(OB(si, O_FLAGS) == 0);
-    ax = OW(si, O_X);
-    bx = OW(si, O_Y);
-    set_cf(1);
-    di = sdi;
-    ds = sds;
+    ovl_voltman(&drops, &voltman);
 }
 
 // @lift 2FB0:24F9 near overlay=VOLT

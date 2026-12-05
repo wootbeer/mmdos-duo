@@ -65,4 +65,67 @@ void ovl_flash_tiles(uint16_t vars);
 typedef struct { uint16_t seed, next_drop, items, items_dropped, screen; } OvlDrops;
 int ovl_burst_drop(const OvlDrops *d);
 void ovl_hoppers(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t move_x, uint16_t stand, uint16_t hop);
+
+/* overlay_enemies.c: enemies in more than one overlay (Wily's stage has copies of the others') */
+/* shots hit enemy si (cl hits, 80h an explosion piece; ah the weapon), after the collision: the
+   buster takes a unit a hit, Sonic and explosions destroy it, Volt and Dyna do nothing. 1 if it
+   is beaten */
+int ovl_hit_sonic_kills(void);
+/* the swingers first..last (frames frame, +12h): their speeds swing (by 0Ch and 10h a frame,
+   turning at 10 either way), and they drift 2 a frame toward the player; one hit destroys them,
+   and they come back 0Ah across */
+void ovl_swingers(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t frame);
+/* the droppers first..last: fall 8 a frame down to their floor (0Eh), then walk 4 a frame
+   (frames frame, +12h), turning at walls; one hit destroys them */
+void ovl_droppers(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t frame);
+/* the carrier and its bomb (frames: the carrier's, +12h; the bomb's, then the pieces' four) */
+typedef struct { uint16_t carrier, bomb, frame_carrier, frame_bomb; } OvlCarrier;
+/* The bomb flies with the carrier until it is over the player (the same 80h-pixel stretch),
+   then falls and bursts where it lands into four pieces that fall away spinning. The carrier
+   flies at its speed and is gone A0h past the player; the buster takes a unit a hit, Sonic and
+   explosions destroy it (and let its bomb fall). When all are gone it comes again, 0Ch across
+   from the player */
+void ovl_carrier(const OvlDrops *d, const OvlCarrier *c);
+/* vents first..last; their shots (two lots of three from shots); the vent's first frame (it
+   grows through three more), how long it is gone after throwing, the shots' frame (and +12h) */
+typedef struct { uint16_t first, last, shots, frame; uint8_t again; uint16_t frame_shot; } OvlVents;
+/* the vents: after their wait (14h) they grow, and full grown throw three shots (a sound on
+   screen) and go for a while. Then the shots: they fly and fall, and are gone where they land or
+   off screen */
+void ovl_vents(const OvlDrops *d, const OvlVents *v);
+/* the bosses, in their stages and again in Wily's. There (pending != 0) a beaten boss bursts,
+   and then door tile `tile` runs through the overlay's pending-tile variable at pending (the
+   way on opens); in his own stage the enemies' routine returns cf set, ax, bx = where he was */
+typedef struct {
+    uint16_t boss, waves;                       /* Sonicman and his three sonic waves */
+    uint16_t frame_rise, frame_a, frame_b;      /* rising, then falling (two frames) */
+    uint16_t top, bottom, throw_y;              /* where he turns, where he throws */
+    uint16_t wave_frames;                       /* the waves' frames: a table, or 0: 140h-176h */
+    uint16_t pending; uint8_t tile;
+} OvlSonicman;
+/* Sonicman: faces the player, rises and falls (turning at top and bottom), aiming his move
+   across at the player at the top; his energy bar; at throw_y, when his waves are not out, he
+   throws three. Explosions take 10h, the buster a unit a hit, Sonic nothing, Volt and Dyna two */
+void ovl_sonicman(const OvlDrops *d, const OvlSonicman *b);
+typedef struct {
+    uint16_t boss, shield;                      /* Voltman, his four bolts and two side shots */
+    uint16_t frame_stand, frame_bolt;           /* standing (+12h jumping, +24h throwing); bolts */
+    uint16_t pending; uint8_t tile;
+} OvlVoltman;
+/* Voltman: faces the player; his energy bar. With no shield he jumps up; on the ground behind
+   his shield he waits, then jumps about at random, or (his wait run out) throws the shield and
+   two shots; landed, he makes a new shield after a while. The shield keeps all hits off; else
+   explosions take two units, the buster one a hit, Sonic six. Then his bolts and shots move;
+   the shield's bolts stay with him (turning, a sound each round) */
+void ovl_voltman(const OvlDrops *d, const OvlVoltman *b);
+typedef struct {
+    uint16_t boss, bomb, frame_stand;           /* Dynaman (+12h jumping) and his bomb */
+    uint16_t pending; uint8_t landed_tile, beaten_tile;   /* beaten_tile 0: his own stage */
+} OvlDynaman;
+/* Dynaman: faces the player; his energy bar; on the ground he jumps at random every other
+   frame (up 7-13, across 4-7 toward the player). Explosions do nothing, the buster takes two
+   units a hit, Sonic one, Volt and Dyna six. Then his bomb: when he is low enough (y up to 480h)
+   and it is not about it starts where he is and falls; landed, door tile landed_tile has the game
+   blow it up, and it comes again after 24h frames. Volt and Dyna destroy it */
+void ovl_dynaman(const OvlDrops *d, const OvlDynaman *b);
 #endif
