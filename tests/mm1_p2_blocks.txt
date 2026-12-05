@@ -1,0 +1,28 @@
+# Sonic stage (part 2 tests): down the shaft and along the bottom to the breakable blocks;
+# a Dyna bomb (weapon 1215h poked to 3) set off next to them breaks them. This happens past
+# the 100 checks per routine: verified with rig -v -n 1000000.
+30 tap right
+60 tap down
+72 tap down
+84 tap down
+96 tap down
+108 tap right
+120 tap down
+132 tap enter
+200 poke 1213 40
+600 tap space
+880 tap left
+900 tap enter
+1150 down right
+1590 up right
+1592 pokew 1215 3
+1600 tap space
+1640 tap space
+1700 pokew 1215 0
+1710 down right
+1790 up right
+1792 pokew 1215 3
+1795 tap space
+1830 tap space
+1900 tap space
+1950 tap space

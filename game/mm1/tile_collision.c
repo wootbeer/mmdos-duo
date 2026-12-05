@@ -74,7 +74,8 @@ void apply_friction(void)
 }
 
 // @lift 3807 near
-/* a conveyor belt (ah bit 80h, speed in bits 4-6) adds to move_dx, which stays within 8 */
+/* a conveyor belt (ah bit 80h, speed in bits 4-6) adds to move_dx, which stays within 8.
+   The belt itself is not reached by the tests */
 void apply_conveyor(void)
 {
     if (!(ah & 0x80)) { set_cf(0); set_zf(1); return; }

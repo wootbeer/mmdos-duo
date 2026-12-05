@@ -371,7 +371,7 @@ void update_shots(void)
 
 // @lift 441A near
 /* the player picked up item al: 1 a life, 2 an energy tank, 3/4 big/small energy, 5/6 big/small
-   weapon energy (for the weapon in use) */
+   weapon energy (for the weapon in use). not reached by the tests (no item is picked up) */
 void collect_item(void)
 {
     uint16_t sdi = di;
