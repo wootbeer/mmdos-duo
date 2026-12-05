@@ -58,6 +58,9 @@ game straight away.
 | Full screen | F11, Alt+Enter | |
 | Back to the game list | F12 | |
 
+On a touch screen (always on Android) a d-pad, jump and fire buttons, and Esc and Enter appear
+over the game. Android: see [android/README.md](android/README.md); CI builds the APK.
+
 The keyboard and the gamepad also work the PC joystick, so the games' own "Joystick ON" setting
 plays the same (then fire, not Enter, picks a stage). Extra keys, gamepad buttons, square
 pixels, whole-number scaling and the volume can be set in `mmdos-duo.ini`, see
@@ -95,6 +98,7 @@ Layout
 | `decomp/mm1`, `decomp/mm3` | The games' assembly source, and the EXEPACK stub each EXE carries |
 | `decomp/masm.inc` | Macros so NASM writes the same encodings MASM did |
 | `client/` | The SDL2 program that plays both games |
+| `android/` | The same program as an Android app (Gradle, SDL2) |
 | `game/` | The games converted to C (`game/mm1`, `game/mm3`) |
 | `rig/` | Test rig: an 8086 PC in C that runs the original games and checks the C against them |
 | `tests/` | Input scripts for the rig |

@@ -13,7 +13,8 @@
  *
  * Options go in mmdos-duo.ini next to the program or in the current folder (see config_load).
  *
- * For tests: --frames N quits after N frames, --shot file.bmp saves the last picture,
+ * For tests: --frames N quits after N frames, --shot file.bmp saves the last picture, --touch
+ * shows the touch controls,
  * --script file plays key presses as the rig does ("<frame> down|up|tap <key>", frames of the game).
  */
 #include <SDL.h>
@@ -68,14 +69,21 @@ static int try_dir(Game *g, const char *dir)
 static void find_games(int argc, char **argv)
 {
     char *base = SDL_GetBasePath();
+    char ext[1024] = "";
+#ifdef __ANDROID__
+    /* Android/data/<package>/files: reachable over USB or with a file manager */
+    const char *e = SDL_AndroidGetExternalStoragePath();
+    if (e) snprintf(ext, sizeof ext, "%s/", e);
+#endif
     for (int k = 0; k < NGAMES; k++) {
         Game *g = &games[k];
         int found = 0;
         for (int i = 1; i < argc && !found; i++) found = try_dir(g, argv[i]);
-        const char *roots[] = { base ? base : "", "", "../" };
-        for (int r = 0; r < 3 && !found; r++) {
+        const char *roots[] = { base ? base : "", "", "../", ext };
+        for (int r = 0; r < 4 && !found; r++) {
+            if (r == 3 && !ext[0]) break;
             char d[1100];
-            snprintf(d, sizeof d, "%sgamefiles/%s", roots[r], g->id);
+            snprintf(d, sizeof d, r == 3 ? "%s%s" : "%sgamefiles/%s", roots[r], g->id);
             found = try_dir(g, d);
         }
     }
@@ -225,17 +233,22 @@ static void key_track(uint8_t code)
     for (int b = 0; b < PAD_N; b++) if ((code & 0x7F) == pad_key[b]) key_held[b] = !(code & 0x80);
 }
 
+static int touch_held[PAD_N];           /* the on-screen controls */
+
 static void pad_poll(void)
 {
-    if (!pad) { joystick_update(); return; }
-    const int dead = 12000;
-    int x = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX);
-    int y = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
-    pad_set(PAD_UP, pad_pressed(PAD_UP) || y < -dead);
-    pad_set(PAD_DOWN, pad_pressed(PAD_DOWN) || y > dead);
-    pad_set(PAD_LEFT, pad_pressed(PAD_LEFT) || x < -dead);
-    pad_set(PAD_RIGHT, pad_pressed(PAD_RIGHT) || x > dead);
-    for (int b = PAD_JUMP; b < PAD_N; b++) pad_set(b, pad_pressed(b));
+    int want[PAD_N] = { 0 };
+    if (pad) {
+        const int dead = 12000;
+        int x = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX);
+        int y = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
+        for (int b = 0; b < PAD_N; b++) want[b] = pad_pressed(b);
+        want[PAD_UP] |= y < -dead;
+        want[PAD_DOWN] |= y > dead;
+        want[PAD_LEFT] |= x < -dead;
+        want[PAD_RIGHT] |= x > dead;
+    }
+    for (int b = 0; b < PAD_N; b++) pad_set(b, want[b] || touch_held[b]);
     joystick_update();
 }
 
@@ -317,6 +330,105 @@ static void config_load(void)
     fclose(f);
 }
 
+static SDL_Window *win;
+static SDL_Renderer *ren;
+
+/* ---------------- touch: on-screen d-pad and buttons ----------------
+ * Shown once the screen is touched (always on Android). Left: a d-pad (8 ways). Right: jump and
+ * fire. Top middle: Esc and Enter. Places are in window pixels, sized from the window height. */
+static int touch_on;
+typedef struct { SDL_FingerID id; float x, y; } Finger;
+static Finger fingers[10];
+static int nfingers;
+
+typedef struct { float x, y, r; } Spot;
+static void touch_layout(int w, int h, Spot *dpad, Spot *jump, Spot *fire, Spot *esc, Spot *enter)
+{
+    float u = h * 0.11f;
+    *dpad = (Spot){ u * 2.0f, h - u * 2.0f, u * 1.7f };
+    *jump = (Spot){ w - u * 1.4f, h - u * 2.6f, u * 0.8f };
+    *fire = (Spot){ w - u * 3.2f, h - u * 1.4f, u * 0.8f };
+    *esc = (Spot){ w * 0.5f - u * 1.2f, u * 0.6f, u * 0.45f };
+    *enter = (Spot){ w * 0.5f + u * 1.2f, u * 0.6f, u * 0.45f };
+}
+
+static int in_spot(Spot s, float x, float y, float slack)
+{
+    float dx = x - s.x, dy = y - s.y, r = s.r * slack;
+    return dx * dx + dy * dy <= r * r;
+}
+
+/* which controls the fingers on the screen hold */
+static void touch_update(void)
+{
+    int w, h;
+    SDL_GetWindowSize(win, &w, &h);
+    Spot dp, ju, fi, es, en;
+    touch_layout(w, h, &dp, &ju, &fi, &es, &en);
+    memset(touch_held, 0, sizeof touch_held);
+    for (int i = 0; i < nfingers; i++) {
+        float x = fingers[i].x * w, y = fingers[i].y * h;
+        if (in_spot(dp, x, y, 1.4f)) {
+            float dx = x - dp.x, dy = y - dp.y, dead = dp.r * 0.25f;
+            if (dx < -dead && fabsf(dx) > fabsf(dy) * 0.4f) touch_held[PAD_LEFT] = 1;
+            if (dx > dead && fabsf(dx) > fabsf(dy) * 0.4f) touch_held[PAD_RIGHT] = 1;
+            if (dy < -dead && fabsf(dy) > fabsf(dx) * 0.4f) touch_held[PAD_UP] = 1;
+            if (dy > dead && fabsf(dy) > fabsf(dx) * 0.4f) touch_held[PAD_DOWN] = 1;
+        }
+        if (in_spot(ju, x, y, 1.3f)) touch_held[PAD_JUMP] = 1;
+        if (in_spot(fi, x, y, 1.3f)) touch_held[PAD_FIRE] = 1;
+        if (in_spot(es, x, y, 1.5f)) touch_held[PAD_BACK] = 1;
+        if (in_spot(en, x, y, 1.5f)) touch_held[PAD_START] = 1;
+    }
+}
+
+static void touch_event(const SDL_TouchFingerEvent *e, int down, int up)
+{
+    touch_on = 1;
+    int i;
+    for (i = 0; i < nfingers && fingers[i].id != e->fingerId; i++) {}
+    if (up) { if (i < nfingers) fingers[i] = fingers[--nfingers]; }
+    else if (i < nfingers) { fingers[i].x = e->x; fingers[i].y = e->y; }
+    else if (down && nfingers < 10) fingers[nfingers++] = (Finger){ e->fingerId, e->x, e->y };
+    touch_update();
+}
+
+static void fill_circle(Spot s, Uint8 a)
+{
+    SDL_SetRenderDrawColor(ren, 255, 255, 255, a);
+    for (int dy = -(int)s.r; dy <= (int)s.r; dy++) {
+        float half = sqrtf(s.r * s.r - (float)(dy * dy));
+        SDL_RenderDrawLineF(ren, s.x - half, s.y + dy, s.x + half, s.y + dy);
+    }
+}
+
+static void touch_draw(void)
+{
+    if (!touch_on) return;
+    int w, h;
+    SDL_GetRendererOutputSize(ren, &w, &h);
+    int ww, wh;
+    SDL_GetWindowSize(win, &ww, &wh);
+    Spot dp, ju, fi, es, en;
+    touch_layout(w, h, &dp, &ju, &fi, &es, &en);
+    (void)ww; (void)wh;
+    int lw, lh;
+    SDL_RenderGetLogicalSize(ren, &lw, &lh);
+    SDL_RenderSetLogicalSize(ren, 0, 0);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    fill_circle(dp, 40);
+    Spot arm[4] = { { dp.x - dp.r * 0.6f, dp.y, dp.r * 0.3f }, { dp.x + dp.r * 0.6f, dp.y, dp.r * 0.3f },
+                    { dp.x, dp.y - dp.r * 0.6f, dp.r * 0.3f }, { dp.x, dp.y + dp.r * 0.6f, dp.r * 0.3f } };
+    int armb[4] = { PAD_LEFT, PAD_RIGHT, PAD_UP, PAD_DOWN };
+    for (int k = 0; k < 4; k++) fill_circle(arm[k], touch_held[armb[k]] ? 140 : 60);
+    fill_circle(ju, touch_held[PAD_JUMP] ? 150 : 70);
+    fill_circle(fi, touch_held[PAD_FIRE] ? 150 : 70);
+    fill_circle(es, touch_held[PAD_BACK] ? 150 : 50);
+    fill_circle(en, touch_held[PAD_START] ? 150 : 50);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+    SDL_RenderSetLogicalSize(ren, lw, lh);
+}
+
 /* ---------------- picture ---------------- */
 static const uint8_t cga16[16][3] = {
     {0,0,0},{0,0,0xAA},{0,0xAA,0},{0,0xAA,0xAA},{0xAA,0,0},{0xAA,0,0xAA},{0xAA,0x55,0},{0xAA,0xAA,0xAA},
@@ -359,8 +471,14 @@ static void draw_menu(int sel)
     menu_put(16, 15, "Enter or Start: play      Esc or Back: quit", 0x07);
     menu_put(18, 15, "In a game: F12 back here, F11 or Alt+Enter full screen", 0x07);
     menu_put(20, 15, "Gamepad: A jump, B/X fire, Start = Enter, Back = Esc", 0x07);
+#ifdef __ANDROID__
+    menu_put(22, 4, "Tap a game to play. The original game files are needed: copy them to", 0x08);
+    menu_put(23, 4, "Android/data/io.github.mmdosduo/files/mm1 and .../files/mm3", 0x08);
+    menu_put(24, 4, "(over USB, or with a file manager).", 0x08);
+#else
     menu_put(23, 6, "The original game files are needed: put them in gamefiles/mm1 and", 0x08);
     menu_put(24, 6, "gamefiles/mm3 next to the program, or give their folders when starting it.", 0x08);
+#endif
     draw_text(menu_cells);
 }
 
@@ -392,8 +510,6 @@ static int start_game(Game *g)
  * While a game runs, the machine calls game_frame() at the end of every frame, wherever the
  * game is (deep in converted C that never returns to us, too). It shows the frame, plays its
  * sound, takes input and keeps 60 frames a second; leaving the game unwinds with longjmp. */
-static SDL_Window *win;
-static SDL_Renderer *ren;
 static SDL_Texture *tex_text, *tex_gfx;
 static int sel, quit, fullscreen;
 static long max_frames, frame;
@@ -407,6 +523,18 @@ static void handle_events(void)
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
         case SDL_QUIT: quit = 1; break;
+        case SDL_FINGERDOWN: case SDL_FINGERMOTION: case SDL_FINGERUP:
+            touch_event(&ev.tfinger, ev.type == SDL_FINGERDOWN, ev.type == SDL_FINGERUP);
+            if (!cur && ev.type == SDL_FINGERDOWN) {
+                /* the game list: tap a game to play it */
+                int w, h; float lx, ly;
+                SDL_GetWindowSize(win, &w, &h);
+                SDL_RenderWindowToLogical(ren, (int)(ev.tfinger.x * w), (int)(ev.tfinger.y * h), &lx, &ly);
+                int row = (int)(ly * 400 / 480 / 16);
+                for (int k = 0; k < NGAMES; k++)
+                    if (row == 9 + k * 2 && games[k].dir[0]) { sel = k; start_game(&games[k]); }
+            }
+            break;
         case SDL_CONTROLLERDEVICEADDED: pad_open(); break;
         case SDL_CONTROLLERDEVICEREMOVED:
             if (pad && !SDL_GameControllerGetAttached(pad)) { SDL_GameControllerClose(pad); pad = NULL; pad_open(); }
@@ -456,15 +584,17 @@ static void present(void)
     else pc_render(gfx_rgb);
     if (text) { SDL_UpdateTexture(tex_text, NULL, text_rgb, 640 * 3); SDL_RenderCopy(ren, tex_text, NULL, NULL); }
     else { SDL_UpdateTexture(tex_gfx, NULL, gfx_rgb, 320 * 3); SDL_RenderCopy(ren, tex_gfx, NULL, NULL); }
-    SDL_RenderPresent(ren);
-    if (max_frames && ++frame >= max_frames) {
-        if (shot) {
-            SDL_Surface *sf = text ? SDL_CreateRGBSurfaceWithFormatFrom(text_rgb, 640, 400, 24, 640 * 3, SDL_PIXELFORMAT_RGB24)
-                                   : SDL_CreateRGBSurfaceWithFormatFrom(gfx_rgb, 320, 200, 24, 320 * 3, SDL_PIXELFORMAT_RGB24);
-            if (sf) { SDL_SaveBMP(sf, shot); SDL_FreeSurface(sf); }
-        }
-        quit = 1;
+    if (cur) touch_draw();
+    if (max_frames && frame + 1 >= max_frames && shot) {
+        /* the whole window as shown, overlays and all */
+        int w, h;
+        SDL_GetRendererOutputSize(ren, &w, &h);
+        SDL_Surface *sf = SDL_CreateRGBSurfaceWithFormat(0, w, h, 24, SDL_PIXELFORMAT_RGB24);
+        if (sf && SDL_RenderReadPixels(ren, NULL, SDL_PIXELFORMAT_RGB24, sf->pixels, sf->pitch) == 0) SDL_SaveBMP(sf, shot);
+        if (sf) SDL_FreeSurface(sf);
     }
+    SDL_RenderPresent(ren);
+    if (max_frames && ++frame >= max_frames) quit = 1;
     /* 60 frames a second whatever the display does */
     next += freq / 60;
     Uint64 now = SDL_GetPerformanceCounter();
@@ -508,12 +638,16 @@ int main(int argc, char **argv)
     audio = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
     if (audio) SDL_PauseAudioDevice(audio, 0);
     pad_open();
+#ifdef __ANDROID__
+    touch_on = 1;
+#endif
 
     for (int i = 1; i + 1 < argc; i++) {
         if (!strcmp(argv[i], "--frames")) max_frames = atol(argv[i + 1]);
         if (!strcmp(argv[i], "--shot")) shot = argv[i + 1];
         if (!strcmp(argv[i], "--script")) load_script(argv[i + 1]);
     }
+    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--touch")) touch_on = 1;
     for (int k = 0; k < NGAMES; k++) if (games[k].dir[0]) { sel = k; break; }
     /* a game named on the command line (mm1 or mm3) starts right away */
     for (int i = 1; i < argc; i++) for (int k = 0; k < NGAMES; k++)
