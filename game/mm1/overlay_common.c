@@ -223,7 +223,7 @@ static void gate_tile(const Gate *g, uint8_t t)
 }
 
 /* steps 1-15 of a gate event (the game waits, al = 80h): it opens (three tiles, the row going
-   up after the first), the player is walked in 8 pixels a frame (al = C0h, bx = 8) for eight
+   up after the first), the player is walked in (al = C0h, bx = the gate's walk) for eight
    frames, it closes. Returns 0 when the step is past them (ax = 0) */
 int ovl_gate_steps(const Gate *g)
 {
@@ -237,7 +237,7 @@ int ovl_gate_steps(const Gate *g)
     if (s < 0x0C) {
         C8(g->step)++;
         ax = 0xC0;
-        bx = 8;
+        bx = g->walk;
         cx = 0;
         flags_zc(1, 0);
         return 1;
