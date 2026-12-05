@@ -182,3 +182,126 @@ uint16_t rol16(uint16_t v, int n)
 {
     return (uint16_t)(v << n | v >> (16 - n));
 }
+
+/* can weapon ax break the block at map offset di? The blocks in the table first..last (6 bytes:
+   map offset, energy, damage by weapon, Dyna's as Volt's) take damage until their energy is
+   gone: cf set then */
+void ovl_can_break(uint16_t first, uint16_t last)
+{
+    for (bx = first; bx <= last; bx += 6) {
+        if (di != C16(bx)) continue;
+        uint16_t w = ax == 3 ? 2 : ax;
+        al = C8(bx + w + 3);
+        if (al == 0) { flags_zc(1, 0); return; }
+        int8_t left = (int8_t)C8(bx + 2), hit = (int8_t)al;
+        C8(bx + 2) -= al;
+        flags_zc(left == hit, left <= hit);
+        return;
+    }
+    flags_zc(0, 0);
+}
+
+/* the sound of a gate (8), ax kept */
+void ovl_sound_8(void)
+{
+    uint16_t sax = ax;
+    ax = 8;
+    play_sound();
+    ax = sax;
+}
+
+/* a gate's tile this frame: tile t at its column and row, the step on */
+static void gate_tile(const Gate *g, uint8_t t)
+{
+    ah = t;
+    di = C16(g->col);
+    dx = C16(g->row);
+    al = 0x80;
+    bx = 0;
+    cx = 0;
+    C8(g->step)++;
+}
+
+/* steps 1-15 of a gate event (the game waits, al = 80h): it opens (three tiles, the row going
+   up after the first), the player is walked in 8 pixels a frame (al = C0h, bx = 8) for eight
+   frames, it closes. Returns 0 when the step is past them (ax = 0) */
+int ovl_gate_steps(const Gate *g)
+{
+    uint8_t s = C8(g->step);
+    if (s < 4) {
+        gate_tile(g, !(s & 1) ? g->open_even : !(s & 2) ? g->open_odd : g->open_odd2);
+        if (C8(g->step) != 2) flags_zc(0, C8(g->step) < 2);
+        else { C16(g->row)--; flags_zc(C16(g->row) == 0, 0); }
+        return 1;
+    }
+    if (s < 0x0C) {
+        C8(g->step)++;
+        ax = 0xC0;
+        bx = 8;
+        cx = 0;
+        flags_zc(1, 0);
+        return 1;
+    }
+    if (s == 0x0C) ovl_sound_8();
+    ax = 0;
+    if (C8(g->step) >= 0x10) { flags_zc(C8(g->step) == 0x10, 0); return 0; }
+    gate_tile(g, C8(g->step) & 1 ? g->close_odd : g->close_even);
+    if (C8(g->step) != 0x0E) flags_zc(0, C8(g->step) < 0x0E);
+    else { C16(g->row)++; flags_zc(C16(g->row) == 0, 0); }
+    return 1;
+}
+
+/* tiles that come and go, by a script of 8-byte steps (count, tile, column, row, sound), FFh at
+   the end. vars: the script's start; +2 where it is (0: off); +4 the count; +5 what the count
+   goes round at; +6 1: the tiles hurt; +7 how much; +8, +10 the camera's tile. Every step whose
+   count has come is done: the tile put in the map, drawn if on screen (and hurting the player),
+   its sound played. ds is left at the data segment */
+void ovl_flash_tiles(uint16_t vars)
+{
+    si = C16(vars + 2);
+    if (si == 0) { flags_zc(1, 0); return; }
+    for (;;) {
+        al = C8(vars + 4);
+        if (al != C8(si)) break;
+        ah = C8(si + 1);
+        di = (uint16_t)(C16(si + 4) << 1);
+        ds = C16(OVL_DATA + 2);
+        bx = C16(OVL_DATA);
+        di = M16(ds, bx + di) + C16(si + 2);
+        ds = C16(OVL_MAP + 2);
+        bx = C16(OVL_MAP);
+        SET8(ds, bx + di, ah);
+        di = C16(si + 2);
+        cx = di - C16(vars + 8);
+        if (!(cx & 0x8000) && cx <= 0x14) {
+            bx = C16(si + 4);
+            cx = bx - C16(vars + 10);
+            if (!(cx & 0x8000) && cx <= 0x0C) {
+                uint16_t step = si;
+                ovl_draw_tile();
+                bx = step;
+                if (C8(vars + 6) & 1) {
+                    al = C8(vars + 7);
+                    ah = 0;
+                    cx = 0;
+                    es = cx;
+                    cx = (uint16_t)(C16(bx + 2) << 4);
+                    dx = cx + 0x0F;
+                    si = (uint16_t)(C16(bx + 4) << 4);
+                    di = si + 0x0F;
+                    collide_with_player();
+                }
+                si = step;
+                ax = C16(si + 6);
+                if (ax) play_sound();
+            }
+        }
+        si += 8;
+        if (C8(si) == 0xFF) si = C16(vars);
+    }
+    C16(vars + 2) = si;
+    C8(vars + 4)++;
+    al = C8(vars + 5);
+    C8(vars + 4) &= al;
+    flags_zc(C8(vars + 4) == 0, 0);
+}

@@ -69,17 +69,7 @@ void sonic_rand(void)
    (Dyna's as Volt's) until their energy is gone: cf set then */
 void sonic_can_break(void)
 {
-    for (bx = BLOCKS; bx <= BLOCKS_LAST; bx += 6) {
-        if (di != C16(bx)) continue;
-        uint16_t w = ax == 3 ? 2 : ax;
-        al = C8(bx + w + 3);
-        if (al == 0) { flags_zc(1, 0); return; }
-        int8_t left = (int8_t)C8(bx + 2), hit = (int8_t)al;
-        C8(bx + 2) -= al;
-        flags_zc(left == hit, left <= hit);
-        return;
-    }
-    flags_zc(0, 0);
+    ovl_can_break(BLOCKS, BLOCKS_LAST);
 }
 
 // @lift 2FB0:0837 far overlay=SONIC
@@ -471,53 +461,7 @@ void sonic_end_flash(void)
     FLASH_AT = 0;
 }
 
-/* a gate's tile this frame: tile t at GATE_COL, GATE_ROW, the event's step on */
-static void gate_tile(uint8_t t)
-{
-    ah = t;
-    di = GATE_COL;
-    dx = GATE_ROW;
-    al = 0x80;
-    bx = 0;
-    cx = 0;
-    EVENT_STEP++;
-}
-
-static void sound_8(void)
-{
-    uint16_t sax = ax;
-    ax = 8;
-    play_sound();
-    ax = sax;
-}
-
-/* steps 1-15 of a gate: it opens (three tiles upwards), the player is walked 8 pixels a frame
-   for eight frames, it closes. Returns 0 when the step is past them */
-static int gate_steps(void)
-{
-    uint8_t s = EVENT_STEP;
-    if (s < 4) {
-        gate_tile(!(s & 1) ? 6 : !(s & 2) ? 8 : 7);
-        if (EVENT_STEP != 2) flags_zc(0, EVENT_STEP < 2);
-        else { GATE_ROW--; flags_zc(GATE_ROW == 0, 0); }
-        return 1;
-    }
-    if (s < 0x0C) {
-        EVENT_STEP++;
-        ax = 0xC0;
-        bx = 8;
-        cx = 0;
-        flags_zc(1, 0);
-        return 1;
-    }
-    if (s == 0x0C) sound_8();
-    ax = 0;
-    if (EVENT_STEP >= 0x10) { flags_zc(EVENT_STEP == 0x10, 0); return 0; }
-    gate_tile(EVENT_STEP & 1 ? 5 : 6);
-    if (EVENT_STEP != 0x0E) flags_zc(0, EVENT_STEP < 0x0E);
-    else { GATE_ROW++; flags_zc(GATE_ROW == 0, 0); }
-    return 1;
-}
+static const Gate gate = { 0x07DD, 0x07DF, 0x07E1, 6, 8, 7, 6, 5 };
 
 // @lift 2FB0:1354 far overlay=SONIC
 /* event: the gate before the boss's corridor */
@@ -531,10 +475,10 @@ void sonic_gate(void)
         GATE_ROW = 7;
         GATE_COL = 0x96;
         EVENT_STEP++;
-        sound_8();
+        ovl_sound_8();
         return;
     }
-    gate_steps();
+    ovl_gate_steps(&gate);
 }
 
 // @lift 2FB0:143A near overlay=SONIC
@@ -564,10 +508,10 @@ void sonic_boss_gate(void)
         OB(WAVES, O_FLAGS) &= 0x7F;
         OB(WAVES, O_ANIM) = 0x40;
         EVENT_STEP++;
-        sound_8();
+        ovl_sound_8();
         return;
     }
-    if (gate_steps()) return;
+    if (ovl_gate_steps(&gate)) return;
     if (cx < 0xA90) {
         ax = 0x80;
         bx = ((cx & 7) ^ 7) + 1;
@@ -598,52 +542,7 @@ void sonic_end_boss(void)
    screen (and hurting the player if FLASH_HURTS), its sound played */
 void sonic_flash_tiles(void)
 {
-    si = FLASH_AT;
-    if (si == 0) { flags_zc(1, 0); return; }
-    for (;;) {
-        al = FLASH_TIME;
-        if (al != C8(si)) break;
-        ah = C8(si + 1);
-        di = (uint16_t)(C16(si + 4) << 1);
-        ds = C16(OVL_DATA + 2);
-        bx = C16(OVL_DATA);
-        di = M16(ds, bx + di) + C16(si + 2);
-        ds = C16(OVL_MAP + 2);
-        bx = C16(OVL_MAP);
-        SET8(ds, bx + di, ah);
-        di = C16(si + 2);
-        cx = di - CAM_TILE_X;
-        if (!(cx & 0x8000) && cx <= 0x14) {
-            bx = C16(si + 4);
-            cx = bx - CAM_TILE_Y;
-            if (!(cx & 0x8000) && cx <= 0x0C) {
-                uint16_t step = si;
-                ovl_draw_tile();
-                bx = step;
-                if (FLASH_HURTS & 1) {
-                    al = FLASH_DAMAGE;
-                    ah = 0;
-                    cx = 0;
-                    es = cx;
-                    cx = (uint16_t)(C16(bx + 2) << 4);
-                    dx = cx + 0x0F;
-                    si = (uint16_t)(C16(bx + 4) << 4);
-                    di = si + 0x0F;
-                    collide_with_player();
-                }
-                si = step;
-                ax = C16(si + 6);
-                if (ax) play_sound();
-            }
-        }
-        si += 8;
-        if (C8(si) == 0xFF) si = FLASH_SCRIPT;
-    }
-    FLASH_AT = si;
-    FLASH_TIME++;
-    al = FLASH_MASK;
-    FLASH_TIME &= al;
-    flags_zc(FLASH_TIME == 0, 0);
+    ovl_flash_tiles(0x07E7);
 }
 
 // @lift 2FB0:1657 near overlay=SONIC
