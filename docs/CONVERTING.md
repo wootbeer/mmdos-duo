@@ -37,7 +37,13 @@ void rand_next(void)
 
 - The marker line gives the offset in the code segment and how the routine returns: `near`, `far` or `iret`.
   - A routine in another segment gives that segment too, relative to the load segment: `// @lift 0000:8838 far`.
+  - A routine that waits for a key adds `nocheck` (`// @lift 4A67 near nocheck`). The verifier
+    runs the original with no interrupts, so a key never comes and it would hang. Such a routine
+    runs as C under `-v` without being compared. Better: do the work in C and hand over to the
+    original's wait loop with `jmp_far`, which verifies normally.
   - The function is `void name(void)` and follows within a few lines.
+  - Both games link into one program, so a function name must not be used by the other game too.
+    When in doubt, give MM1's routines an `mm1_` prefix.
 - The routine must leave everything the way the original does: every register (8- and 16-bit), memory, ports, video memory, DOS state.
   - Only CF and ZF are compared by default (`-vf` compares all flags). So set CF/ZF wherever a caller could test them after the return.
   - When in doubt, set them the way the last flag-setting instruction would.

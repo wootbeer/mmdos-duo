@@ -71,6 +71,37 @@ void cga_free(void);
 void cga_init(void);
 void load_picture(void);
 void load_sprites(void);
+void load_block_file(void);
+void load_stage_files(void);
+void draw_queued_sprites(void);
+void queue_sprite(void);
+void finish_frame(void);
+void place_player_at_start(void);
+void play_sound(void);
+void tile_under(void);
+void mm1_apply_friction(void);
+void apply_conveyor(void);
+void scan_tiles_down_column(void);
+void move_object_x(void);
+void apply_gravity(void);
+void scan_tiles_along_row(void);
+void move_object_y(void);
+void update_player(void);
+void fire_weapon(void);
+void check_fire(void);
+void start_explosion(void);
+void shot_hits_block(void);
+void update_shots(void);
+void collect_item(void);
+void collide_with_player(void);
+void update_explosion(void);
+void player_death(void);
+void mm1_boss_beaten(void);
+void weapon_menu(void);
+void load_stage(void);
+void print_menu_item(void);
+void draw_setup_menu(void);
+void password_screen(void);
 
 const Lifted mm1_lifted[] = {
     { 0x0000, 0x8838, ega_blit_sprite, "ega_blit_sprite", RET_FAR },
@@ -143,5 +174,36 @@ const Lifted mm1_lifted[] = {
     { LIFT_CODE, 0x3020, cga_init, "cga_init", RET_NEAR },
     { LIFT_CODE, 0x3107, load_picture, "load_picture", RET_NEAR },
     { LIFT_CODE, 0x3165, load_sprites, "load_sprites", RET_NEAR },
+    { LIFT_CODE, 0x3274, load_block_file, "load_block_file", RET_NEAR },
+    { LIFT_CODE, 0x3303, load_stage_files, "load_stage_files", RET_NEAR },
+    { LIFT_CODE, 0x3486, draw_queued_sprites, "draw_queued_sprites", RET_NEAR },
+    { LIFT_CODE, 0x34DB, queue_sprite, "queue_sprite", RET_FAR },
+    { LIFT_CODE, 0x3601, finish_frame, "finish_frame", RET_NEAR },
+    { LIFT_CODE, 0x3679, place_player_at_start, "place_player_at_start", RET_NEAR },
+    { LIFT_CODE, 0x3747, play_sound, "play_sound", RET_FAR },
+    { LIFT_CODE, 0x376C, tile_under, "tile_under", RET_NEAR },
+    { LIFT_CODE, 0x378A, mm1_apply_friction, "mm1_apply_friction", RET_NEAR },
+    { LIFT_CODE, 0x3807, apply_conveyor, "apply_conveyor", RET_NEAR },
+    { LIFT_CODE, 0x383A, scan_tiles_down_column, "scan_tiles_down_column", RET_NEAR },
+    { LIFT_CODE, 0x388A, move_object_x, "move_object_x", RET_FAR },
+    { LIFT_CODE, 0x3929, apply_gravity, "apply_gravity", RET_NEAR },
+    { LIFT_CODE, 0x3953, scan_tiles_along_row, "scan_tiles_along_row", RET_NEAR },
+    { LIFT_CODE, 0x39A1, move_object_y, "move_object_y", RET_FAR },
+    { LIFT_CODE, 0x3A85, update_player, "update_player", RET_NEAR },
+    { LIFT_CODE, 0x3F0D, fire_weapon, "fire_weapon", RET_NEAR },
+    { LIFT_CODE, 0x40C1, check_fire, "check_fire", RET_NEAR },
+    { LIFT_CODE, 0x40FC, start_explosion, "start_explosion", RET_NEAR },
+    { LIFT_CODE, 0x4170, shot_hits_block, "shot_hits_block", RET_NEAR },
+    { LIFT_CODE, 0x4217, update_shots, "update_shots", RET_NEAR },
+    { LIFT_CODE, 0x441A, collect_item, "collect_item", RET_NEAR },
+    { LIFT_CODE, 0x44B5, collide_with_player, "collide_with_player", RET_FAR },
+    { LIFT_CODE, 0x45F6, update_explosion, "update_explosion", RET_NEAR },
+    { LIFT_CODE, 0x467E, player_death, "player_death", RET_NEAR },
+    { LIFT_CODE, 0x481F, mm1_boss_beaten, "mm1_boss_beaten", RET_NEAR },
+    { LIFT_CODE, 0x4A67, weapon_menu, "weapon_menu", RET_NEAR|LIFT_NOCHECK },
+    { LIFT_CODE, 0x4BD9, load_stage, "load_stage", RET_NEAR },
+    { LIFT_CODE, 0x4F18, print_menu_item, "print_menu_item", RET_NEAR },
+    { LIFT_CODE, 0x4F6B, draw_setup_menu, "draw_setup_menu", RET_NEAR },
+    { LIFT_CODE, 0x5110, password_screen, "password_screen", RET_NEAR },
 };
-const int mm1_nlifted = 70;
+const int mm1_nlifted = 101;
