@@ -2,7 +2,9 @@
 #include "pc.h"
 #include "cpu.h"
 #include <ctype.h>
+#ifndef _WIN32
 #include <dirent.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -290,6 +292,14 @@ static FILE *open_game_file(const char *dosname, const char *mode)
         want[n++] = toupper((unsigned char)c);
     }
     want[n] = 0;
+#ifdef _WIN32
+    /* file names are not case sensitive here: open it if it is there */
+    char path[1024]; snprintf(path, sizeof path, "%s/%s", gamedir, want);
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fclose(f);
+    return fopen(path, mode);
+#else
     DIR *d = opendir(gamedir);
     if (!d) return NULL;
     struct dirent *e; FILE *f = NULL;
@@ -304,6 +314,7 @@ static FILE *open_game_file(const char *dosname, const char *mode)
     }
     closedir(d);
     return f;
+#endif
 }
 
 /* ---------------- DOS memory ---------------- */
