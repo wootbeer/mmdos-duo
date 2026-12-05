@@ -102,18 +102,13 @@ void cga_store_tile_mask(void)
     es = ax;
     si = load_buf;
     di += 0x4000;
-    int cf = 0;
     for (int k = 0; k < 32; k++) {
         al = V8(si++);
         bl = al;
-        for (int b = 0; b < 8; b++) {
-            int in = bl & 1;
-            bl >>= 1;
-            ax = ax >> 1 | in << 15;
-            cf = ax & 1;
-            ax = (uint16_t)((int16_t)ax >> 1);
-        }
-        (void)cf;
+        ax = 0;
+        for (int b = 0; b < 8; b++)             /* each mask bit covers a pixel: 2 bits */
+            ax = ax >> 2 | (bl >> b & 1 ? 0xC000 : 0);
+        bl = 0;
         ax = ax << 8 | ax >> 8;
         SET16(es, di, ax);
         di += 2;

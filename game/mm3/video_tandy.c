@@ -19,7 +19,6 @@ void ega_anim_tile(void);
 /* rotates through the carry, as the 8086 does them, for the bit shuffling below */
 static inline uint8_t rcl8(uint8_t v, int *cf) { int out = v >> 7; v = v << 1 | *cf; *cf = out; return v; }
 static inline uint8_t rcr8(uint8_t v, int *cf) { int out = v & 1; v = v >> 1 | *cf << 7; *cf = out; return v; }
-static inline uint16_t rcr16(uint16_t v, int *cf) { int out = v & 1; v = v >> 1 | *cf << 15; *cf = out; return v; }
 
 /* the retrace wait the Tandy and CGA routines use (3DA bit 3: start, then end) */
 static void wait_retrace(void)
@@ -143,7 +142,6 @@ void tandy_store_tile_mask(void)
         set_cf(0); set_zf(0);
         return;
     }
-    int cf = 0;
     es = tiles_seg;
     si = load_buf;
     di += 0x8000;
@@ -151,10 +149,10 @@ void tandy_store_tile_mask(void)
         al = V8(si++);
         bl = al;
         for (int half = 0; half < 2; half++) {
-            for (int k = 0; k < 4; k++) {
-                cf = bl & 1; bl >>= 1;
-                ax = rcr16(ax, &cf);
-                for (int s = 0; s < 3; s++) { cf = ax & 1; ax = (uint16_t)((int16_t)ax >> 1); }
+            ax = 0;
+            for (int k = 0; k < 4; k++) {       /* each mask bit covers a pixel: 4 bits */
+                ax = ax >> 4 | (bl & 1 ? 0xF000 : 0);
+                bl >>= 1;
             }
             ax = ax << 8 | ax >> 8;
             if (half == 0) SET16(es, di + 2, ax);
