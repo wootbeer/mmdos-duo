@@ -1,0 +1,50 @@
+# Mega Man 3: the unused Tandy driver's routines, run by pointing the driver table of a CGA game at
+# them (frame 2250; with scratch segments for its background pages). Then die, retry, weapon screen, exit.
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+2250 pokew 594e 8000
+2250 pokew 5960 8900
+2250 pokew 5930 8000
+2250 pokew 5932 8900
+2250 pokew 5e13 6e2a
+2250 pokew 5e15 6eb7
+2250 pokew 5e17 6ffc
+2250 pokew 5e19 70e3
+2250 pokew 5e1d 71ec
+2250 pokew 5e1f 7278
+2250 pokew 5e23 72bc
+2250 pokew 5e25 7315
+2250 pokew 5e29 73aa
+2250 pokew 5e2d 744b
+2300 down right
+2380 up right
+2400 down right
+2480 up right
+2500 down right
+2580 up right
+2600 down right
+2680 up right
+2700 down right
+2780 up right
+2800 down right
+2880 up right
+2900 down right
+2980 up right
+3300 tap c
+3700 down right
+3800 up right
+3900 tap esc
+3960 tap right
+4000 tap esc
+4200 tap f10
+4300 tap y

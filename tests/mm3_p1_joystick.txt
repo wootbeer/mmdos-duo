@@ -1,0 +1,10 @@
+# Mega Man 3 (EGA) with the joystick on: calibrates it, then waits at the title for a joystick
+# button the rig cannot press (reaches the joystick routines)
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap down
+90 tap enter
+900 tap space
