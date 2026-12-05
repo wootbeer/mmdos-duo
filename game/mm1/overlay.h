@@ -29,6 +29,7 @@
 #define MAP_ROW(r)      (*(u16a *)&cpu.memory[LIN(C16(OVL_DATA + 2), (uint16_t)(C16(OVL_DATA) + 2 * (r)))])
 
 /* item frames, the same in every overlay (kinds 1-6 for collide_with_player) */
+#define O_DAMAGE 7                      /* what touching it costs the player */
 enum { IT_KIND1 = 0x32, IT_KIND2 = 0x44, IT_KIND3 = 0x56, IT_KIND4 = 0x7A, IT_KIND5 = 0x9E, IT_KIND6 = 0xC2 };
 
 /* flags as the last instruction left them */
@@ -52,4 +53,11 @@ int ovl_bursting(void);
 void ovl_kill(void);
 void ovl_draw_tile(void);
 uint16_t rol16(uint16_t v, int n);
+void ovl_can_break(uint16_t first, uint16_t last);
+void ovl_sound_8(void);
+/* a gate's variables (its event's step, the tile column and row drawn) and tiles: opening
+   (even steps, odd steps, odd steps with 2 set), closing (even, odd steps) */
+typedef struct { uint16_t step, col, row; uint8_t open_even, open_odd, open_odd2, close_even, close_odd; } Gate;
+int ovl_gate_steps(const Gate *g);
+void ovl_flash_tiles(uint16_t vars);
 #endif
