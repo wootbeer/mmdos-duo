@@ -13,6 +13,6 @@
 1400 tap right
 1450 tap enter
 1600 poke 53a2 41
-1700 down right
-1760 up right
+1700 down left
+1760 up left
 1900 poke 53a2 41

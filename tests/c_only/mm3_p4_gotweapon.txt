@@ -1,0 +1,17 @@
+# Mega Man 3: the boss-beaten sequence poked in on a robot master's stage: sparkles, the weapon got
+# screen (waits for Space), back to the stage select. Run with -c only: the wait can't be verified.
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+1600 poke 53bb 20
+1900 tap space
