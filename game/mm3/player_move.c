@@ -412,7 +412,8 @@ climb:
     set_anim();
 }
 
-/* landing on a ladder top while falling: hold it. cf-free helper for the two controls below */
+/* up/down at a ladder (top or bottom of the body by the arrow): line up on it and stop
+   falling. 1 if there is one */
 static int grab_ladder(void)
 {
     bx = OW(si, O_X);

@@ -160,7 +160,7 @@ void boss_beaten(void)
         set_cf(0);
         return;
     }
-    if (stage_index < 0xC) {                /* "you got ...": wait for Enter
+    if (stage_index < 0xC) {                /* "you got ...": wait for Space
                                                - not reached by the tests (the wait) */
         load_name = 0x565E;
         load_kind = 2;
@@ -202,7 +202,7 @@ void boss_beaten(void)
 
 // @lift D314 near
 /* load the stage chosen (stage_index) and start it; Wily's stage shows a screen first
-   and waits for Enter (not reached by the tests: the wait). The stage select (D160)
+   and waits for Space (not reached by the tests: the wait). The stage select (D160)
    ends by running into this */
 void stage_start(void)
 {

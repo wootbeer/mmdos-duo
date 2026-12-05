@@ -13,16 +13,17 @@
 1400 tap right
 1450 tap enter
 1600 pokew f27 100
-1600 down right
-1640 up right
-1650 pokew f27 100
-1650 down up
-1652 tap j
-1670 up up
-1680 pokew f27 100
-1680 down down
-1700 up down
-1710 pokew f27 100
-1710 down left
-1712 tap space
-1740 up left
+1600 down left
+1615 up left
+1630 pokew f27 100
+1630 down up
+1632 tap j
+1650 up up
+1660 pokew f27 100
+1660 down down
+1680 up down
+1690 pokew f27 100
+1690 tap space
+1700 pokew f27 100
+1700 down right
+1708 up right

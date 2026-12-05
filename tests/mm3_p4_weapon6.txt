@@ -12,15 +12,15 @@
 1200 tap space
 1400 tap right
 1450 tap enter
-1460 poke 1957 3f
-1460 pokew 53ad 6
-1460 poke 53af 20
-1460 poke 53b0 20
-1460 poke 53b1 20
-1460 poke 53b2 20
-1460 poke 53b3 20
-1460 poke 53b4 20
-1560 tap space
+1585 poke 1957 3f
+1585 pokew 53ad 6
+1585 poke 53af 20
+1585 poke 53b0 20
+1585 poke 53b1 20
+1585 poke 53b2 20
+1585 poke 53b3 20
+1585 poke 53b4 20
+1590 tap space
 1600 tap space
 1640 down right
 1650 tap space
