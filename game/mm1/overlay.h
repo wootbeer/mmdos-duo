@@ -60,4 +60,9 @@ void ovl_sound_8(void);
 typedef struct { uint16_t step, col, row; uint8_t open_even, open_odd, open_odd2, close_even, close_odd; } Gate;
 int ovl_gate_steps(const Gate *g);
 void ovl_flash_tiles(uint16_t vars);
+/* an overlay's random seed, next drop slot, items (those up to items_dropped are drop slots)
+   and the screen state the game passes to its enemies */
+typedef struct { uint16_t seed, next_drop, items, items_dropped, screen; } OvlDrops;
+int ovl_burst_drop(const OvlDrops *d);
+void ovl_hoppers(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t move_x, uint16_t stand, uint16_t hop);
 #endif

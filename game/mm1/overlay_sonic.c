@@ -676,70 +676,19 @@ static void hurt_by_buster(void)
     ovl_kill();
 }
 
+static const OvlDrops drops = { SEED, NEXT_DROP, ITEMS, ITEMS_DROPPED, SCREEN_STATE };
+
 /* the burst of an enemy with no energy: 1 when it is over and an item may drop */
 static int bursting(void)
 {
-    if (!ovl_bursting()) return 0;
-    sonic_drop_item();
-    return 1;
+    return ovl_burst_drop(&drops);
 }
 
 // @lift 2FB0:1818 near overlay=SONIC
-/* the hoppers: stand, then after a random wait hop (8 a frame) toward the player, turning back
-   at their limits and at walls; one hit destroys them */
+/* the hoppers: stand, then after a random wait hop toward the player; one hit destroys them */
 void sonic_hoppers(void)
 {
-    uint16_t sds = ds, sdi = di;
-    ax = OVL_SEG;
-    ds = ax;
-    for (si = HOPPERS; si <= HOPPERS_LAST; si += OBJ_SIZE) {
-        if (!(OB(si, O_FLAGS) & 0x80)) continue;
-        di = OW(si, O_FRAME);
-        al = 0;
-        queue_sprite();
-        if (C8(SCREEN_STATE) & 0x80) continue;
-        if (OB(si, O_ENERGY) == 0) { bursting(); continue; }
-        MOVE_X = 0;
-        MOVE_Y = 0;
-        if (!(OW(si, O_STATE) & 0x80)) {           /* standing */
-            OW(si, O_FRAME) = 0x1D0;
-            if (--OB(si, O_ANIM) != 0) goto move;
-            sonic_rand();
-            ax = rol16(ax, 3);
-            al = (al & 7) + 8;
-            OB(si, O_ANIM) = al;
-            OW(si, O_FRAME) = 0x1E2;
-            OW(si, O_STATE) = 0x80;
-            MOVE_Y = 0xFFF3;
-            cl = 0;
-            es = C16(OVL_PLAYER + 2); bx = C16(OVL_PLAYER);
-            ax = OW(si, O_X);
-            if (ax >= M16(es, bx)) cl--;
-            if (ax > OW(si, 0x0A)) cl = 0xFF;
-            else if (ax <= OW(si, 0x0C)) cl = 0;
-            OB(si, O_FACE) = cl;
-        }
-        MOVE_X = 8;
-        if (OB(si, O_FACE) & 0x80) MOVE_X = -MOVE_X;
-    move:
-        cx = MOVE_X;
-        move_object_x();
-        uint16_t met = dx;
-        OW(si, O_X) += cx;
-        bx = 0;
-        cx = MOVE_Y;
-        ah = 2;
-        move_object_y();
-        OW(si, O_Y) += cx;
-        ax = met;
-        if (dl == 0 && al != 0) OB(si, O_FACE) = ~OB(si, O_FACE);   /* a wall, in the air */
-        ah = 0x80;
-        sonic_collide();
-        if (cl) ovl_kill();
-    }
-    flags_zc(0, 0);
-    di = sdi;
-    ds = sds;
+    ovl_hoppers(&drops, HOPPERS, HOPPERS_LAST, 0x07E3, 0x1D0, 0x1E2);
 }
 
 // @lift 2FB0:1912 near overlay=SONIC
