@@ -69,6 +69,14 @@ Converting to C
 Each routine is rewritten in C at its original address and checked against the original in the
 test rig, call by call (`tools/verify.sh mm3`). See [docs/CONVERTING.md](docs/CONVERTING.md).
 
+| Game | Routines in C | Test scripts | Still assembly |
+|---|---|---|---|
+| Mega Man | 101 of 104 | 15, all matching | setup screen, stage select, main loop |
+| Mega Man 3 | 208 of 214 | 54, all matching | setup screen, stage select, weapon menu, quit prompt, main loop |
+
+What is left waits for key presses, so it moves to C with the main loop, when the client stops
+needing the 8086 core.
+
 Game Files
 ----------
 
