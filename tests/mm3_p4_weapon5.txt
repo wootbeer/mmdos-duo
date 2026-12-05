@@ -1,0 +1,33 @@
+# Mega Man 3: stage 1 with weapon 5 (all bosses beaten, full energy): fire it, walking and jumping
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+1460 poke 1957 3f
+1460 pokew 53ad 5
+1460 poke 53af 20
+1460 poke 53b0 20
+1460 poke 53b1 20
+1460 poke 53b2 20
+1460 poke 53b3 20
+1460 poke 53b4 20
+1560 tap space
+1600 tap space
+1640 down right
+1650 tap space
+1680 tap j
+1690 tap space
+1720 up right
+1730 down left
+1740 tap space
+1780 up left
+1800 tap space

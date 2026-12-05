@@ -1,0 +1,33 @@
+# Mega Man 3: stage 1, the player put on a ladder (state poked): climb up off the top, down, shoot, jump off
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+1600 pokew f27 20
+1600 down up
+1640 up up
+1660 pokew f27 20
+1660 down down
+1700 up down
+1710 pokew f27 20
+1710 tap space
+1712 down left
+1730 tap j
+1740 up left
+1760 pokew f27 20
+1760 down right
+1765 tap j
+1780 up right
+1790 pokew f27 40
+1790 poke f25 3
+1800 pokew f27 20
+1800 tap j
