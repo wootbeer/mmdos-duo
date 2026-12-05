@@ -578,8 +578,8 @@ void ega_free(void)
 }
 
 // @lift 207B near
-/* set up EGA: mode 0Dh, the palette, 42-byte rows (192 lines shown, 128 on a VGA, which
-   doubles them), the row offsets, the mirror table and the driver table. cf clear. */
+/* set up EGA: mode 0Dh, the palette, 42-byte rows, the vertical display end (BFh, 7Fh on a
+   VGA), the row offsets, the mirror table and the driver table. cf clear. */
 void ega_init(void)
 {
     ds = DATA_SEG;
