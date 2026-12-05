@@ -1,0 +1,20 @@
+# The stage select in C (main loop tests), EGA: the intro and Sonicman taken as beaten
+# (bosses_beaten 1213h = 41h), so his portrait is not drawn and picking him does nothing
+# (left, Enter); right back to Voltman, Enter; his picture, his stage.
+30 tap right
+60 tap down
+72 tap down
+84 tap down
+96 tap down
+108 tap right
+120 tap down
+132 tap enter
+200 poke 1213 41
+600 tap space
+700 tap left
+740 tap enter
+780 tap right
+820 tap enter
+1000 down right
+1100 tap j
+1200 up right

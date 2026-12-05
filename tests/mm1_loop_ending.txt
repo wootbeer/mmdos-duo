@@ -1,0 +1,25 @@
+# The end of the game in C (main loop tests), EGA: Sonicman and Voltman taken as beaten
+# (1213h = 43h); Dynaman's stage, his defeat poked (boss_state 121Dh = 80h, at 121Eh/1220h):
+# the beam, the weapon got until Space, the skull (all three beaten) until Space. Wily's
+# stage, his defeat poked: the ending until Space, then back to DOS.
+30 tap right
+60 tap down
+72 tap down
+84 tap down
+96 tap down
+108 tap right
+120 tap down
+132 tap enter
+200 poke 1213 43
+600 tap space
+700 tap right
+740 tap enter
+950 pokew 121E 00E0
+950 pokew 1220 00C0
+950 poke 121D 80
+1200 tap space
+1400 tap space
+1700 down right
+1800 up right
+1850 poke 121D 80
+2000 tap space

@@ -1,0 +1,20 @@
+# The stage select in C (main loop tests), EGA, the intro skipped (bosses_beaten 1213h = 40h):
+# left to Sonicman, left again at the edge (nothing), right, left, Enter; his picture, his stage.
+30 tap right
+60 tap down
+72 tap down
+84 tap down
+96 tap down
+108 tap right
+120 tap down
+132 tap enter
+200 poke 1213 40
+600 tap space
+700 tap left
+720 tap left
+740 tap right
+760 tap left
+800 tap enter
+1000 down right
+1100 tap j
+1200 up right

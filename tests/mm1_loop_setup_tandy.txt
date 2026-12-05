@@ -1,0 +1,23 @@
+# The setup screen in C (main loop tests), TANDY (which gives the CGA driver; no patch here):
+# right past the last card does nothing, down past "Start Game" does nothing, sound off,
+# joystick off. Title, Space, the intro stage.
+30 tap right
+42 tap right
+54 tap right
+66 tap right
+78 tap down
+90 tap down
+102 tap down
+114 tap right
+126 tap down
+138 tap right
+150 tap down
+162 tap down
+174 tap up
+186 tap down
+198 tap enter
+600 tap space
+760 down right
+900 tap j
+1000 tap space
+1100 up right
