@@ -1,0 +1,29 @@
+# Mega Man with the Tandy driver. The setup screen's TANDY choice gives the CGA driver (the
+# config code maps it to the same value as CGA), so this patches the start-up code's
+# "call sub_code_3020" (CGA init, at 5276) into "call sub_code_2929" (Tandy init) first.
+100 pokew 5277 D6B0
+30 tap right
+45 tap right
+60 tap right
+90 tap down
+102 tap down
+114 tap down
+126 tap down
+138 tap right
+150 tap down
+162 tap enter
+600 tap space
+760 down right
+900 tap j
+1000 tap space
+1100 tap j
+1200 tap space
+1400 up right
+1420 down left
+1500 tap j
+1600 up left
+1650 down right
+1700 tap j
+1800 tap space
+2000 tap j
+2400 up right
