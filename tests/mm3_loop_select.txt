@@ -1,0 +1,28 @@
+# Mega Man 3: the stage select. Two robot masters beaten (poke), Enter on Wily (not open yet)
+# and on a beaten one do nothing; Left and Right round both ways past the ends; then a stage
+# still open is chosen
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1300 poke 1957 5
+1400 tap enter
+1450 tap right
+1500 tap enter
+1550 tap left
+1600 tap left
+1650 tap left
+1700 tap right
+1750 tap right
+1800 tap right
+1850 tap right
+1900 tap enter
+2400 down right
+2500 up right

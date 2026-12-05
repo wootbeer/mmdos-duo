@@ -1,0 +1,3 @@
+# Mega Man 3: Esc on the setup screen leaves the game (exit to DOS)
+30 tap down
+40 tap esc

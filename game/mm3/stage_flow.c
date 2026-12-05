@@ -1,20 +1,12 @@
 /* stage_flow.c - Mega Man 3: the player dying and game over, a boss beaten, the start of a
  * stage, and the text-mode setup screen's drawing.
  *
- * The loops that wait for a key stay in the original code: in the test rig keys arrive
- * only while original code runs between frames, so where a routine waits for one, its C
- * jumps into the original's wait loop (continue_in_original), which finishes the routine.
- * The waiting routines themselves (setup screen D47B, stage select D160, weapon menu CF0C,
- * quit question D132) and the main loop (start) are left in assembly for that reason.
+ * Some of these wait for a key (game over, the weapon got, Wily's stage): there the loop
+ * calls idle(). The verifier can't run those waits (no keys come while it runs the
+ * original), so such a call is reported as not checked and runs as C; the other calls are
+ * checked as usual.
  */
-#include "player_control.h"
-
-/* go on in the original code at off: the rest of this routine is a loop waiting for a
-   key, which only the original can run in the test rig (see above) */
-static void continue_in_original(uint16_t off)
-{
-    jmp_far(cpu.s[CS], off);
-}
+#include "main_loop.h"
 
 /* the frame's end: draw the objects and show the frame */
 static void finish_frame(void)
@@ -63,8 +55,8 @@ void player_dying(void)
             sequence_step++;
             break;
         }
-        /* game over: show the screen and wait for C (continue) or S (stage select)
-           - not reached by the tests (the verifier can't run the wait) */
+        /* game over: show the screen and wait for C (continue, al = 0) or S (the stage
+           select, al = 1; not in Wily's stage) */
         lives = 2;
         load_name = 0x565E;
         load_kind = 2;
@@ -74,7 +66,19 @@ void player_dying(void)
         call_asm(0xB9CA);
         last_scancode = 0;
         input_bits = 0;
-        continue_in_original(0xCCC5);
+        for (;;) {
+            al = 0;
+            if (last_scancode == RELEASED(SC_C)) break;
+            if (stage_index != WILY && last_scancode == RELEASED(SC_S)) { al = 1; break; }
+            idle();
+        }
+        player_status = 0;
+        last_scancode = 0;
+        input_bits = 0;
+        death_frames = 0;
+        sequence_step = 0;
+        energy_tanks = 0;
+        set_zf(1); set_cf(1);
         return;
     default:                                /* the stage comes back, death_frames down to 0 */
         death_frames--;
@@ -160,8 +164,7 @@ void boss_beaten(void)
         set_cf(0);
         return;
     }
-    if (stage_index < 0xC) {                /* "you got ...": wait for Space
-                                               - not reached by the tests (the wait) */
+    if (stage_index < 0xC) {                /* "you got ...": wait for Space */
         load_name = 0x565E;
         load_kind = 2;
         call_asm(0xB344);
@@ -170,7 +173,13 @@ void boss_beaten(void)
         call_asm(0xB9CA);
         last_scancode = 0;
         input_bits = 0;
-        continue_in_original(0xCE7C);
+        wait_for_fire();
+        last_scancode = 0;
+        input_bits = 0;
+        player_status = 0;
+        sequence_step = 0;
+        boss_phase = 0;
+        set_zf(!joystick_on); set_cf(1);
         return;
     }
     flags_cmp16(wily_part, 0xE);
@@ -201,9 +210,8 @@ void boss_beaten(void)
 }
 
 // @lift D314 near
-/* load the stage chosen (stage_index) and start it; Wily's stage shows a screen first
-   and waits for Space (not reached by the tests: the wait). The stage select (D160)
-   ends by running into this */
+/* load the stage chosen (stage_index) and start it; Wily's stage shows a picture first
+   and waits for Space. The stage select (D160) ends by running into this */
 void stage_start(void)
 {
     last_scancode = 0;
@@ -233,8 +241,9 @@ void stage_start(void)
         load_kind = 2;
         call_asm(0xB344);
         call_asm(0xB839);
-        continue_in_original(0xD38E);
-        return;
+        wait_for_fire();
+        last_scancode = 0;
+        input_bits = 0;
     }
     ax = 0;
     input_bits = 0;
