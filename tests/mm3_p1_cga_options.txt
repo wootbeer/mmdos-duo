@@ -1,0 +1,53 @@
+# Mega Man 3 (CGA) with Animation and Masking off and F (retrace wait): walk off the platform and die;
+# then (frame 3280) point the driver table at the unused Tandy routines as in mm3_p1_tandy.txt, retry, weapon screen, exit
+40 tap down
+50 tap right
+60 tap down
+70 tap right
+80 tap down
+90 tap down
+100 tap right
+105 tap f
+120 tap down
+130 tap enter
+630 tap space
+930 tap space
+1230 tap space
+1430 tap right
+1480 tap enter
+2330 down right
+2410 up right
+2430 down right
+2510 up right
+2530 down right
+2610 up right
+2630 down right
+2710 up right
+2730 down right
+2810 up right
+2830 down right
+2910 up right
+2930 down right
+3010 up right
+3280 pokew 594e 8000
+3280 pokew 5960 8900
+3280 pokew 5930 8000
+3280 pokew 5932 8900
+3280 pokew 5e13 6e2a
+3280 pokew 5e15 6eb7
+3280 pokew 5e17 6ffc
+3280 pokew 5e19 70e3
+3280 pokew 5e1d 71ec
+3280 pokew 5e1f 7278
+3280 pokew 5e23 72bc
+3280 pokew 5e25 7315
+3280 pokew 5e29 73aa
+3280 pokew 5e2d 744b
+3330 tap c
+3730 down right
+3830 up right
+3930 tap esc
+3990 tap right
+4030 tap esc
+4230 tap f10
+4330 tap y
