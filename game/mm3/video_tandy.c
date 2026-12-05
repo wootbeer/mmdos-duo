@@ -6,8 +6,9 @@
  * table at 5054 points to 7EFA). And it could not work: its init does not allocate the
  * blocks at 590A, 5916, 591A, 591E and 590C the game loads into, nor set the 5E1B, 5E21 and
  * 5E27 routines, and its sprite converter takes ds and es the other way round from how the
- * game calls it. So none of this is reached by the tests as the game is; tests/mm3_p1_tandy.txt
- * reaches most of it by pointing the driver table of a CGA game at these routines. */
+ * game calls it, and its row loader clears the cx the game's picture loader counts rows in.
+ * So none of this is reached as the game is; tests/mm3_p1_tandy.txt and mm3_p1_cga_options.txt
+ * reach the drawing routines by pointing the driver table of a running CGA game at them. */
 #include "video_p1.h"
 
 void tandy_draw_tile(void);
@@ -31,7 +32,8 @@ static void wait_retrace(void)
 
 // @lift 6CA9 near
 /* 5E09: put a row of 320 pixels on the draw page at load_ptr, from load_buf as 4 planes of
-   40 bytes; load_ptr moves a row down */
+   40 bytes; load_ptr moves a row down. Leaves cx = 0 where the game's picture loader counts
+   rows in cx (one more reason the driver cannot work). Not reached by the tests. */
 void tandy_put_row(void)
 {
     uint16_t sdi = di;
@@ -60,7 +62,8 @@ void tandy_put_row(void)
 // @lift 6CED near
 /* 5E0B: convert sprite graphics in place, from the end back: load_count groups of a mask byte
    and 4 plane bytes become 8 bytes, mask and pixels interleaved. Reads load_ptr and
-   load_count through es and the graphics through ds (the game calls it the other way round). */
+   load_count through es and the graphics through ds (the game calls it the other way round).
+   Not reached by the tests (as the game calls it, it would write over the game). */
 void tandy_convert_sprites(void)
 {
     uint16_t ssi = si, sdi = di;
@@ -105,7 +108,7 @@ void tandy_convert_sprites(void)
 // @lift 6D82 near
 /* 5E0D: store a 16x16 tile from load_buf (planes interleaved by rows) as 8 bytes a row at
    tiles_seg:di, the left 8 pixels at di..di+3 and the right at di+4..di+7. The buffer's bytes
-   are rotated through the carry on the way. */
+   are rotated through the carry on the way. Not reached by the tests. */
 void tandy_store_tile(void)
 {
     int cf = 0;
@@ -133,7 +136,7 @@ void tandy_store_tile(void)
 
 // @lift 6DDF near
 /* 5E0F: with masking on, store the tile's mask from load_buf, each bit as a pixel of 4 bits,
-   at tiles_seg:di+8000h (8 bytes a row, as the tile) */
+   at tiles_seg:di+8000h (8 bytes a row, as the tile). Not reached by the tests. */
 void tandy_store_tile_mask(void)
 {
     if (video_flags & VF_NO_MASKING) {
@@ -195,7 +198,7 @@ void tandy_draw_tile_dx(void)
 }
 
 // @lift 6E91 near
-/* 5E11: draw tile ah at map column di, row bx on the shown page */
+/* 5E11: draw tile ah at map column di, row bx on the shown page. Not reached by the tests. */
 void tandy_draw_map_tile(void)
 {
     uint16_t ses = es;
@@ -598,7 +601,8 @@ void tandy_free_memory(void)
 
 // @lift 749A near
 /* set up the Tandy: mode 9, the palette, the row table, the driver table and the pages.
-   Returns cf set if DOS has too little memory. */
+   Returns cf set if DOS has too little memory. Not reached by the tests (the game crashes
+   soon after it, see the top of this file). */
 void tandy_init(void)
 {
     static const uint16_t routines[][2] = {
