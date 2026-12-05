@@ -21,6 +21,13 @@
 #define OVL_DRAW_BAR    0x1A            /* the video driver's draw_bar */
 #define OVL_DRAW_TILE   0x1E            /* the video driver's draw_tile */
 
+/* an object's fields, by its address in the overlay */
+#define OB(o, f)        C8((o) + (f))
+#define OW(o, f)        C16((o) + (f))
+/* the stage map and its row table, through the header's pointers */
+#define MAP8(o)         (cpu.memory[LIN(C16(OVL_MAP + 2), (uint16_t)(C16(OVL_MAP) + (o)))])
+#define MAP_ROW(r)      (*(u16a *)&cpu.memory[LIN(C16(OVL_DATA + 2), (uint16_t)(C16(OVL_DATA) + 2 * (r)))])
+
 /* item frames, the same in every overlay (kinds 1-6 for collide_with_player) */
 enum { IT_KIND1 = 0x32, IT_KIND2 = 0x44, IT_KIND3 = 0x56, IT_KIND4 = 0x7A, IT_KIND5 = 0x9E, IT_KIND6 = 0xC2 };
 
@@ -39,4 +46,10 @@ void ovl_rand(uint16_t seed);
 void ovl_drop_item(uint16_t seed, uint16_t next_slot, uint16_t first, uint16_t last);
 void ovl_collide(void);
 void ovl_update_items(uint16_t first, uint16_t drops_last, uint16_t last, uint16_t screen_var);
+void ovl_touch(uint16_t tiles, uint16_t events, uint16_t none, uint16_t step_var);
+void ovl_no_transition(void);
+int ovl_bursting(void);
+void ovl_kill(void);
+void ovl_draw_tile(void);
+uint16_t rol16(uint16_t v, int n);
 #endif

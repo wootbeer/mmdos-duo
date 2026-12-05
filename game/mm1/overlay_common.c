@@ -120,3 +120,65 @@ void ovl_update_items(uint16_t first, uint16_t drops_last, uint16_t last, uint16
     di = sdi;
     ds = sds;
 }
+
+/* the player touches door tile dx (0: none): find it in the list at tiles (FFFFh at the end) and
+   run its event from the list at events, with al = 80h, ah = 0 and the event's step (at
+   step_var) back at 0. Else (and for none) the routine none, the transition that does nothing.
+   Returns the event's al = the screen state (80h: the event goes on as the screen transition)
+   and bx = the event's routine, which the game calls as the transition from then on */
+void ovl_touch(uint16_t tiles, uint16_t events, uint16_t none, uint16_t step_var)
+{
+    ah = 0;
+    bx = none;
+    si = 0;
+    if (dx == 0) { flags_zc(1, 0); return; }
+    for (;; si += 2) {
+        if (dx == C16(tiles + si)) {
+            C8(step_var) = ah;
+            bx = C16(events + si);
+            al = 0x80;
+            break;
+        }
+        if (C16(tiles + si) == 0xFFFF) break;
+    }
+    ovl_call(bx);
+}
+
+/* the screen transition when there is none: al = 0, it is over */
+void ovl_no_transition(void)
+{
+    ax = 0;
+    flags_zc(1, 0);
+}
+
+/* enemy si (ds = cs) has no energy left and bursts: its timer counts down, the frame going back
+   one on every other count. Returns 1 when the timer has run out (the caller drops an item) */
+int ovl_bursting(void)
+{
+    uint8_t t = --C8(si + O_TIMER);
+    if (t & 0x80) return 1;
+    if (parity_even(t)) {
+        flags_cmp(C16(si + O_FRAME), 0x12);
+        C16(si + O_FRAME) -= 0x12;
+    } else flags_zc(t == 0, 0);
+    return 0;
+}
+
+/* enemy si is beaten: it bursts (the burst frames, five counts) */
+void ovl_kill(void)
+{
+    C8(si + O_ENERGY) = 0;
+    C16(si + O_FRAME) = 0x10A;
+    C8(si + O_TIMER) = 5;
+}
+
+/* draw tile ah at map column di, row bx if it is on screen (the video driver's draw_tile, far) */
+void ovl_draw_tile(void)
+{
+    call_far(C16(OVL_DRAW_TILE + 2), C16(OVL_DRAW_TILE), 0);
+}
+
+uint16_t rol16(uint16_t v, int n)
+{
+    return (uint16_t)(v << n | v >> (16 - n));
+}
