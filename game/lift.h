@@ -10,7 +10,9 @@ enum { RET_NEAR, RET_FAR, RET_IRET };
 #define LIFT_CODE 0xFFFF
 /* overlay: for code loaded from a data file (MM1's stage .BIN files), the file's name: the routine
    is used only while that overlay is loaded (see lift_overlay). NULL for the EXE's own code. */
-typedef struct { uint16_t para, off; void (*fn)(void); const char *name; int ret; const char *overlay; } Lifted;
+/* pre, post: the original's instructions to charge in -c before the C runs and after it (the
+   routine's own work before and after its first wait, see tools/gen_costs.py) */
+typedef struct { uint16_t para, off; void (*fn)(void); const char *name; int ret; const char *overlay; int pre, post; } Lifted;
 
 extern const Lifted mm1_lifted[], mm3_lifted[];
 extern const int mm1_nlifted, mm3_nlifted;
@@ -22,4 +24,9 @@ void lift_report(const Lifted *t, int n);
 void lift_on_exit(jmp_buf *j);
 /* the game has loaded this overlay (e.g. "SONIC"): its converted routines are used from now on */
 void lift_overlay(const char *name);
+/* run a converted routine found by its address, as the rig would: with its time (ovl_call) */
+void lift_call(const Lifted *l);
+/* measuring the original's time (RIG_MEASURE): probe() is called when the code enters the overlay
+   segment (para, relative to the load segment), to call lift_overlay for what is loaded there */
+void lift_measure_overlays(uint16_t para, void (*probe)(void));
 #endif

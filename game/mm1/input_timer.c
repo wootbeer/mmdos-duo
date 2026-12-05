@@ -89,31 +89,35 @@ static void joystick_count(void)
     set_if(1);
 }
 
-// @lift 173C near
-/* joystick to input_bits: 32 counts either side of the centre are dead, buttons as keys */
+// @lift 173C near timed
+/* joystick to input_bits: 32 counts either side of the centre are dead, buttons as keys.
+   (The time: the original's instructions, counted, here and in joystick_count) */
 void joystick_poll(void)
 {
     uint16_t sds = ds;
     joystick_count();
+    int n = 31;                                     /* sti .. ret without the ors */
     input_bits &= 0xF0;
     uint8_t lo = joy_center_x - 0x20, hi = lo + 0x40;
-    if (bl <= lo) input_bits |= INPUT_LEFT;
-    if (bl >= hi) input_bits |= INPUT_RIGHT;
+    if (bl <= lo) { input_bits |= INPUT_LEFT; n++; }
+    if (bl >= hi) { input_bits |= INPUT_RIGHT; n++; }
     lo = joy_center_y - 0x20; hi = lo + 0x40;
-    if (bh <= lo) input_bits |= INPUT_UP;
-    if (bh >= hi) input_bits |= INPUT_DOWN;
+    if (bh <= lo) { input_bits |= INPUT_UP; n++; }
+    if (bh >= hi) { input_bits |= INPUT_DOWN; n++; }
     al = inb(dx);
     bl = INPUT_JUMP;
     if (al & 0x20) { bl = ~bl; input_bits &= bl; }
     else if (!(input_bits & bl)) input_bits |= bl;
+    else n--;
     bl = INPUT_FIRE;
     set_cf(0);
     if (al & 0x10) { bl = ~bl; input_bits &= bl; set_zf(input_bits == 0); }
-    else { if (!(input_bits & bl)) input_bits |= bl; set_zf(0); }
+    else { if (!(input_bits & bl)) input_bits |= bl; else n--; set_zf(0); }
     ds = sds;
+    spend(n);
 }
 
-// @lift 17C8 near
+// @lift 17C8 near timed
 /* the stick is centred now: remember its counts */
 void joystick_center(void)
 {
@@ -122,6 +126,7 @@ void joystick_center(void)
     joy_center_x = bl;
     joy_center_y = bh;
     ds = sds;
+    spend(5);                                       /* sti .. ret */
 }
 
 // @lift 17F4 iret

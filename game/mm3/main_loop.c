@@ -95,7 +95,8 @@ void exit_to_dos(void)
 
 /* the original main loop's own instructions in a frame of play (the 21 from D7A4 to D83F
    when no key is down). In CGA the game's speed is the CPU's: nothing else waits for the
-   screen. The converted routines cost no time, so at least this much is kept */
+   screen. The routines it calls charge their own time (tools/gen_costs.py); this loop never
+   returns, so it charges its own here */
 #define LOOP_INSNS      21
 
 /* the stage chosen, frame by frame until it is over: returns to go back to the stage

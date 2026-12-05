@@ -123,6 +123,7 @@ void load_sprites(void);
 /* vdrv_common.c */
 void draw_anim_tile(void);
 void scroll_track(void);
+int scroll_track_insns(uint8_t dirs);
 /* vdrv_ega.c */
 void mm1_ega_blit_sprite(void);
 void mm1_ega_draw_tile(void);

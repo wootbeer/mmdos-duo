@@ -31,14 +31,15 @@ void cga_put_row(void)
     di = sdi; cx = scx;
 }
 
-// @lift 7609 near
+// @lift 7609 near timed
 /* 5E0B: convert sprite graphics at es:load_ptr in place: load_count groups of a mask byte and
    8 pixels (a byte each) become 4 bytes, mask and pixels of the left 4 pixels, then the right.
-   Also doubles the flags byte before them. */
+   Also doubles the flags byte before them. (The time: the original's instructions, 105 a group) */
 void cga_convert_sprites(void)
 {
     uint16_t ssi = si, sdi = di, scx = cx;
     uint16_t n = load_count;
+    spend(12 + 105 * (n ? n : 0x10000));
     uint16_t s = load_ptr, d = s;
     SET8(es, s - 5, M8(es, s - 5) << 1);
     do {
@@ -88,11 +89,12 @@ void cga_store_tile(void)
     si = ssi; cx = scx;
 }
 
-// @lift 76A4 near
+// @lift 76A4 near timed
 /* 5E0F: with masking on, store the tile's mask from load_buf, each bit as a pixel of 2 bits,
    at cga_tiles_seg:di+4000h; di += 64 */
 void cga_store_tile_mask(void)
 {
+    spend(video_flags & VF_NO_MASKING ? 7 : 1293);  /* the original's instructions */
     if (video_flags & VF_NO_MASKING) {
         set_cf(0); set_zf(0);
         return;
@@ -118,9 +120,10 @@ void cga_store_tile_mask(void)
     si = ssi; cx = scx;
 }
 
-// @lift 76D8 near
+// @lift 76D8 near timed
 /* 5E13: draw tile ah at es:di (a page, 84 bytes a row), and with masking on its mask in the
-   page's background copy (+4980h). di moves 16 rows down; dx = cx. */
+   page's background copy (+4980h). di moves 16 rows down; dx = cx. (The time: the original's
+   instructions, 8 a row with the mask, 4 without, and 15) */
 void cga_draw_tile(void)
 {
     uint16_t sds = ds;
@@ -130,6 +133,7 @@ void cga_draw_tile(void)
     si = ax;
     dx = cx;
     int masking = !(video_flags & VF_NO_MASKING);
+    spend(15 + 16 * (masking ? 8 : 4));
     for (int row = 0; row < 16; row++) {
         if (masking) {
             ax = M16(ds, si + 0x4000); SET16(es, di + 0x4980, ax);
@@ -155,8 +159,9 @@ void cga_draw_map_tile(void)
     es = ses;
 }
 
-// @lift 7745 near
-/* 5E15: scroll by bx pixels across and cx down, as ega_scroll does, on the CGA pages */
+// @lift 7745 near timed
+/* 5E15: scroll by bx pixels across and cx down, as ega_scroll does, on the CGA pages. (The
+   time: the original's instructions, counted on each path; the copies are rep movsb) */
 void cga_scroll(void)
 {
     uint16_t sds = ds, ses = es, ssi = si, sdi = di;
@@ -172,8 +177,10 @@ void cga_scroll(void)
     if (moved) {
         if (!(moved & 0x8000)) {
             scroll_copy_src += 4; scroll_tile_x++; scroll_map++; scroll_dirs |= SCROLL_RIGHT;
+            spend(7);
         } else {
             scroll_copy_dst += 4; scroll_tile_x--; scroll_map--; scroll_dirs |= SCROLL_LEFT;
+            spend(6);
         }
         scroll_copy_len -= 4;
     }
@@ -185,8 +192,10 @@ void cga_scroll(void)
     if (moved) {
         if (!(moved & 0x8000)) {
             scroll_copy_src += 0x540; scroll_tile_y++; scroll_map += dx; scroll_dirs |= SCROLL_DOWN;
+            spend(7);
         } else {
             scroll_copy_dst += 0x540; scroll_tile_y--; scroll_map -= dx; scroll_dirs |= SCROLL_UP;
+            spend(6);
         }
         scroll_copy_len -= 0x540;
     }
@@ -194,16 +203,20 @@ void cga_scroll(void)
     cld();
     es = show_page;
     ax = ds;
+    spend(51 + scroll_copy_len);
     copy_bytes(draw_page, scroll_copy_src, show_page, scroll_copy_dst, scroll_copy_len);
-    if (!(video_flags & VF_NO_MASKING))          /* the background copies */
+    if (!(video_flags & VF_NO_MASKING)) {        /* the background copies */
+        spend(8 + scroll_copy_len);
         copy_bytes(draw_page, scroll_copy_src + 0x4980, show_page, scroll_copy_dst + 0x4980, scroll_copy_len);
+    }
     cx = 0;
 
     ds = MAP_SEG;
     if (scroll_dirs & (SCROLL_DOWN | SCROLL_UP)) {
         bx = scroll_map;
         di = 0;
-        if (!(scroll_dirs & SCROLL_UP)) { bx += map_bottom_ofs; di += 0x4440; }
+        spend(3 + 21 * 5);
+        if (!(scroll_dirs & SCROLL_UP)) { bx += map_bottom_ofs; di += 0x4440; spend(2); }
         for (cx = 21; cx; cx--) {
             ah = M8(ds, bx);
             cga_draw_tile();
@@ -214,7 +227,8 @@ void cga_scroll(void)
     bx = scroll_map;
     di = 0;
     if (scroll_dirs & (SCROLL_RIGHT | SCROLL_LEFT)) {
-        if (!(scroll_dirs & SCROLL_LEFT)) { bx += 0x14; di += 0x50; }
+        spend(3 + 14 * 4);
+        if (!(scroll_dirs & SCROLL_LEFT)) { bx += 0x14; di += 0x50; spend(2); }
         for (cx = 14; cx; cx--) {
             ah = M8(ds, bx);
             cga_draw_tile();

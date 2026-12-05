@@ -33,6 +33,7 @@ typedef struct Cpu {
 } Cpu;
 
 extern Cpu cpu;
+extern uint64_t cpu_writes;     /* memory writes so far (the rig's time measuring tells loops that wait from loops that work) */
 
 void cpu_reset(void);
 void cpu_step(void);

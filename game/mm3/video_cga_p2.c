@@ -16,12 +16,14 @@ static uint16_t cga_status_port(void)
     return (crtc & 0xFF00) | (uint8_t)(crtc + 6);
 }
 
-// @lift 7A6D near
+// @lift 7A6D near timed
 /* draw the sprite set up in spr_* from ds:si (a mask byte and a pixel byte for each 4 pixels) at
    es:di. On a page with masking on, only where the background copy (+4980h) lets it; on the
-   screen (draw_page = B800) the rows alternate between the banks. Returns cx = 0. */
+   screen (draw_page = B800) the rows alternate between the banks. Returns cx = 0. (The time:
+   the original's instructions, 13 or 9 a byte and some a row) */
 void cga_put_sprite(void)
 {
+    int cols = spr_cols ? spr_cols : 256, nrows = spr_rows ? spr_rows : 256;
     bx = spr_stride;
     bl -= spr_cols;
     spr_src_skip = bx << 1;
@@ -33,6 +35,7 @@ void cga_put_sprite(void)
 
     if (draw_page == CGA_SCREEN) {
         bx = sprite_y & 2 ? 0xE000 : 0x1FB0;    /* from an odd row back to the even bank, or on */
+        spend(11 + 3 + (sprite_y & 2 ? 1 : 0) + nrows * (6 + 9 * cols) + 1);
         do {
             uint8_t c = spr_cols;
             do {
@@ -48,6 +51,7 @@ void cga_put_sprite(void)
         set_cf(0); set_zf(0);
     } else {
         int masked = !(video_flags & (VF_NO_MASKING | VF_SPRITE_OPAQUE));
+        spend(15 + nrows * (4 + (masked ? 13 : 9) * cols));
         do {
             uint8_t c = spr_cols;
             do {
@@ -71,11 +75,13 @@ void cga_put_sprite(void)
     cx = 0;
 }
 
-// @lift 7B2E near
+// @lift 7B2E near timed
 /* 5E19: draw a sprite on the draw page; bx = descriptor (SPR_*), as ega_draw_sprite. Clips it
-   at the left and right edges and mirrors its graphics in place when the mirror flag changes. */
+   at the left and right edges and mirrors its graphics in place when the mirror flag changes.
+   (The time: the original's instructions on each path) */
 void cga_draw_sprite(void)
 {
+    spend(31 + 6 + 5);
     uint16_t sds = ds, ssi = si, sbx = bx;
     uint16_t d = bx;
     es = ds;
@@ -95,6 +101,7 @@ void cga_draw_sprite(void)
     uint16_t data = si;
     sprite_y = di;
     di = V16((uint16_t)(sprite_row_table + di));
+    if (dx) spend(2 + 3 * dx);
     for (; dx; dx--) si += spr_stride * 2;      /* to the frame (frame 0 in all the tests' calls) */
 
     ax = view_x & 0xFFF0;
@@ -103,14 +110,19 @@ void cga_draw_sprite(void)
         cx = -cx;
         uint8_t cols = spr_cols;
         spr_cols = cols - cl;
-        if (!((int8_t)cols > (int8_t)cl)) goto done;    /* all of it: not reached by the tests */
+        spend(3);
+        if (!((int8_t)cols > (int8_t)cl)) { spend(1); goto done; }  /* all of it: not reached by the tests */
+        spend(3);
         si += cx << 1;
         cx = 0;
     }
     di += cx;
     ax = spr_cols + cx;
-    if ((int16_t)ax > (int16_t)sprite_row_bytes)    /* off the right edge */
+    spend(6 + 2);
+    if ((int16_t)ax > (int16_t)sprite_row_bytes) {  /* off the right edge */
         spr_cols -= (uint8_t)(ax - sprite_row_bytes);
+        spend(1);
+    }
     ax -= sprite_row_bytes;
 
     if (spr_flags & 0x80) {                     /* mirror: reverse each row, pixels and masks */
@@ -119,10 +131,14 @@ void cga_draw_sprite(void)
         dx = (spr_stride - 1) * 2;              /* from a row's first pair to its last */
         bx = bit_reverse;                       /* here: the 4 pixels of a byte in reverse order */
         uint16_t row = data, n = spr_height;
+        spend(11 + 2);
         do {
+            spend(2 + 4);
             for (int half = 0; half < 2; half++) {  /* the mask bytes, then the pixel bytes */
                 uint16_t a = row + half, b = row + dx + half;
+                spend(2 + 5);
                 do {
+                    spend(11);
                     uint8_t va = M8(ds, a), vb = M8(ds, b);
                     al = M8(es, (uint16_t)(bx + vb));
                     ah = M8(es, (uint16_t)(bx + va));
@@ -138,6 +154,7 @@ void cga_draw_sprite(void)
         si = ssi2; di = sdi2;
     }
     es = draw_page;
+    spend(2);
     cga_put_sprite();
 done:
     bx = sbx; si = ssi; ds = sds;
@@ -163,7 +180,7 @@ void cga_wait_retraces(void)
     set_cf(0); set_zf(1);
 }
 
-// @lift 7C46 near
+// @lift 7C46 near timed
 /* 5E1D: copy the draw page to the screen from view_row and the fine scroll, once the retrace
    is over (200 rows of 80 bytes into the two banks). Returns bx = draw_page. */
 void cga_show_page(void)
@@ -177,32 +194,40 @@ void cga_show_page(void)
     dx = cga_status_port();
     spend(15);                                  /* the reads at the original's instruction counts */
     while ((al = inb(dx)) & 8) spend(3);
+    spend(2 + 4);
     ds = bx;
     es = cx;
     di = 0;
     for (cx = 100; cx; cx--) {                  /* an even row, then an odd one */
         dx = cx;
-        copy_bytes(ds, si, es, di, 80);
+        spend(2);                               /* the time row by row after each copy (rep movsw), */
+        copy_bytes(ds, si, es, di, 80);         /* so a frame that ends during it shows what the original's would */
+        spend(41 + 3);
         si += 80 + 4;
         di += 80 + 0x1FB0;
         copy_bytes(ds, si, es, di, 80);
+        spend(41 + 4);
         si += 80 + 4;
         di += 80;
         flags_sub16(di, 0x2000);
         di -= 0x2000;
     }
+    spend(3);
     ds = sds;
     bx = draw_page;
 }
 
-// @lift 7CA2 near
-/* 5E1F: draw the animated tiles of the screen on the draw page (unless Animation is off) */
+// @lift 7CA2 near timed
+/* 5E1F: draw the animated tiles of the screen on the draw page (unless Animation is off).
+   (The time: the original's instructions, 7 a tile, 8 a row and 12) */
 void cga_animate_tiles(void)
 {
     if (video_flags & VF_NO_ANIMATION) {
+        spend(3);
         set_cf(0); set_zf(0);
         return;
     }
+    spend(12 + 14 * (8 + 21 * 7));
     uint16_t sds = ds;
     es = draw_page;
     ax = MAP_SEG;
@@ -215,7 +240,7 @@ void cga_animate_tiles(void)
         for (cx = 21; cx; cx--) {
             bl = M8(ds, si);
             al = M8(ds, bx);                    /* the tile's attributes */
-            if (al & 0x0C) ega_anim_tile();
+            if (al & 0x0C) { spend(1); ega_anim_tile(); }
             di += 4;
             si++;
         }

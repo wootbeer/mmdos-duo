@@ -13,22 +13,24 @@ static void file_too_short(void)
     jmp_far(game_dseg, FILE_FATAL);
 }
 
-// @lift B13B near
+// @lift B13B near timed
 /* al = next byte of the file, ah = 0 */
 void file_byte(void)
 {
-    if (file_left < 1) { file_too_short(); return; }
+    if (file_left < 1) { spend(4); file_too_short(); return; }
+    spend(13);
     ax = M8(file_buf_seg, file_pos);
     file_pos++;
     file_left--;
     set_zf(file_left == 0); set_cf(0);
 }
 
-// @lift B168 near
+// @lift B168 near timed
 /* ax = next word of the file */
 void file_word(void)
 {
-    if (file_left < 2) { file_too_short(); return; }
+    if (file_left < 2) { spend(4); file_too_short(); return; }
+    spend(12);
     ax = M16(file_buf_seg, file_pos);
     file_left -= 2;
     set_zf(file_left == 0); set_cf(0);
@@ -72,12 +74,14 @@ void rle_unpack(void)
     cx = scx;
 }
 
-// @lift B1F3 near
+// @lift B1F3 near timed
 /* push the string of LZW code ax onto the stack at ds:si (last byte first), down to its
-   first byte, which is left in ax */
+   first byte, which is left in ax. (The time: the original's instructions, 9 a byte and 3) */
 void lzw_unwind(void)
 {
+    spend(3);
     while (ax > 0xFF) {
+        spend(9);
         bx = ax;
         SET8(ds, si, M8(ds, bx + lzw_suffix));
         si++;
@@ -87,17 +91,19 @@ void lzw_unwind(void)
     flags_cmp(ax, 0xFF);
 }
 
-// @lift B20A near
+// @lift B20A near timed
 /* ax = the next 12-bit code; the bits come from the top of a 32-bit buffer (cx = dx = 0) */
 void lzw_read_code(void)
 {
     while (lzw_bits <= 0x18) {
+        spend(11 + 3 * (0x18 - lzw_bits));    /* the original's instructions: a shift a bit */
         call_asm(FILE_BYTE);
         uint32_t v = (uint32_t)ax << (0x18 - lzw_bits);
         lzw_buf_hi |= v >> 16;
         lzw_buf_lo |= (uint16_t)v;
         lzw_bits += 8;
     }
+    spend(104);
     uint32_t buf = (uint32_t)lzw_buf_hi << 16 | lzw_buf_lo;
     ax = buf >> 20;
     dx = 0;
@@ -121,30 +127,37 @@ void lzw_reset(void)
     lzw_stack_n = 0xFFFF;
 }
 
-// @lift B285 near
+// @lift B285 near timed
 /* ax = the next unpacked byte. The strings are built in lzw_out_seg: the stack of bytes
-   still to come from offset 0, the code table at lzw_suffix and lzw_prefix. */
+   still to come from offset 0, the code table at lzw_suffix and lzw_prefix. (The time: the
+   original's instructions on each path) */
 void lzw_next_byte(void)
 {
     uint16_t sds = ds, sbx = bx, scx = cx, sdx = dx, ssi = si;
     ds = lzw_out_seg;
+    spend(8 + 6);                               /* in and out */
     if (lzw_stack_n == 0xFFFF) {                /* the first code is a byte */
+        spend(5);
         lzw_stack_n = 0;
         lzw_read_code();
         lzw_prev = ax;
         lzw_first = ax;
     } else if (lzw_stack_n != 0) {              /* more of the last string */
+        spend(7);
         lzw_stack_n--;
         set_zf(lzw_stack_n == 0); set_cf(0);
         ax = M8(ds, lzw_stack_n);
     } else {
+        spend(5);
         lzw_read_code();
         if (ax == 0xFFF) {                      /* the end */
             flags_cmp(ax, 0xFFF);
         } else {
+            spend(5 + 1 + 4 + 2);
             lzw_code = ax;
             si = lzw_stack_n;
             if (ax >= lzw_next_code) {          /* not defined yet: prev's string + its first byte */
+                spend(4);
                 SET8(ds, si, (uint8_t)lzw_first);
                 si++;
                 ax = lzw_prev;
@@ -155,6 +168,7 @@ void lzw_next_byte(void)
             if (lzw_next_code > 0xFFE) {        /* the table is full */
                 set_cf(0); set_zf(0);
             } else {
+                spend(7);
                 int below = lzw_next_code < 0xFFE;
                 si = lzw_next_code;
                 SET8(ds, si + lzw_suffix, (uint8_t)lzw_first);
@@ -169,11 +183,12 @@ void lzw_next_byte(void)
     si = ssi; dx = sdx; cx = scx; bx = sbx; ds = sds;
 }
 
-// @lift B32D near
+// @lift B32D near timed
 /* ax = the next two unpacked bytes, low first */
 void lzw_next_word(void)
 {
     uint16_t sbx = bx;
+    spend(9);
     lzw_next_byte();
     uint8_t lo = al;
     lzw_next_byte();
@@ -182,11 +197,13 @@ void lzw_next_word(void)
     bx = sbx;
 }
 
-// @lift B33C near
+// @lift B33C near timed
 /* unpack dx bytes to es:di */
 void lzw_unpack(void)
 {
+    spend(1);
     do {
+        spend(4);
         lzw_next_byte();
         SET8(es, di++, al);
     } while (--dx);

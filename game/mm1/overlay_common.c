@@ -23,12 +23,12 @@ void ovl_loaded(void)
 void ovl_call(uint16_t off)
 {
     static const Lifted *last;
-    if (last && last->off == off && !strcmp(last->overlay, ovl_name)) { last->fn(); return; }
+    if (last && last->off == off && !strcmp(last->overlay, ovl_name)) { lift_call(last); return; }
     for (int i = 0; i < mm1_nlifted; i++) {
         const Lifted *l = &mm1_lifted[i];
         if (l->overlay && l->off == off && !strcmp(l->overlay, ovl_name)) {
             last = l;
-            l->fn();
+            lift_call(l);
             return;
         }
     }

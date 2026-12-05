@@ -69,3 +69,10 @@ void scroll_track(void)
         D16(copy_len) -= di;
     }
 }
+
+/* the original's instructions for the tile crossings scroll_track found (scroll_dirs): the
+   drivers' scroll routines all do them the same way, 7 for right or down and 6 for left or up */
+int scroll_track_insns(uint8_t dirs)
+{
+    return (dirs & 1 ? 7 : dirs & 2 ? 6 : 0) + (dirs & 4 ? 7 : dirs & 8 ? 6 : 0);
+}

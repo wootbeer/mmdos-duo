@@ -4,13 +4,9 @@
  * screens, and what it calls is checked by the verifier through call_asm (see menus.h). */
 #include "menus.h"
 
-/* The original's work for a frame takes about 16000 instructions (measured in the rig: 80% of
-   a frame is the wait for the retrace). The frame ends with a wait for the vertical retrace,
-   which lasts 1.3 ms, about 6500 instructions: the original is always out of it again when it
-   comes back to wait for the next. The converted routines take no time, so without this the
-   game would run two frames in each retrace, at twice the speed. (With the CGA driver the
-   original's frame takes longer than a frame of the screen, so there the C still runs faster.) */
-#define FRAME_WORK      16000
+/* the original main loop's own instructions in a frame of play (measured: the routines it
+   calls charge their own time, see tools/gen_costs.py, but this loop never returns) */
+#define LOOP_INSNS      27
 
 /* the CGA init is called through the original's own call instruction (at 5276h, the target
    relative to 5279h): the setup screen never picks the Tandy driver, and the Tandy tests patch
@@ -104,7 +100,6 @@ static void play(void)
         if (get_cf()) return;
         for (;;) {                                  /* a frame */
             if (slowdown) mm1_cpu_delay((uint32_t)slowdown * (0x2000 + 4));   /* F1/F2 */
-            mm1_cpu_delay(FRAME_WORK);
             call_asm(VID_WAIT);                     /* the animated tiles */
             int skip_esc;
             if (stage_frame(&skip_esc)) break;
@@ -116,6 +111,7 @@ static void play(void)
                 last_scancode = 0;
             }
             if (last_scancode == KEY_F10_UP) { set_cf(0); return; }
+            spend(LOOP_INSNS);
         }
     }
 }

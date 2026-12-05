@@ -35,13 +35,15 @@ void cga_load_row(void)
     di = sdi;
 }
 
-// @lift 2A92 near
+// @lift 2A92 near timed
 /* a sprite just loaded at load_ptr (ds = its segment) to the CGA format, in place: 5 bytes
-   per 8 pixels become 4 (inverted mask pairs, then planes 0 and 1 as pairs). load_ptr past it. */
+   per 8 pixels become 4 (inverted mask pairs, then planes 0 and 1 as pairs). load_ptr past it.
+   (The time: the original's instructions, 90 a unit and 12) */
 void cga_prep_sprite(void)
 {
     uint16_t sdi = di, ssi = si;
     cx = load_units;
+    spend(12 + 90 * (cx ? cx : 0x10000));
     si = load_ptr;
     DS8(si - 5) <<= 1;                              /* the header's cols: now bytes a row */
     di = si;
@@ -108,9 +110,10 @@ void cga_load_mask(void)
     di -= 0x4190;
 }
 
-// @lift 2B4C near
+// @lift 2B4C near timed
 /* draw tile ah at di in the buffer at es (ds = data segment), and unless masking is off its
-   mask into the buffer's masks. di moves down 16 rows, cx kept (dx = cx). */
+   mask into the buffer's masks. di moves down 16 rows, cx kept (dx = cx). (The time: the
+   original's instructions, 8 or 4 a row and 11) */
 void mm1_cga_draw_tile(void)
 {
     al = 0;
@@ -118,6 +121,7 @@ void mm1_cga_draw_tile(void)
     si = ax + 0x190;
     dx = cx;
     int masked = !(DS8(vid_flags) & VF_NO_MASKING);
+    spend(11 + 16 * (masked ? 8 : 4));
     for (cx = 0x10; cx; cx--) {
         if (masked) {
             ax = DS16(si + 0x4000); SET16(es, di + 0x4440, ax);
@@ -142,9 +146,10 @@ void cga_map_tile(void)
     mm1_cga_draw_tile();
 }
 
-// @lift 2BB2 near
+// @lift 2BB2 near timed
 /* scroll the view bx pixels right and cx down (see mm1_ega_scroll): copy the shown buffer one
-   tile over into the back one (and its masks), and draw the new edge. */
+   tile over into the back one (and its masks), and draw the new edge. (The time: the original's
+   instructions, counted on each path; the copies are rep movsb) */
 void mm1_cga_scroll(void)
 {
     uint16_t sds = ds, ses = es, ssi = si, sdi = di;
@@ -156,6 +161,7 @@ void mm1_cga_scroll(void)
     D16(copy_len) = 0x4440;
     si = 4; di = 0x540;
     scroll_track();
+    spend(51 + scroll_track_insns(D8(scroll_dirs)) + D16(copy_len));
     si = D16(copy_src); di = D16(copy_dst); cx = D16(copy_len);
     es = D16(page_back);
     ax = ds;
@@ -164,6 +170,7 @@ void mm1_cga_scroll(void)
     rep_movsb();
     ds = ax;
     if (!(D8(vid_flags) & VF_NO_MASKING)) {
+        spend(8 + D16(copy_len));
         si = D16(copy_src) + 0x4440;
         di = D16(copy_dst) + 0x4440;
         cx = D16(copy_len);
@@ -173,7 +180,8 @@ void mm1_cga_scroll(void)
     }
     bx = D16(map_pos); di = 0;
     if (D8(scroll_dirs) & 0x0C) {
-        if (!(D8(scroll_dirs) & 8)) { bx += D16(map_bottom); di += 0x3F00; }
+        spend(3 + 21 * 5);
+        if (!(D8(scroll_dirs) & 8)) { bx += D16(map_bottom); di += 0x3F00; spend(2); }
         for (cx = 0x15; cx; cx--) {
             ah = D8(bx);
             mm1_cga_draw_tile();
@@ -183,7 +191,8 @@ void mm1_cga_scroll(void)
     }
     bx = D16(map_pos); di = 0;
     if (D8(scroll_dirs) & 3) {
-        if (!(D8(scroll_dirs) & 2)) { bx += 0x14; di += 0x50; }
+        spend(3 + 13 * 4);
+        if (!(D8(scroll_dirs) & 2)) { bx += 0x14; di += 0x50; spend(2); }
         for (cx = 0x0D; cx; cx--) {
             ah = D8(bx);
             mm1_cga_draw_tile();
@@ -227,9 +236,10 @@ void cga_bar(void)
     di = sdi; si = ssi; es = ses; ds = sds;
 }
 
-// @lift 0000:8976 far
+// @lift 0000:8976 far timed
 /* the blit of cga_sprite: spr_width bytes by spr_rows rows from ds:si (mask byte, pixel
-   byte) to the buffer es at di. Masked, the buffer's tile masks keep the sprite behind tiles. */
+   byte) to the buffer es at di. Masked, the buffer's tile masks keep the sprite behind tiles.
+   (The time: the original's instructions, 13 or 9 a byte, 4 a row and 13 or 12) */
 void cga_blit_sprite(void)
 {
     bx = D16(spr_units);
@@ -242,6 +252,7 @@ void cga_blit_sprite(void)
     bx = 0x4440;                                    /* the masks */
     cl = D8(spr_rows);
     int masked = !(D8(vid_flags) & (VF_NO_MASKING | VF_OPAQUE));
+    spend((masked ? 13 : 12) + (cl ? cl : 256) * (4 + (masked ? 13 : 9) * (D8(spr_width) ? D8(spr_width) : 256)));
     do {
         ch = D8(spr_width);
         do {
@@ -267,11 +278,13 @@ void cga_blit_sprite(void)
     } while (--cx);
 }
 
-// @lift 2D46 near
-/* draw the sprite of the descriptor at cs:bx (see ega_sprite) into the shown buffer. bx kept. */
+// @lift 2D46 near timed
+/* draw the sprite of the descriptor at cs:bx (see ega_sprite) into the shown buffer. bx kept.
+   (The time: the original's instructions on each path) */
 void cga_sprite(void)
 {
     uint16_t sbx = bx, d = bx;
+    spend(27 + 6 + 5);
     es = DATA_SEG;
     D8(vid_flags) |= V8(d);
     D8(spr_flags) = V8(d + 1);
@@ -290,6 +303,7 @@ void cga_sprite(void)
     bx = si;
     di = row_ofs(di);
     if (dx) {
+        spend(2 + 3 * dx);
         ax = D16(spr_units) * 2;
         do si += ax; while (--dx);
     }
@@ -299,13 +313,16 @@ void cga_sprite(void)
         cx = -cx;
         int8_t width = (int8_t)D8(spr_width);
         D8(spr_width) -= cl;
-        if (!(width > (int8_t)cl)) goto done;
+        spend(3);
+        if (!(width > (int8_t)cl)) { spend(1); goto done; }
+        spend(3);
         si += cx * 2;
         cx = 0;
     }
     di += cx;
     ax = D8(spr_width) + cx - 0x54;
-    if ((int16_t)ax > 0) D8(spr_width) -= al;
+    spend(6 + 2 + 2);
+    if ((int16_t)ax > 0) { D8(spr_width) -= al; spend(1); }
     if (D8(spr_flags) & 0x80) {                     /* mirror: reverse the bytes and their pixels */
         uint16_t s0 = si, d0 = di;
         DS8(bx - 1) = ~DS8(bx - 1);
@@ -315,10 +332,14 @@ void cga_sprite(void)
         di += si;
         bx = flip_table;
         cx = D16(spr_all_rows);
+        spend(11 + 2);
         do {
+            spend(2 + 4);
             for (int part = 0; part < 2; part++) {  /* masks, then pixels */
                 uint16_t ps = si, pd = di;
+                spend(2 + 5);
                 do {
+                    spend(11);
                     al = DS8(si); ah = DS8(di);
                     al = V8(bx + al);
                     uint8_t t = al; al = ah; ah = t;
@@ -341,11 +362,14 @@ done:
     bx = sbx;
 }
 
-// @lift 2E4D near
+// @lift 2E4D near timed
 /* show the frame: the shown buffer from the scroll's offset to B800 (192 rows, the two banks).
-   Returns ds = data segment, bx = the shown buffer. */
+   Returns ds = data segment, bx = the shown buffer. (The time: the original's instructions,
+   charged row by row after each copy, so a frame that ends during the copy shows what the
+   original's would) */
 void cga_show(void)
 {
+    spend(12);
     si = (DS16(scroll_fine) >> 2) & 3;
     di = DS16(scroll_row) * 2;
     si += row_ofs(di);
@@ -354,14 +378,18 @@ void cga_show(void)
     di = 0;
     for (cx = 0x60; cx; cx--) {
         dx = cx;
+        spend(2);
         cx = 0x28; rep_movsw();
+        spend(41 + 3);                              /* rep movsw, add, add, mov */
         si += 4; di += 0x1FB0;
         cx = 0x28; rep_movsw();
+        spend(41 + 4);                              /* rep movsw, add, sub, mov, loop */
         si += 4;
         flags_sub16(di, 0x2000);
         di -= 0x2000;
         cx = dx;
     }
+    spend(4);
     ax = DATA_SEG; ds = ax;
     bx = D16(page_show);
 }

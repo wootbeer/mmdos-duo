@@ -8,7 +8,7 @@ CORE = ../rig/cpu.c ../rig/pc.c ../rig/lift.c
 GAMESRC = $(filter-out %/lifted.c,$(wildcard ../game/mm1/*.c) $(wildcard ../game/mm3/*.c))
 OUT ?= mmdos-duo
 
-$(OUT): main.c font8x16.h $(CORE) $(GAMESRC) $(wildcard ../game/*/*.h) ../game/x86.h ../rig/*.h ../tools/gen_lifted.py
+$(OUT): main.c font8x16.h $(CORE) $(GAMESRC) $(wildcard ../game/*/*.h) ../game/x86.h ../rig/*.h ../tools/gen_lifted.py $(wildcard ../game/*/costs.txt)
 	$(PYTHON) ../tools/gen_lifted.py mm1
 	$(PYTHON) ../tools/gen_lifted.py mm3
 	$(CC) $(CFLAGS) $(SDL_CFLAGS) -o $@ main.c $(CORE) $(GAMESRC) ../game/mm1/lifted.c ../game/mm3/lifted.c $(SDL_LIBS) -lm

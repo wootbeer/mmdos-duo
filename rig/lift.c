@@ -54,11 +54,40 @@ static void do_return(int how)
 static int jumped;                /* the routine left with jmp_far */
 static int hook(void);
 
+static void poll_interrupts(void);
+
+/* the original's time for a routine that runs as C (-c only: the verifier compares state, and
+   its runs keep the timing they always had). Charged in steps, taking interrupts as they come
+   due, as spend() does: a long routine sees every timer tick */
+static int timecheck;             /* RIG_TIMECHECK: -v also compares the time the C charges with the original's */
+static uint64_t vcharged;          /* what charge() would have charged while the C runs for a check */
+static uint64_t tc_calls[4096], tc_exact[4096];
+static double tc_orig[4096], tc_c[4096], tc_abs[4096];
+
+static void charge(int n)
+{
+    if (verifying && timecheck) vcharged += n;
+    if (mode != 1 || verifying || busy) return;
+    while (n > 0) {
+        int k = n < 512 ? n : 512;
+        cpu.icount += k;
+        n -= k;
+        poll_interrupts();
+    }
+}
+
+void lift_call(const Lifted *l)
+{
+    charge(l->pre);
+    l->fn();
+    charge(l->post);
+}
+
 static void run_c(const Lifted *l)
 {
     int outer = jumped;           /* a C routine can run inside another one's call_asm */
     jumped = 0;
-    l->fn();
+    lift_call(l);
     if (!jumped) do_return(l->ret & 0xFF);
     jumped = outer;
 }
@@ -73,7 +102,7 @@ static void verify(const Lifted *l)
     rsp += l->ret == RET_NEAR ? 2 : l->ret == RET_FAR ? 4 : 6;
     pc_snap_take(snap_a);
     busy = 1;
-    uint64_t n = 0;
+    uint64_t n = 0, ic0 = cpu.icount;
     while (!(cpu.s[CS] == rcs && cpu.ip == rip && sp == rsp)) {
         cpu_step();
         if (++n > 100000000) {
@@ -87,9 +116,11 @@ static void verify(const Lifted *l)
         }
     }
     busy = 0;
+    uint64_t t_orig = cpu.icount - ic0;
     pc_snap_take(snap_b);
     pc_snap_put(snap_a);
     verifying = 1;
+    vcharged = 0;
     run_c(l);
     n = 0;
     while (!(cpu.s[CS] == rcs && cpu.ip == rip && sp == rsp)) {     /* after a jmp_far: run to the same point */
@@ -97,6 +128,13 @@ static void verify(const Lifted *l)
         if (++n > 200000000) { fprintf(stderr, "verify: C %s does not return\n", l->name); exit(4); }
     }
     verifying = 0;
+    if (timecheck) {
+        uint64_t t_c = cpu.icount - ic0 + vcharged;
+        int i = IDX(l);
+        tc_calls[i]++; tc_orig[i] += (double)t_orig; tc_c[i] += (double)t_c;
+        tc_abs[i] += t_c > t_orig ? (double)(t_c - t_orig) : (double)(t_orig - t_c);
+        if (t_c == t_orig) tc_exact[i]++;
+    }
     checks[IDX(l)]++;
     if (pc_snap_diff(snap_b, 0, 0)) {
         fails[IDX(l)]++;
@@ -112,9 +150,100 @@ static uint8_t *cov;              /* RIG_COV=file: which code offsets ran */
 static uint64_t *asm_ran;         /* RIG_ASM: original instructions run in -c, by linear address */
 static uint64_t asm_total;
 
+/* ---- measuring the original's time per routine (RIG_MEASURE=file, the original running) ----
+   Each instruction is charged to the innermost converted routine running ("exclusive": a nested
+   converted routine charges its own). Busy-waits are told apart: an instruction reached again with
+   every register the same, no interrupt and no memory write between and within a few instructions is a spin of a wait
+   loop (on the retrace, a timer tick, a key); the C has its own spend()/idle() for those. The work
+   before a routine's first wait and after it are kept apart. A delay loop (loop $: only cx
+   changes, nothing is written) counts as a wait too: the C has spend() for those. tools/gen_costs.py makes the table. */
+typedef struct { int idx; uint16_t rip, rcs, rss, rsp; uint64_t pre, post, wait; int waited; } MFrame;
+static MFrame mst[512];
+static int mn;
+typedef struct { uint64_t calls, pre, post, wait, unret; double sq; } MStat;
+static MStat *mstat;
+static uint32_t *spin_h; static uint64_t *spin_ic, *spin_irq, *spin_wr;
+static uint64_t m_last_ic; static int m_last_f000;
+static uint16_t m_last_cs;
+static uint32_t *edge_key; static uint64_t *edge_n;     /* (caller+1) << 12 | callee: calls */
+#define EDGES (1 << 16)
+static void (*overlay_probe)(void);
+static uint16_t overlay_seg;
+void lift_measure_overlays(uint16_t para, void (*probe)(void)) { overlay_seg = pc_load_seg + para; overlay_probe = probe; }
+
+static void m_edge(int from, int to)
+{
+    uint32_t k = (uint32_t)(from + 1) << 12 | (uint32_t)to, h = (k * 2654435761u) >> 16;
+    while (edge_key[h] && edge_key[h] != k) h = (h + 1) & (EDGES - 1);
+    edge_key[h] = k; edge_n[h]++;
+}
+
+static void m_pop(int unret)
+{
+    MFrame *f = &mst[--mn];
+    MStat *s = &mstat[f->idx];
+    s->calls++; s->pre += f->pre; s->post += f->post; s->wait += f->wait; s->unret += unret;
+    double c = (double)(f->pre + f->post);
+    s->sq += c * c;
+}
+
+static void measure(void)
+{
+    uint64_t d = cpu.icount - m_last_ic;
+    m_last_ic = cpu.icount;
+    if (mn && !m_last_f000) { MFrame *f = &mst[mn - 1]; if (f->waited) f->post += d; else f->pre += d; }
+    m_last_f000 = cpu.s[CS] == 0xF000;
+    if (m_last_f000) return;
+    if (overlay_probe && cpu.s[CS] == overlay_seg && m_last_cs != overlay_seg) overlay_probe();
+    m_last_cs = cpu.s[CS];
+    /* returns, and stacks unwound past a frame */
+    while (mn && ss == mst[mn - 1].rss && sp >= mst[mn - 1].rsp)
+        m_pop(!(sp == mst[mn - 1].rsp && cpu.ip == mst[mn - 1].rip && cpu.s[CS] == mst[mn - 1].rcs));
+    uint32_t lin = LIN(cpu.s[CS], cpu.ip);
+    /* spins */
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < 8; i++) if (i != CX) h = (h ^ cpu.r[i]) * 16777619u;
+    for (int i = 0; i < 4; i++) h = (h ^ cpu.s[i]) * 16777619u;
+    h = (h ^ (cpu.flags & 0x0FD5)) * 16777619u;
+    if (mn && spin_h[lin] == h && cpu.icount - spin_ic[lin] <= 48 && spin_irq[lin] == pc_irqs_taken() && spin_wr[lin] == cpu_writes) {
+        MFrame *f = &mst[mn - 1];
+        uint64_t w = cpu.icount - spin_ic[lin];
+        uint64_t *from = f->waited ? &f->post : &f->pre;
+        if (*from >= w) { *from -= w; f->wait += w; }
+        f->waited = 1;
+    }
+    spin_h[lin] = h; spin_ic[lin] = cpu.icount; spin_irq[lin] = pc_irqs_taken(); spin_wr[lin] = cpu_writes;
+    const Lifted *l = by_lin[lin];
+    if (!l) return;
+    int ret = l->ret & 0xFF, size = ret == RET_NEAR ? 2 : ret == RET_FAR ? 4 : 6;
+    MFrame *t = mn ? &mst[mn - 1] : NULL;
+    if (t && t->idx == IDX(l) && sp == t->rsp - size) return;    /* a jump back to its own start */
+    if (mn == 512) { fprintf(stderr, "measure: too deep\n"); exit(5); }
+    m_edge(t ? t->idx : -1, IDX(l));
+    mst[mn++] = (MFrame){ IDX(l), M16(ss, sp), ret == RET_NEAR ? cpu.s[CS] : M16(ss, sp + 2), ss, (uint16_t)(sp + size), 0, 0, 0, 0 };
+}
+
+static void measure_report(const Lifted *t, int n)
+{
+    while (mn) m_pop(1);
+    FILE *f = fopen(getenv("RIG_MEASURE"), "w");
+    if (!f) { perror(getenv("RIG_MEASURE")); return; }
+    fprintf(f, "# seg off overlay name calls pre post wait unret sumsq\n");
+    for (int i = 0; i < n; i++) if (mstat[i].calls)
+        fprintf(f, "R %04X %04X %s %s %llu %llu %llu %llu %llu %.0f\n", t[i].para, t[i].off, t[i].overlay ? t[i].overlay : "-", t[i].name,
+                (unsigned long long)mstat[i].calls, (unsigned long long)mstat[i].pre, (unsigned long long)mstat[i].post,
+                (unsigned long long)mstat[i].wait, (unsigned long long)mstat[i].unret, mstat[i].sq);
+    for (int h = 0; h < EDGES; h++) if (edge_key[h]) {
+        int from = (int)(edge_key[h] >> 12) - 1, to = edge_key[h] & 4095;
+        fprintf(f, "E %s %s %llu\n", from < 0 ? "-" : t[from].name, t[to].name, (unsigned long long)edge_n[h]);
+    }
+    fclose(f);
+}
+
 static int hook(void)
 {
     if (cov && cpu.s[CS] == code_seg) cov[cpu.ip] = 1;
+    if (mstat && !mode) { measure(); return 0; }
     if (!mode || busy) return 0;
     const Lifted *l = by_lin[LIN(cpu.s[CS], cpu.ip)];
     if (!l) {
@@ -231,7 +360,15 @@ void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, i
     memset(checks, 0, sizeof checks); memset(fails, 0, sizeof fails); memset(skipped, 0, sizeof skipped);
     if (getenv("RIG_COV") && !cov) cov = calloc(1, 65536);
     if (getenv("RIG_ASM") && !asm_ran) asm_ran = calloc(1 << 20, sizeof *asm_ran);
-    pc_hook = mode || cov ? hook : NULL;
+    timecheck = getenv("RIG_TIMECHECK") != NULL;
+    if (getenv("RIG_MEASURE") && !mode && !mstat) {
+        mstat = calloc(4096, sizeof *mstat);
+        spin_h = calloc(1 << 20, sizeof *spin_h); spin_ic = calloc(1 << 20, sizeof *spin_ic); spin_irq = calloc(1 << 20, sizeof *spin_irq);
+        spin_wr = calloc(1 << 20, sizeof *spin_wr);
+        edge_key = calloc(EDGES, sizeof *edge_key); edge_n = calloc(EDGES, sizeof *edge_n);
+        m_last_ic = cpu.icount;
+    }
+    pc_hook = mode || cov || mstat ? hook : NULL;
 }
 
 void lift_report(const Lifted *t, int n)
@@ -256,6 +393,13 @@ void lift_report(const Lifted *t, int n)
             (void)seg;
             asm_ran[best] = 0;
         }
+    }
+    if (mstat) measure_report(t, n);
+    if (timecheck) {
+        /* the time of each routine checked: the original's (with what it called) and the C's */
+        for (int i = 0; i < n; i++) if (tc_calls[i])
+            fprintf(stderr, "T %s %llu %.0f %.0f %.0f %llu\n", t[i].name, (unsigned long long)tc_calls[i], tc_orig[i], tc_c[i], tc_abs[i],
+                    (unsigned long long)tc_exact[i]);
     }
     if (mode != 2) return;
     int total = 0, bad = 0, used = 0;
