@@ -522,27 +522,7 @@ void dyna_walkers(void)
     ds = sds;
 }
 
-/* the bomb bursts where it landed: it and the next three pieces fly up and apart */
-static void bomb_bursts(void)
-{
-    static const uint16_t vx[4] = { 0xFFF8, 0xFFFE, 2, 8 };
-    ax = OW(BOMB, O_X);
-    bx = OW(BOMB, O_Y);
-    for (int k = 0; k < 4; k++) {
-        uint16_t o = BOMB + k * OBJ_SIZE;
-        OB(o, O_FLAGS) |= 0x80;
-        OB(o, O_DAMAGE) = 1;
-        OW(o, O_FRAME) = 0x152 + k * 0x12;
-        if (k) {
-            OW(o, O_X) = ax;
-            OW(o, O_Y) = bx;
-        }
-        OW(o, O_VX) = vx[k];
-        OW(o, O_VY) = 0xFFF1;
-    }
-    ax = 5;
-    play_sound();
-}
+static const OvlCarrier carrier = { CARRIER, BOMB, 0x11C, 0x140 };
 
 // @lift 2FB0:1911 near overlay=DYNA
 /* the carrier and its bomb. The bomb flies with the carrier until it is over the player (the
@@ -552,119 +532,7 @@ static void bomb_bursts(void)
    gone it comes again, from 0Ch across from the player */
 void dyna_carrier(void)
 {
-    uint16_t sds = ds, sdi = di;
-    ax = OVL_SEG;
-    ds = ax;
-    for (si = BOMB; si <= PIECES_LAST; si += OBJ_SIZE) {
-        if (!(OB(si, O_FLAGS) & 0x80)) continue;
-        di = OW(si, O_FRAME);
-        al = 2;
-        queue_sprite();
-        if (C8(SCREEN_STATE) & 0x80) continue;
-        OW(si, O_X) += ax = OW(si, O_VX);
-        cx = OW(si, O_VY);
-        if (cx == 0) {                              /* carried */
-            es = C16(OVL_PLAYER + 2); bx = C16(OVL_PLAYER);
-            ax = M16(es, bx) & 0xFF80;
-            bx = OW(si, O_X) & 0xFF80;
-            if (ax == bx) {
-                OW(si, O_VY)++;
-                OW(si, O_VX) = 0;
-            }
-            continue;
-        }
-        bx = OW(si, O_FRAME);
-        if (bx != 0x140) {
-            bx += 0x12;
-            if (bx > 0x188) bx = 0x152;
-        }
-        OW(si, O_FRAME) = bx;
-        bx = 0;
-        cx = 0;
-        ah = 2;
-        move_object_y();
-        OW(si, O_Y) += cx;
-        if (dl == 0) {
-            ah = 0;
-            dyna_collide();
-            continue;
-        }
-        if (OW(si, O_FRAME) != 0x140) {             /* a piece has landed: gone */
-            OB(si, O_FLAGS) &= 0x7F;
-            continue;
-        }
-        bomb_bursts();
-        break;
-    }
-
-    si = CARRIER;
-    if (!(OB(si, O_FLAGS) & 0x80)) goto again;
-    di = OW(si, O_FRAME);
-    al = 2;
-    queue_sprite();
-    if (C8(SCREEN_STATE) & 0x80) goto again;
-    if (OB(si, O_ENERGY) == 0) { ovl_burst_drop(&drops); goto again; }
-    OB(si, O_ANIM)++;
-    OW(si, O_FRAME) = ax = OB(si, O_ANIM) & 1 ? 0x11C : 0x12E;
-    ax = OW(si, O_VX);
-    OW(si, O_X) += ax;
-    es = C16(OVL_PLAYER + 2); bx = C16(OVL_PLAYER);
-    cx = M16(es, bx);
-    int ahead;
-    if (ax & 0x8000) {                              /* flying left */
-        cx -= 0xA0;
-        if (cx & 0x8000) cx = 0;
-        ahead = cx < OW(si, O_X);
-    } else {
-        cx += 0xA0;
-        ahead = cx > OW(si, O_X);
-    }
-    if (!ahead) {                                   /* far enough past the player: gone */
-        OB(si, O_FLAGS) &= 0x7F;
-        goto again;
-    }
-    ah = 0xC0;
-    dyna_collide();
-    if (cl == 0) goto again;
-    if (!(cl & 0x80)) {
-        ch = 0;
-        if (!(--ah & 0x80)) {
-            if (!(--ah & 0x80)) goto again;         /* Volt, Dyna: nothing */
-        } else {
-            for (;;) {
-                if ((int8_t)OB(si, O_ENERGY)-- <= 1) break;
-                if (--cx == 0) goto again;
-            }
-        }
-    }
-    ovl_kill();
-    if (OW(BOMB, O_VY) == 0) {                      /* its bomb falls */
-        OW(BOMB, O_VY)++;
-        OW(BOMB, O_VX) = 0;
-    }
-again:
-    al = OB(CARRIER, O_FLAGS);
-    for (uint16_t o = BOMB; o <= PIECES_LAST; o += OBJ_SIZE) al |= OB(o, O_FLAGS);
-    if (!(al & 0x80) && (OB(CARRIER, O_FLAGS) & 0x40)) {
-        es = C16(OVL_PLAYER + 2); bx = C16(OVL_PLAYER);
-        OB(CARRIER, O_FLAGS) |= 0x80;
-        OB(BOMB, O_FLAGS) |= 0x80;
-        OB(BOMB, O_DAMAGE) = 4;
-        OW(BOMB, O_FRAME) = 0x140;
-        OB(CARRIER, O_ENERGY) = 2;
-        ax = M16(es, bx) + OW(CARRIER, 0x0C);
-        if (ax & 0x8000) ax = 0;
-        OW(CARRIER, O_X) = ax;
-        OW(BOMB, O_X) = ax;
-        ax = M16(es, bx + 2) - 0x38;
-        OW(CARRIER, O_Y) = ax;
-        ax += 0x0C;
-        OW(BOMB, O_Y) = ax;
-        OW(BOMB, O_VX) = ax = OW(CARRIER, O_VX);
-        OW(BOMB, O_VY) = 0;
-    }
-    di = sdi;
-    ds = sds;
+    ovl_carrier(&drops, &carrier);
 }
 
 // @lift 2FB0:1B61 near overlay=DYNA
@@ -830,93 +698,14 @@ void dyna_drips(void)
     ds = sds;
 }
 
-/* a vent shot at ax, bx (di) */
-static void vent_shot(uint16_t vx, uint16_t vy)
-{
-    OW(di, O_X) = ax;
-    OW(di, O_Y) = bx;
-    OW(di, O_VX) = vx;
-    OW(di, O_VY) = vy;
-    OW(di, O_FRAME) = 0x1F4;
-    OB(di, O_DAMAGE) = 2;
-    OB(di, O_FLAGS) |= 0x80;
-}
-
-/* vent si throws three shots (into the first lot of slots that is free): up, and up to either
-   side; a sound if it is on screen (cl bit 0) */
-static void vent_throws(void)
-{
-    di = VENT_SHOTS;
-    al = OB(di, O_FLAGS) | OB(di + 0x1C, O_FLAGS) | OB(di + 0x38, O_FLAGS);
-    if (al & 0x80) {
-        di = VENT_SHOTS_B;
-        al = OB(di, O_FLAGS) | OB(di + 0x1C, O_FLAGS) | OB(di + 0x38, O_FLAGS);
-        if (al & 0x80) return;
-    }
-    ax = OW(si, O_X);
-    bx = OW(si, O_Y) - 0x0E;
-    vent_shot(0, 0xFFF1);
-    ax -= 8;
-    bx += 4;
-    di += OBJ_SIZE;
-    vent_shot(0xFFFE, 0xFFF2);
-    ax += 0x10;
-    di += OBJ_SIZE;
-    vent_shot(2, 0xFFF2);
-    if (cl & 1) {
-        ax = 0x0A;
-        play_sound();
-    }
-}
+static const OvlVents vents = { VENTS, VENTS_LAST, VENT_SHOTS, 0x1AC, 0x60, 0x1F4 };
 
 // @lift 2FB0:1D91 near overlay=DYNA
 /* the vents: after their wait (14h) they grow, and full grown throw three shots and go for a
    while (60h). Then the shots: they fly and fall, and are gone where they land or off screen */
 void dyna_vents(void)
 {
-    uint16_t sds = ds, sdi = di;
-    ax = OVL_SEG;
-    ds = ax;
-    for (si = VENTS; si <= VENTS_LAST; si += OBJ_SIZE) {
-        if (!(OB(si, O_FLAGS) & 0x80)) {
-            if (!(OB(si, O_FLAGS) & 0x40) || --OB(si, O_COUNT) != 0) continue;
-            OB(si, O_FLAGS) |= 0x80;
-            OW(si, O_FRAME) = 0x1AC;
-        }
-        di = OW(si, O_FRAME);
-        al = 0;
-        queue_sprite();
-        if (C8(SCREEN_STATE) & 0x80) continue;
-        cx = cpu.flags | 0xF002;                    /* pushf, pop cx: bit 0 = on screen */
-        ax = OW(si, O_FRAME) + 0x12;
-        if (ax > 0x1E2) {                           /* it has thrown: gone for a while */
-            OB(si, O_FLAGS) &= 0x7F;
-            OB(si, O_COUNT) = 0x60;
-            continue;
-        }
-        OW(si, O_FRAME) = ax;
-        if (ax == 0x1E2) vent_throws();
-    }
-    for (si = VENT_SHOTS; si <= VENT_SHOTS_LAST; si += OBJ_SIZE) {
-        if (!(OB(si, O_FLAGS) & 0x80)) continue;
-        di = OW(si, O_FRAME);
-        al = 0x82;
-        queue_sprite();
-        if (!get_cf()) { OB(si, O_FLAGS) &= 0x7F; continue; }
-        if (C8(SCREEN_STATE) & 0x80) continue;
-        OW(si, O_FRAME) = bx = parity_even(++OB(si, O_ANIM)) ? 0x206 : 0x1F4;
-        OW(si, O_X) += ax = OW(si, O_VX);
-        bx = 0;
-        cx = 0;
-        ah = 1;
-        move_object_y();
-        OW(si, O_Y) += cx;
-        if (dl) { OB(si, O_FLAGS) &= 0x7F; continue; }
-        ah = 0;
-        dyna_collide();
-    }
-    di = sdi;
-    ds = sds;
+    ovl_vents(&drops, &vents);
 }
 
 // @lift 2FB0:1EEA near overlay=DYNA
@@ -999,6 +788,8 @@ void dyna_jets(void)
     ds = sds;
 }
 
+static const OvlDynaman dynaman = { BOSS, BOSS_BOMB, 0x380, 0x0B15, 1, 0 };
+
 // @lift 2FB0:1FDB near overlay=DYNA
 /* Dynaman: faces the player; his energy bar; on the ground he jumps at random every other frame
    (up 7-13, across 4-7 toward the player). Explosions do nothing, the buster takes two units a
@@ -1008,109 +799,7 @@ void dyna_jets(void)
    he was */
 void dyna_boss(void)
 {
-    uint16_t sds = ds, sdi = di;
-    ax = OVL_SEG;
-    ds = ax;
-    si = BOSS;
-    if (!(OB(si, O_FLAGS) & 0x80)) goto bomb;
-    es = C16(OVL_PLAYER + 2); bx = C16(OVL_PLAYER);
-    al = 0;
-    bx = M16(es, bx);
-    if (!(bx > OW(si, O_X))) al--;
-    OB(si, O_FACE) = al;
-    di = OW(si, O_FRAME);
-    al = 2;
-    queue_sprite();
-    di = 0x0BF5;
-    ch = OB(si, O_ENERGY);
-    cl = 9;
-    call_far(C16(OVL_DRAW_BAR + 2), C16(OVL_DRAW_BAR), 0);
-    if (C8(SCREEN_STATE) & 0x80) goto bomb;
-    if (!(OW(si, O_STATE) & 0x80)) {               /* on the ground */
-        OW(si, O_FRAME) = 0x380;
-        OW(si, O_VX) = 0;
-        if (parity_even(++OB(si, O_ANIM))) {        /* a jump */
-            OW(si, O_FRAME) = 0x392;
-            OW(si, O_STATE) = 0x80;
-            dyna_rand();
-            ax = -(((rol16(ax, 2) & 3) << 1) + 7);
-            OW(si, O_VY) = ax;
-            dyna_rand();
-            ax = (rol16(ax, 2) & 3) + 4;
-            if (OB(si, O_FACE) & 0x80) ax = -ax;
-            OW(si, O_VX) = ax;
-        }
-    }
-    cx = OW(si, O_VX);
-    move_object_x();
-    OW(si, O_X) += cx;
-    bx = 0;
-    cx = 0;
-    ah = 1;
-    move_object_y();
-    OW(si, O_Y) += cx;
-    ah = 0xC0;
-    dyna_collide();
-    if (cl == 0 || (cl & 0x80)) goto bomb;
-    ch = 0;
-    al = 2;
-    if (!(--ah & 0x80)) {
-        al = 1;
-        if (!(--ah & 0x80)) al = 6;
-    }
-    for (;;) {
-        int8_t e = (int8_t)OB(si, O_ENERGY);
-        OB(si, O_ENERGY) -= al;
-        if (e <= (int8_t)al) goto beaten;
-        if (--cx == 0) break;
-    }
-bomb:
-    if (!(OB(BOSS, O_FLAGS) & 0x80)) { flags_zc(1, 0); goto done; }
-    si = BOSS_BOMB;
-    if (!(OB(si, O_FLAGS) & 0x80)) {
-        if (OB(si, O_ANIM) != 0) { OB(si, O_ANIM)--; flags_zc(OB(si, O_ANIM) == 0, 0); goto done; }
-        if (OW(BOSS, O_Y) > 0x480) { flags_zc(0, 0); goto done; }
-        OB(si, O_FLAGS) |= 0x80;
-        OW(si, O_X) = ax = OW(BOSS, O_X);
-        OW(si, O_Y) = bx = OW(BOSS, O_Y);
-        OW(si, O_VY) = 0;
-        flags_zc(0, 0);
-        goto done;
-    }
-    di = OW(si, O_FRAME);
-    al = 0x82;
-    queue_sprite();
-    if (C8(SCREEN_STATE) & 0x80) { flags_zc(0, 0); goto done; }
-    bx = 0;
-    cx = 0;
-    ah = 2;
-    move_object_y();
-    OW(si, O_Y) += cx;
-    if (dl & 4) BOMB_LANDED = 1;                    /* landed: the game blows it up */
-    else {
-        ah = 0xC0;
-        dyna_collide();
-        if (cl == 0) { flags_zc(1, 0); goto done; }
-        if (cl & 0x80) { flags_zc(0, 0); goto done; }
-        ah -= 2;
-        if (ah & 0x80) { flags_zc(0, 0); goto done; }   /* the buster, Sonic: nothing */
-    }
-    OB(si, O_FLAGS) &= 0x7F;
-    OB(si, O_ANIM) = 0x24;
-    flags_zc(OB(si, O_FLAGS) == 0, 0);
-done:
-    set_cf(0);
-    di = sdi;
-    ds = sds;
-    return;
-beaten:
-    OB(si, O_FLAGS) &= 0x7F;
-    set_zf(OB(si, O_FLAGS) == 0);
-    ax = OW(si, O_X);
-    bx = OW(si, O_Y);
-    set_cf(1);
-    di = sdi;
-    ds = sds;
+    ovl_dynaman(&drops, &dynaman);
 }
 
 // @lift 2FB0:213F near overlay=DYNA

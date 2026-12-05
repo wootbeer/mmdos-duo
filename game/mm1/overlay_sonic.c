@@ -921,6 +921,8 @@ void sonic_big_walker(void)
     ds = sds;
 }
 
+static const OvlSonicman sonicman = { BOSS, WAVES, 0x2A8, 0x284, 0x296, 0xA8, 0xE8, 0xB4, WAVE_FRAMES, 0, 0 };
+
 // @lift 2FB0:1D23 near overlay=SONIC
 /* Sonicman: faces the player, rises and falls (turning at heights A8h and E8h), aiming his move
    across at the player at the top; his energy bar; at height B4h, when his waves are not out,
@@ -928,148 +930,7 @@ void sonic_big_walker(void)
    Beaten: cf set, ax, bx = where he was */
 void sonic_boss(void)
 {
-    uint16_t sds = ds, sdi = di;
-    ax = OVL_SEG;
-    ds = ax;
-    si = BOSS;
-    if (!(OB(si, O_FLAGS) & 0x80)) { set_zf(1); goto done; }
-    es = C16(OVL_PLAYER + 2); bx = C16(OVL_PLAYER);
-    al = 0;
-    bx = M16(es, bx);
-    if (!(bx > OW(si, O_X))) al--;
-    OB(si, O_FACE) = al;
-    di = OW(si, O_FRAME);
-    al = 2;
-    queue_sprite();
-    di = 0x0BF5;
-    ch = OB(si, O_ENERGY);
-    cl = 0x0D;
-    call_far(C16(OVL_DRAW_BAR + 2), C16(OVL_DRAW_BAR), 0);
-    if (!(C8(SCREEN_STATE) & 0x80)) {
-        OW(si, O_FRAME) = 0x2A8;
-        OB(si, O_ANIM)++;
-        if (OB(si, O_ANIM) >= 8) OW(si, O_FRAME) = OB(si, O_ANIM) & 2 ? 0x296 : 0x284;
-        ax = OW(si, O_VY);
-        OW(si, O_Y) += ax;
-        if (ah & 0x80) {                            /* rising */
-            if (OW(si, O_Y) <= 0xA8) {
-                OW(si, O_VY) = -OW(si, O_VY);
-                es = C16(OVL_PLAYER + 2); bx = C16(OVL_PLAYER);
-                ax = M16(es, bx) - OW(si, O_X);
-                if (ax & 0x8000) ax += 0x1F;
-                int16_t v = (int16_t)ax >> 5;
-                if (v < -4) v = -4;
-                if (v > 4) v = 4;
-                OW(si, O_VX) = ax = (uint16_t)v;
-            }
-        } else {
-            OW(si, O_X) += ax = OW(si, O_VX);
-            if (OW(si, O_Y) >= 0xE8) OW(si, O_VY) = -OW(si, O_VY);
-        }
-        ah = 0xC0;
-        sonic_collide();
-        if (cl) {
-            if (cl & 0x80) {
-                int8_t e = (int8_t)OB(si, O_ENERGY);
-                OB(si, O_ENERGY) -= 0x10;
-                if (e <= 0x10) goto beaten;
-                cl &= 0x7F;
-            }
-            if (cl) {
-                ch = 0;
-                al = 1;
-                if (!(--ah & 0x80)) {
-                    al = 2;
-                    if (--ah & 0x80) goto waves;
-                }
-                for (;;) {
-                    int8_t e = (int8_t)OB(si, O_ENERGY);
-                    OB(si, O_ENERGY) -= al;
-                    if (e <= (int8_t)al) goto beaten;
-                    if (--cx == 0) break;
-                }
-            }
-        }
-    }
-waves:
-    if (!(OB(WAVES, O_FLAGS) & 0x80)) {
-        if (OW(BOSS, O_Y) != 0xB4) { set_zf(0); goto done; }
-        ax = 0x0A;                                  /* throw them */
-        play_sound();
-        OB(BOSS, O_ANIM) = 0;
-        OB(WAVES, O_COUNT) = 0x14;
-        ax = OW(si, O_X);
-        bx = OW(si, O_Y) + 8;
-        OB(WAVES, O_FLAGS) |= 0x80;
-        OB(WAVES, 7) = 4;
-        OW(WAVES, O_STATE) = 0x100;
-        OW(WAVES, O_X) = ax;
-        OW(WAVES, O_Y) = bx;
-        OW(WAVES, O_VX) = 4;
-        OW(WAVES, O_VY) = 0;
-        ax += 0x20;
-        bx -= 0x10;
-        OB(WAVES + 0x1C, 7) = 4;
-        OW(WAVES + 0x1C, O_STATE) = 0x100;
-        OW(WAVES + 0x1C, O_X) = ax;
-        OW(WAVES + 0x1C, O_Y) = bx;
-        OW(WAVES + 0x1C, O_VX) = 8;
-        OW(WAVES + 0x1C, O_VY) = 0;
-        bx += 6;
-        OB(WAVES + 0x38, 7) = 4;
-        OW(WAVES + 0x38, O_STATE) = 0x100;
-        OW(WAVES + 0x38, O_X) = ax;
-        OW(WAVES + 0x38, O_Y) = bx;
-        OW(WAVES + 0x38, O_VX) = 0x10;
-        OW(WAVES + 0x38, O_VY) = 0;
-        if (OB(BOSS, O_FACE) & 0x80) {
-            OW(WAVES, O_VX) = -OW(WAVES, O_VX);
-            OW(WAVES + 0x1C, O_VX) = -OW(WAVES + 0x1C, O_VX);
-            OW(WAVES + 0x38, O_VX) = -OW(WAVES + 0x38, O_VX);
-            OW(WAVES + 0x1C, O_X) -= 0x40;
-            OW(WAVES + 0x38, O_X) -= 0x40;
-        }
-    }
-    for (si = WAVES; si <= WAVES_LAST; si += OBJ_SIZE) {
-        OB(si, O_ANIM)++;
-        bl = OB(si, O_ANIM);
-        bx &= 6;
-        di = C16(WAVE_FRAMES + bx);
-        OW(si, O_FRAME) = di;
-        al = 2;
-        queue_sprite();
-        if (C8(SCREEN_STATE) & 0x80) continue;
-        cx = 0;
-        if (OW(si, O_STATE)) cx = OW(si, O_VX);
-        move_object_x();
-        OW(si, O_X) += cx;
-        bx = 0;
-        cx = OW(si, O_VY);
-        ah = 1;
-        move_object_y();
-        OW(si, O_Y) += cx;
-        ah = 0x40;
-        sonic_collide();
-    }
-    if (OW(WAVES, O_STATE) != 0) set_zf(0);
-    else if ((int8_t)--OB(WAVES, O_COUNT) >= 0) set_zf(OB(WAVES, O_COUNT) == 0);
-    else {
-        OB(WAVES, O_FLAGS) &= 0x7F;
-        set_zf(OB(WAVES, O_FLAGS) == 0);
-    }
-done:
-    set_cf(0);
-    di = sdi;
-    ds = sds;
-    return;
-beaten:
-    OB(si, O_FLAGS) &= 0x7F;
-    set_zf(OB(si, O_FLAGS) == 0);
-    ax = OW(si, O_X);
-    bx = OW(si, O_Y);
-    set_cf(1);
-    di = sdi;
-    ds = sds;
+    ovl_sonicman(&drops, &sonicman);
 }
 
 // @lift 2FB0:1F2B near overlay=SONIC
