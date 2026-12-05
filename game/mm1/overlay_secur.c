@@ -45,11 +45,10 @@ void secur_can_break(void)
 }
 
 // @lift 2FB0:0359 far overlay=SECUR
-/* the screen transition when there is none: al = 0, the transition is over */
+/* the screen transition when there is none */
 void secur_no_transition(void)
 {
-    ax = 0;
-    flags_zc(1, 0);
+    ovl_no_transition();
 }
 
 // @lift 2FB0:035C near overlay=SECUR
@@ -59,24 +58,10 @@ void secur_nothing(void)
 }
 
 // @lift 2FB0:032B far overlay=SECUR
-/* the player touches door tile dx (0: none): start that tile's event. Returns al = the screen
-   state (80h: the event runs as the screen transition, bx = its routine) */
+/* the player touches door tile dx: its event */
 void secur_touch(void)
 {
-    ah = 0;
-    bx = A_NO_TRANSITION;
-    si = 0;
-    if (dx == 0) { flags_zc(1, 0); return; }
-    for (;; si += 2) {
-        if (dx == C16(DOOR_TILES + si)) {
-            EVENT_STEP = ah;
-            bx = C16(DOOR_EVENTS + si);
-            al = 0x80;
-            break;
-        }
-        if (C16(DOOR_TILES + si) == 0xFFFF) break;
-    }
-    ovl_call(bx);
+    ovl_touch(DOOR_TILES, DOOR_EVENTS, A_NO_TRANSITION, 0x0305);
 }
 
 // @lift 2FB0:035D far overlay=SECUR
