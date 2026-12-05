@@ -104,7 +104,7 @@ static void verify(const Lifted *l)
     busy = 1;
     uint64_t n = 0, ic0 = cpu.icount;
     while (!(cpu.s[CS] == rcs && cpu.ip == rip && sp == rsp)) {
-        cpu_step();
+        pc_step();
         if (++n > 100000000) {
             /* the original waits for something that can't come with interrupts off (a key):
                this call can't be checked. Go back and run the C as in -c. */
@@ -124,7 +124,7 @@ static void verify(const Lifted *l)
     run_c(l);
     n = 0;
     while (!(cpu.s[CS] == rcs && cpu.ip == rip && sp == rsp)) {     /* after a jmp_far: run to the same point */
-        if (!hook()) cpu_step();
+        if (!hook()) pc_step();
         if (++n > 200000000) { fprintf(stderr, "verify: C %s does not return\n", l->name); exit(4); }
     }
     verifying = 0;
@@ -278,7 +278,7 @@ static void poll_interrupts(void)
     cpu.s[CS] = code_seg; cpu.ip = SENTINEL;
     service();
     while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
-        if (!hook()) cpu_step();
+        if (!hook()) pc_step();
         service();
     }
     cpu.ip = ip0; cpu.s[CS] = cs0;
@@ -307,7 +307,7 @@ void call_asm(uint16_t off)
     cpu.ip = off;
     cpu.s[CS] = code_seg;
     while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
-        if (!hook()) cpu_step();
+        if (!hook()) pc_step();
         service();
     }
     cpu.ip = ip0;
@@ -320,7 +320,7 @@ void call_far(uint16_t seg, uint16_t off, int pushf)
     push16(code_seg); push16(SENTINEL);
     cpu.ip = off; cpu.s[CS] = seg;
     while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
-        if (!hook()) cpu_step();
+        if (!hook()) pc_step();
         service();
     }
     cpu.ip = ip0; cpu.s[CS] = cs0;
@@ -333,7 +333,7 @@ void dos_int(int n)
     cpu.flags &= ~(F_IF | F_TF);
     cpu.ip = M16(0, n * 4); cpu.s[CS] = M16(0, n * 4 + 2);
     while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
-        if (!hook()) cpu_step();
+        if (!hook()) pc_step();
         service();
     }
     cpu.ip = ip0; cpu.s[CS] = cs0;

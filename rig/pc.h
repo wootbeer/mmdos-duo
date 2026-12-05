@@ -7,6 +7,9 @@
 
 void pc_init(const char *gamedir);
 int pc_load(const char *exe);                  /* returns 0 on success */
+/* an EXEPACKed program (CS:IP at LINK's stub): unpack it in C as the stub would, registers, time
+   and all, and stand at the program's entry. 1 done, 0 not packed, -1 corrupt (exepack.c) */
+int pc_unpack(void);
 void pc_run_us(double us);                      /* run for this much virtual time */
 int pc_run_frame(void);                         /* run until the next frame starts; 0 once the program has exited */
 /* called at the end of every frame (60 a second of machine time), wherever the program is, even
@@ -25,6 +28,7 @@ int pc_video_mode(void);
 void pc_attrs(void);
 void pc_debug(void);
 void pc_prof_dump(void);
+void pc_step(void);                             /* one instruction: the BIOS ROM's in C, else the interpreter's */
 void pc_service(void);                          /* timer and keyboard interrupts due now */
 extern int (*pc_hook)(void);                    /* called before each instruction; 1 = it ran something instead */
 /* the PC speaker changed: on = gate and data both on, div = PIT channel 2 divisor (1193182 Hz / div) */

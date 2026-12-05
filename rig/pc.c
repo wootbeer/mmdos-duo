@@ -666,13 +666,36 @@ void pc_service(void)
     }
 }
 
+/* the BIOS "ROM": every vector points at F000:n*4, which holds 0F n (call the C service n) and
+   CF (iret). Run one of those two instructions as the interpreter would (one instruction of time
+   each), so BIOS and DOS calls need no interpreter. 0 if CS:IP is not there. */
+int pc_rom_step(void)
+{
+    if (cpu.s[CS] != 0xF000 || cpu.ip >= 0x400) return 0;
+    uint32_t a = 0xF0000 + cpu.ip;
+    if (mem[a] == 0x0F) { cpu.icount++; cpu.ip += 2; callback(mem[a + 1]); return 1; }
+    if (mem[a] == 0xCF) {
+        cpu.icount++;
+        cpu.ip = rw(LIN(cpu.s[SS], cpu.r[SP])); cpu.s[CS] = rw(LIN(cpu.s[SS], cpu.r[SP] + 2));
+        cpu.flags = (rw(LIN(cpu.s[SS], cpu.r[SP] + 4)) & 0x0FD5) | 0xF002;
+        cpu.r[SP] += 6;
+        return 1;
+    }
+    return 0;
+}
+
+void pc_step(void)
+{
+    if (!pc_rom_step()) cpu_step();
+}
+
 void pc_run_us(double us)
 {
     double end = now_us() + us;
     while (now_us() < end && !exited) {
         if (cpu.halted) { cpu.icount += 8; pc_service(); continue; }
         if (pc_hook && pc_hook()) { pc_service(); continue; }
-        cpu_step();
+        pc_step();
         pc_service();
     }
 }
@@ -692,7 +715,7 @@ int pc_run_frame(void)
         if (cpu.halted) { cpu.icount += 8; pc_service(); continue; }
         if (prof_on && !(cpu.icount & 255)) prof[cpu.ip]++;
         if (pc_hook && pc_hook()) { pc_service(); continue; }
-        cpu_step();
+        pc_step();
         pc_service();
     }
     return !exited;

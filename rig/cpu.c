@@ -1,33 +1,14 @@
 /* cpu.c - 8086 interpreter (with the 80186 additions) for the test rig.
  * Only what real-mode DOS games need: no protected mode, no FPU. Opcode 0F nn calls back
- * into C (the rig's BIOS and DOS live behind those). */
+ * into C (the rig's BIOS and DOS live behind those). The registers and memory are in
+ * machine.c; the client links nocpu.c instead of this file (it runs no original code). */
 #include "cpu.h"
 #include <stdio.h>
 #include <stdlib.h>
 
-Cpu cpu;
-
 static int seg_ovr;      /* -1 or ES/CS/SS/DS */
 static int rep;          /* 0, 0xF2, 0xF3 */
 static uint16_t ip0;
-
-uint8_t rb(uint32_t a)
-{
-    a &= 0xFFFFF;
-    if (cpu.rd && a >= cpu.io_lo && a < cpu.io_hi) return cpu.rd(a);
-    return cpu.memory[a];
-}
-uint64_t cpu_writes;
-void wb(uint32_t a, uint8_t v)
-{
-    a &= 0xFFFFF;
-    cpu_writes++;
-    if (cpu.wr && a >= cpu.io_lo && a < cpu.io_hi) { cpu.wr(a, v); return; }
-    if (a >= 0xF0000) return;                    /* ROM */
-    cpu.memory[a] = v;
-}
-uint16_t rw(uint32_t a) { return rb(a) | rb(a + 1) << 8; }
-void ww(uint32_t a, uint16_t v) { wb(a, v); wb(a + 1, v >> 8); }
 
 static uint8_t fetch8(void) { uint8_t v = rb(LIN(cpu.s[CS], cpu.ip)); cpu.ip++; return v; }
 static uint16_t fetch16(void) { uint16_t v = fetch8(); return v | fetch8() << 8; }
@@ -140,17 +121,6 @@ static uint32_t shift(int op, uint32_t v, int n, int w)
     return v;
 }
 
-void cpu_interrupt(int n)
-{
-    push(cpu.flags);
-    push(cpu.s[CS]);
-    push(cpu.ip);
-    cpu.flags &= ~(F_IF | F_TF);
-    cpu.ip = rw(n * 4);
-    cpu.s[CS] = rw(n * 4 + 2);
-    cpu.halted = 0;
-}
-
 static void bad(uint8_t op)
 {
     fprintf(stderr, "cpu: unknown opcode %02X at %04X:%04X\n", op, cpu.s[CS], ip0);
@@ -222,14 +192,6 @@ static int cond(int c)
 
 static void out16(uint16_t p, uint16_t v) { cpu.out8(p, v); cpu.out8(p + 1, v >> 8); }
 static uint16_t in16(uint16_t p) { return cpu.in8(p) | cpu.in8(p + 1) << 8; }
-
-void cpu_reset(void)
-{
-    for (int i = 0; i < 8; i++) cpu.r[i] = 0;
-    for (int i = 0; i < 4; i++) cpu.s[i] = 0;
-    cpu.flags = 0xF002;
-    cpu.halted = 0;
-}
 
 void cpu_step(void)
 {
