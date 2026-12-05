@@ -1,0 +1,26 @@
+# Mega Man 3: a robot master beaten (pokes: the boss-beaten sequence at its end) in the first
+# stage: the weapon-got screen waits for Space, then the stage select shows it beaten; Enter on
+# it does nothing, another stage is chosen
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+2000 pokew 4E0F 40
+2000 poke 53BB 60
+2400 tap enter
+2500 tap space
+2900 tap right
+2950 tap enter
+3000 tap right
+3050 tap enter
+3500 down right
+3600 up right

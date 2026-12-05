@@ -1,0 +1,35 @@
+# Mega Man 3 with Joystick ON (calibrated at the start, the stick centred). The title pictures
+# with the joystick off (poke: the rig cannot press its buttons); at the stage select it is on
+# again with a wide dead zone, and the stick is pushed right, then left, for 8 frames each
+# (pokes to the dead zone; the C redraws faster, so it moves more often than the original);
+# then the keyboard chooses a stage (its index poked, so both end up in the same stage). In the stage with the joystick on: the weapon menu
+# with F4 (calibrate again) and P, and the stick pushed right
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap down
+90 tap enter
+300 poke 505B 0
+600 tap space
+900 tap space
+1200 tap space
+1300 pokew 5060 0
+1300 pokew 5062 FFFF
+1300 pokew 5064 0
+1300 pokew 5066 FFFF
+1300 poke 505B 1
+1400 pokew 5062 0
+1408 pokew 5062 FFFF
+1500 pokew 5060 FFFF
+1508 pokew 5060 0
+1600 poke 505B 0
+1600 pokew 1958 2
+1650 tap enter
+2100 poke 505B 1
+2200 tap esc
+2250 tap f4
+2300 tap p
+2400 pokew 5062 0
+2500 pokew 5062 FFFF

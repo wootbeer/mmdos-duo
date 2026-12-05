@@ -72,10 +72,12 @@ test rig, call by call (`tools/verify.sh mm3`). See [docs/CONVERTING.md](docs/CO
 | Game | Routines in C | Test scripts | Still assembly |
 |---|---|---|---|
 | Mega Man | 101 of 104 | 15, all matching | setup screen, stage select, main loop |
-| Mega Man 3 | 208 of 214 | 54, all matching | setup screen, stage select, weapon menu, quit prompt, main loop |
+| Mega Man 3 | 214 of 214 | 66, all matching | none |
 
-What is left waits for key presses, so it moves to C with the main loop, when the client stops
-needing the 8086 core.
+What is left in Mega Man waits for key presses, so it moves to C with the main loop. Mega Man 3's
+main loop and menus are C: they wait with `idle()`, and are checked by comparing the screens of
+`rig -c` runs with the original's (`tests/mm3_loop_*.txt`). (`tools/inventory.py mm3` counts 212:
+it cannot place `start`, and 9B11 is the inside of the walker routine 99F0, not a routine.)
 
 Game Files
 ----------
