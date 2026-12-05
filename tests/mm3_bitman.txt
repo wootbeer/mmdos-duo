@@ -1,0 +1,23 @@
+# Mega Man 3: setup (EGA, joystick off), logos, title, stage select, Bit Man's stage, run and jump
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+# stage select moves on key release: right then Enter
+1400 tap right
+1450 tap enter
+2200 down right
+2500 tap j
+2600 tap space
+2650 tap space
+2700 tap j
+2800 up right
+2850 down left
+3000 up left

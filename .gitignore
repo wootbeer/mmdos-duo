@@ -2,3 +2,4 @@ gamefiles/
 build/
 __pycache__/
 *.pyc
+rig/rig

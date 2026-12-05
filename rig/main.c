@@ -1,0 +1,92 @@
+/* main.c - headless runner for the test rig.
+ *
+ *   rig GAMEDIR EXE [-f FRAMES] [-i SCRIPT] [-s DIR] [-e N] [-t]
+ *
+ *   -f  frames to run (60 per second of game time), default 600
+ *   -i  input script: lines of "<frame> down|up|tap <key>", # comments
+ *   -s  write a screenshot (PPM) every N frames (-e, default 60) and at the end into DIR
+ *   -t  print the text screen at the end (and with each screenshot)
+ */
+#include "cpu.h"
+#include "pc.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct { const char *name; uint8_t sc; } Key;
+static const Key keys[] = {
+    {"esc",1},{"1",2},{"2",3},{"3",4},{"4",5},{"5",6},{"6",7},{"7",8},{"8",9},{"9",10},{"0",11},
+    {"minus",12},{"equals",13},{"backspace",14},{"tab",15},{"q",16},{"w",17},{"e",18},{"r",19},{"t",20},
+    {"y",21},{"u",22},{"i",23},{"o",24},{"p",25},{"enter",28},{"ctrl",29},{"a",30},{"s",31},{"d",32},
+    {"f",33},{"g",34},{"h",35},{"j",36},{"k",37},{"l",38},{"lshift",42},{"z",44},{"x",45},{"c",46},
+    {"v",47},{"b",48},{"n",49},{"m",50},{"rshift",54},{"alt",56},{"space",57},{"f1",59},{"f2",60},
+    {"f3",61},{"f4",62},{"f5",63},{"f6",64},{"f7",65},{"f8",66},{"f9",67},{"f10",68},
+    {"up",72},{"left",75},{"right",77},{"down",80},{NULL,0}
+};
+
+typedef struct { long frame; int down; uint8_t sc; } Ev;
+static Ev evs[4096]; static int nev;
+
+static int keycode(const char *n)
+{
+    for (int i = 0; keys[i].name; i++) if (!strcmp(keys[i].name, n)) return keys[i].sc;
+    fprintf(stderr, "unknown key %s\n", n); exit(1);
+}
+
+static void load_script(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (!f) { perror(path); exit(1); }
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        long fr; char act[16], key[32];
+        if (line[0] == '#' || sscanf(line, "%ld %15s %31s", &fr, act, key) != 3) continue;
+        int sc = keycode(key);
+        if (!strcmp(act, "tap")) {
+            evs[nev++] = (Ev){fr, 1, sc}; evs[nev++] = (Ev){fr + 8, 0, sc};
+        } else evs[nev++] = (Ev){fr, !strcmp(act, "down"), sc};
+    }
+    fclose(f);
+}
+
+static void shot(const char *dir, long fr, int text)
+{
+    static uint8_t rgb[320 * 200 * 3];
+    char path[512];
+    if (text) { static char t[4096]; pc_text(t); printf("--- frame %ld (mode %02X)\n%s", fr, pc_video_mode(), t); if (text > 1) pc_attrs(); }
+    if (!dir) return;
+    pc_render(rgb);
+    snprintf(path, sizeof path, "%s/f%06ld.ppm", dir, fr);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fprintf(f, "P6\n320 200\n255\n");
+    fwrite(rgb, 1, sizeof rgb, f);
+    fclose(f);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 3) { fprintf(stderr, "usage: rig GAMEDIR EXE [-f N] [-i SCRIPT] [-s DIR] [-e N] [-t]\n"); return 1; }
+    long frames = 600, every = 60; const char *dir = NULL; int text = 0;
+    for (int i = 3; i < argc; i++) {
+        if (!strcmp(argv[i], "-f") && i + 1 < argc) frames = atol(argv[++i]);
+        else if (!strcmp(argv[i], "-i") && i + 1 < argc) load_script(argv[++i]);
+        else if (!strcmp(argv[i], "-s") && i + 1 < argc) dir = argv[++i];
+        else if (!strcmp(argv[i], "-e") && i + 1 < argc) every = atol(argv[++i]);
+        else if (!strcmp(argv[i], "-t")) text = 1;
+        else if (!strcmp(argv[i], "-ta")) text = 2;
+    }
+    pc_init(argv[1]);
+    if (pc_load(argv[2])) { fprintf(stderr, "cannot load %s\n", argv[2]); return 1; }
+    for (long fr = 0; fr < frames; fr++) {
+        for (int i = 0; i < nev; i++) if (evs[i].frame == fr) key_event(evs[i].down ? evs[i].sc : evs[i].sc | 0x80);
+        if (!pc_run_frame()) { printf("exited at frame %ld\n", fr); break; }
+        if (every && fr % every == 0 && fr) shot(dir, fr, text);
+    }
+    shot(dir, frames, text);
+    pc_debug();
+    pc_prof_dump();
+    printf("frames %llu, instructions %llu, mode %02X, CS:IP %04X:%04X\n",
+           (unsigned long long)pc_frame(), (unsigned long long)cpu.icount, pc_video_mode(), cpu.s[CS], cpu.ip);
+    return 0;
+}
