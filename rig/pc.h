@@ -8,7 +8,11 @@
 void pc_init(const char *gamedir);
 int pc_load(const char *exe);                  /* returns 0 on success */
 void pc_run_us(double us);                      /* run for this much virtual time */
-int pc_run_frame(void);                         /* run to the start of the next vertical retrace */
+int pc_run_frame(void);                         /* run until the next frame starts; 0 once the program has exited */
+/* called at the end of every frame (60 a second of machine time), wherever the program is, even
+   deep inside converted C: the host shows the frame and gives input here */
+extern void (*pc_on_frame)(void);
+uint64_t pc_irqs_taken(void);                   /* hardware interrupts taken so far */
 int pc_exited(void);
 double pc_time_us(void);
 uint64_t pc_frame(void);

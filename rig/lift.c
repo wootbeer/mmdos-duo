@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <setjmp.h>
 
 uint16_t game_dseg;
 static uint16_t code_seg;
@@ -105,6 +106,48 @@ static int hook(void)
     return 1;
 }
 
+static jmp_buf *exit_to;          /* where to go when the program exits to DOS inside C */
+void lift_on_exit(jmp_buf *j) { exit_to = j; }
+
+/* timer, keyboard and frame end, as between two instructions of the original */
+static void service(void)
+{
+    if (verifying || busy) return;
+    pc_service();
+    if (pc_exited() && exit_to) longjmp(*exit_to, 2);
+}
+
+/* take any interrupt that is due now and run its handler to the end, as the original would
+   between two instructions. C code gets here through spend() and idle(). */
+static void poll_interrupts(void)
+{
+    if (verifying || busy) return;
+    uint16_t s0 = sp, ip0 = cpu.ip, cs0 = cpu.s[CS];
+    cpu.s[CS] = code_seg; cpu.ip = SENTINEL;
+    service();
+    while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
+        if (!hook()) cpu_step();
+        service();
+    }
+    cpu.ip = ip0; cpu.s[CS] = cs0;
+}
+
+void spend(int n)
+{
+    cpu.icount += n;
+    poll_interrupts();
+}
+
+void idle(void)
+{
+    if (verifying || busy) { cpu.icount += 8; return; }
+    uint64_t n0 = pc_irqs_taken();
+    while (pc_irqs_taken() == n0) {
+        cpu.icount += 8;
+        poll_interrupts();
+    }
+}
+
 void call_asm(uint16_t off)
 {
     uint16_t s0 = sp, ip0 = cpu.ip;
@@ -113,7 +156,7 @@ void call_asm(uint16_t off)
     cpu.s[CS] = code_seg;
     while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
         if (!hook()) cpu_step();
-        if (!verifying && !busy) pc_service();
+        service();
     }
     cpu.ip = ip0;
 }
@@ -126,7 +169,7 @@ void call_far(uint16_t seg, uint16_t off, int pushf)
     cpu.ip = off; cpu.s[CS] = seg;
     while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
         if (!hook()) cpu_step();
-        if (!verifying && !busy) pc_service();
+        service();
     }
     cpu.ip = ip0; cpu.s[CS] = cs0;
 }
@@ -139,7 +182,7 @@ void dos_int(int n)
     cpu.ip = M16(0, n * 4); cpu.s[CS] = M16(0, n * 4 + 2);
     while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
         if (!hook()) cpu_step();
-        if (!verifying && !busy) pc_service();
+        service();
     }
     cpu.ip = ip0; cpu.s[CS] = cs0;
 }

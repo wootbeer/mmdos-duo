@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <setjmp.h>
 #include "../game/x86.h"
 
 void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, int m, int strict_flags, int lim);
@@ -76,6 +77,26 @@ static void shot(const char *dir, long fr, int text)
     fclose(f);
 }
 
+static struct { long frames, every; const char *dir; int text; jmp_buf done; } run;
+
+static void apply_events(long fr)
+{
+    for (int i = 0; i < nev; i++) if (evs[i].frame == fr) {
+        if (evs[i].poke == 1) SET8(game_dseg, evs[i].off, evs[i].val);
+        else if (evs[i].poke == 2) SET16(game_dseg, evs[i].off, evs[i].val);
+        else key_event(evs[i].down ? evs[i].sc : evs[i].sc | 0x80);
+    }
+}
+
+/* frame fr has just ended */
+static void on_frame(void)
+{
+    long fr = (long)pc_frame() - 1;
+    if (run.every && fr % run.every == 0 && fr) shot(run.dir, fr, run.text);
+    if (fr + 1 >= run.frames) longjmp(run.done, 1);
+    apply_events(fr + 1);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 3) { fprintf(stderr, "usage: rig GAMEDIR EXE [-f N] [-i SCRIPT] [-s DIR] [-e N] [-t]\n"); return 1; }
@@ -99,15 +120,15 @@ int main(int argc, char **argv)
     const Lifted *lt = NULL; int ln = 0;
     if (game && !strcmp(game, "mm3")) { lt = mm3_lifted; ln = mm3_nlifted; lift_init(lt, ln, 0x0000, 0x0000, lmode, strict, lim); }
     else if (game && !strcmp(game, "mm1")) { lt = mm1_lifted; ln = mm1_nlifted; lift_init(lt, ln, 0x0FFA, 0x0FFA, lmode, strict, lim); }
-    for (long fr = 0; fr < frames; fr++) {
-        for (int i = 0; i < nev; i++) if (evs[i].frame == fr) {
-            if (evs[i].poke == 1) SET8(game_dseg, evs[i].off, evs[i].val);
-            else if (evs[i].poke == 2) SET16(game_dseg, evs[i].off, evs[i].val);
-            else key_event(evs[i].down ? evs[i].sc : evs[i].sc | 0x80);
-        }
-        if (!pc_run_frame()) { printf("exited at frame %ld\n", fr); break; }
-        if (every && fr % every == 0 && fr) shot(dir, fr, text);
-    }
+    /* the per-frame work happens in on_frame, which the machine calls at every frame end,
+       even when the game is deep in converted C that never comes back to this loop */
+    run.frames = frames; run.every = every; run.dir = dir; run.text = text;
+    apply_events(0);
+    pc_on_frame = on_frame;
+    lift_on_exit(&run.done);
+    int how = setjmp(run.done);
+    if (!how) while (pc_run_frame()) {}
+    if (how != 1) printf("exited at frame %llu\n", (unsigned long long)pc_frame());
     shot(dir, frames, text);
     pc_debug();
     if (lt) lift_report(lt, ln);

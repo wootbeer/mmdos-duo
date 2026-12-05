@@ -102,6 +102,9 @@ double pc_time_us(void) { return now_us(); }
 static double pit_period_us(int ch) { return (pit_div[ch] ? pit_div[ch] : 65536) * 1e6 / 1193182.0; }
 
 static void irq(int n) { pic_irr |= 1 << n; }
+static uint64_t irqs_taken;
+uint64_t pc_irqs_taken(void) { return irqs_taken; }
+void (*pc_on_frame)(void);
 
 static void check_irqs(void)
 {
@@ -112,6 +115,7 @@ static void check_irqs(void)
             pic_irr &= ~(1 << n);
             pic_isr |= 1 << n;
             cpu_interrupt(8 + n);
+            irqs_taken++;
             return;
         }
     }
@@ -654,6 +658,12 @@ void pc_service(void)
         port60 = kq[0]; memmove(kq, kq + 1, --kq_n); irq(1);
     }
     check_irqs();
+    /* a frame ends: the host shows it and gives the next frame's input, wherever the game is */
+    if (t >= next_frame_us) {
+        next_frame_us += FRAME_US;
+        frame_no++;
+        if (pc_on_frame) pc_on_frame();
+    }
 }
 
 void pc_run_us(double us)
@@ -677,15 +687,14 @@ void pc_prof_dump(void)
 int pc_run_frame(void)
 {
     if (prof_on < 0) prof_on = getenv("RIG_PROF") != NULL;
-    while (now_us() < next_frame_us && !exited) {
+    uint64_t f0 = frame_no;
+    while (frame_no == f0 && !exited) {
         if (cpu.halted) { cpu.icount += 8; pc_service(); continue; }
         if (prof_on && !(cpu.icount & 255)) prof[cpu.ip]++;
         if (pc_hook && pc_hook()) { pc_service(); continue; }
         cpu_step();
         pc_service();
     }
-    next_frame_us += FRAME_US;
-    frame_no++;
     return !exited;
 }
 
