@@ -60,6 +60,45 @@ void cga_draw_tile(void);
 void cga_draw_map_tile(void);
 void cga_scroll(void);
 void cga_draw_bar(void);
+void cga_setup(void);
+void breakable_hit(void);
+void hit_tile_locate(void);
+void handler_zero_ax(void);
+void handler_nothing(void);
+void obj_set_box(void);
+void drop_item(void);
+void obj_take_damage(void);
+void item_run(void);
+void item_kind2_place(void);
+void item_kind1_place(void);
+void item_kind3_place(void);
+void item_kind5_place(void);
+void handler_none(void);
+void spread_shooter_run(void);
+void shooter_run(void);
+void homing_launcher_run(void);
+void aiming_turret_run(void);
+void thrower_run(void);
+void turning_thrower_run(void);
+void boss_rain_run(void);
+void boss_jumper_a_run(void);
+void boss_sprayer_run(void);
+void boss_jumper_b_run(void);
+void boss_jumper_c_run(void);
+void boss_jumper_d_run(void);
+void boss_runner_run(void);
+void boss_twin_run(void);
+void vertical_lift_run(void);
+void boss_door_run(void);
+void exit_door_run(void);
+void falling_block_run(void);
+void bouncing_block_a_run(void);
+void bouncing_block_b_run(void);
+void bouncing_block_c_run(void);
+void shooting_walker_run(void);
+void walker_b_run(void);
+void walker_a_run(void);
+void ambusher_run(void);
 void robot_flyer_guard(void);
 void walker_2071(void);
 void walker_21b5(void);
@@ -220,6 +259,45 @@ const Lifted mm3_lifted[] = {
     { LIFT_CODE, 0x7721, cga_draw_map_tile, "cga_draw_map_tile", RET_NEAR },
     { LIFT_CODE, 0x7745, cga_scroll, "cga_scroll", RET_NEAR },
     { LIFT_CODE, 0x7889, cga_draw_bar, "cga_draw_bar", RET_NEAR },
+    { LIFT_CODE, 0x7EFA, cga_setup, "cga_setup", RET_NEAR },
+    { LIFT_CODE, 0x80F0, breakable_hit, "breakable_hit", RET_NEAR },
+    { LIFT_CODE, 0x8121, hit_tile_locate, "hit_tile_locate", RET_NEAR },
+    { LIFT_CODE, 0x813F, handler_zero_ax, "handler_zero_ax", RET_NEAR },
+    { LIFT_CODE, 0x8142, handler_nothing, "handler_nothing", RET_NEAR },
+    { LIFT_CODE, 0x8143, obj_set_box, "obj_set_box", RET_NEAR },
+    { LIFT_CODE, 0x8176, drop_item, "drop_item", RET_NEAR },
+    { LIFT_CODE, 0x81C5, obj_take_damage, "obj_take_damage", RET_NEAR },
+    { LIFT_CODE, 0x81E9, item_run, "item_run", RET_NEAR },
+    { LIFT_CODE, 0x8284, item_kind2_place, "item_kind2_place", RET_NEAR },
+    { LIFT_CODE, 0x82B1, item_kind1_place, "item_kind1_place", RET_NEAR },
+    { LIFT_CODE, 0x82DE, item_kind3_place, "item_kind3_place", RET_NEAR },
+    { LIFT_CODE, 0x830B, item_kind5_place, "item_kind5_place", RET_NEAR },
+    { LIFT_CODE, 0x8338, handler_none, "handler_none", RET_NEAR },
+    { LIFT_CODE, 0x8339, spread_shooter_run, "spread_shooter_run", RET_NEAR },
+    { LIFT_CODE, 0x8340, shooter_run, "shooter_run", RET_NEAR },
+    { LIFT_CODE, 0x844C, homing_launcher_run, "homing_launcher_run", RET_NEAR },
+    { LIFT_CODE, 0x84B7, aiming_turret_run, "aiming_turret_run", RET_NEAR },
+    { LIFT_CODE, 0x8565, thrower_run, "thrower_run", RET_NEAR },
+    { LIFT_CODE, 0x856C, turning_thrower_run, "turning_thrower_run", RET_NEAR },
+    { LIFT_CODE, 0x8638, boss_rain_run, "boss_rain_run", RET_NEAR },
+    { LIFT_CODE, 0x87EA, boss_jumper_a_run, "boss_jumper_a_run", RET_NEAR },
+    { LIFT_CODE, 0x89C4, boss_sprayer_run, "boss_sprayer_run", RET_NEAR },
+    { LIFT_CODE, 0x8BE6, boss_jumper_b_run, "boss_jumper_b_run", RET_NEAR },
+    { LIFT_CODE, 0x8DCC, boss_jumper_c_run, "boss_jumper_c_run", RET_NEAR },
+    { LIFT_CODE, 0x8FD7, boss_jumper_d_run, "boss_jumper_d_run", RET_NEAR },
+    { LIFT_CODE, 0x91BD, boss_runner_run, "boss_runner_run", RET_NEAR },
+    { LIFT_CODE, 0x9364, boss_twin_run, "boss_twin_run", RET_NEAR },
+    { LIFT_CODE, 0x951F, vertical_lift_run, "vertical_lift_run", RET_NEAR },
+    { LIFT_CODE, 0x958C, boss_door_run, "boss_door_run", RET_NEAR },
+    { LIFT_CODE, 0x970E, exit_door_run, "exit_door_run", RET_NEAR },
+    { LIFT_CODE, 0x97E9, falling_block_run, "falling_block_run", RET_NEAR },
+    { LIFT_CODE, 0x98E5, bouncing_block_a_run, "bouncing_block_a_run", RET_NEAR },
+    { LIFT_CODE, 0x98EC, bouncing_block_b_run, "bouncing_block_b_run", RET_NEAR },
+    { LIFT_CODE, 0x98F3, bouncing_block_c_run, "bouncing_block_c_run", RET_NEAR },
+    { LIFT_CODE, 0x99DA, shooting_walker_run, "shooting_walker_run", RET_NEAR },
+    { LIFT_CODE, 0x99E5, walker_b_run, "walker_b_run", RET_NEAR },
+    { LIFT_CODE, 0x99F0, walker_a_run, "walker_a_run", RET_NEAR },
+    { LIFT_CODE, 0x9C12, ambusher_run, "ambusher_run", RET_NEAR },
     { LIFT_CODE, 0x9D45, robot_flyer_guard, "robot_flyer_guard", RET_NEAR },
     { LIFT_CODE, 0x9E7C, walker_2071, "walker_2071", RET_NEAR },
     { LIFT_CODE, 0x9E87, walker_21b5, "walker_21b5", RET_NEAR },
@@ -320,4 +398,4 @@ const Lifted mm3_lifted[] = {
     { LIFT_CODE, 0xD3C9, text_print, "text_print", RET_NEAR },
     { LIFT_CODE, 0xD40F, setup_draw, "setup_draw", RET_NEAR },
 };
-const int mm3_nlifted = 158;
+const int mm3_nlifted = 197;
