@@ -17,6 +17,41 @@ void draw_queued_sprites(void)
     ds = sds; es = ses; si = ssi; di = sdi;
 }
 
+/* the arithmetic flags of a word cmp/sub or add, as the x86 sets them: some callers keep
+   queue_sprite's flags with pushf, so they are all set as the original leaves them */
+static void qs_flag(uint16_t f, int on) { if (on) cpu.flags |= f; else cpu.flags &= ~f; }
+static void qs_szp(uint16_t r, uint16_t sign)
+{
+    uint8_t p = (uint8_t)r;
+    p ^= p >> 4; p ^= p >> 2; p ^= p >> 1;
+    qs_flag(F_ZF, (r & (sign | (sign - 1))) == 0);
+    qs_flag(F_SF, r & sign);
+    qs_flag(F_PF, !(p & 1));
+}
+static void qs_cmp(uint16_t a, uint16_t b)
+{
+    uint16_t r = a - b;
+    qs_flag(F_CF, b > a);
+    qs_flag(F_OF, (a ^ b) & (a ^ r) & 0x8000);
+    qs_flag(F_AF, (a ^ b ^ r) & 0x10);
+    qs_szp(r, 0x8000);
+}
+static void qs_add(uint16_t a, uint16_t b)
+{
+    uint16_t r = a + b;
+    qs_flag(F_CF, r < a);
+    qs_flag(F_OF, ~(a ^ b) & (a ^ r) & 0x8000);
+    qs_flag(F_AF, (a ^ b ^ r) & 0x10);
+    qs_szp(r, 0x8000);
+}
+static void qs_inc8(uint8_t a)                      /* inc byte: cf kept */
+{
+    uint8_t r = a + 1;
+    qs_flag(F_OF, r == 0x80);
+    qs_flag(F_AF, (r & 0x0F) == 0);
+    qs_szp(r, 0x80);
+}
+
 // @lift 34DB far
 /* queue a sprite: si = object (x, y, facing at +15h; through ds), di = frame (offsets, size,
    data), al = 40h the single slot, 80h list A, else list B. The sprite is clipped to the
@@ -38,10 +73,12 @@ void queue_sprite(void)
     if (al & 0x40) slot = SPRQ_ONE;
     else if (al & 0x80) {
         slot = sprq_a_end;
-        if (slot > 0x4D0) { set_zf(0); goto rejected; }
+        qs_cmp(slot, 0x4D0);
+        if (slot > 0x4D0) goto rejected;
     } else {
         slot = sprq_b_end;
-        if (slot > 0x750) { set_zf(0); goto rejected; }
+        qs_cmp(slot, 0x750);
+        if (slot > 0x750) goto rejected;
     }
     di = slot;
     V8(slot) = al;
@@ -49,17 +86,21 @@ void queue_sprite(void)
 
     /* on screen across? */
     ax = (scroll_x & 0xFFF0) + 0x14F;
-    if (cx > ax) { set_zf(0); goto rejected; }
+    qs_cmp(cx, ax);
+    if (cx > ax) goto rejected;
     cx += bx;
     ax -= 0x14F;
-    if (cx <= ax) { set_zf(cx == ax); goto rejected; }
+    qs_cmp(cx, ax);
+    if (cx <= ax) goto rejected;
     cx -= bx;
     bl = D8(si + 1);                                /* height */
     ax = (scroll_y & 0xFFF0) + 0xCF;
-    if (dx > ax) { set_zf(0); goto rejected; }
+    qs_cmp(dx, ax);
+    if (dx > ax) goto rejected;
     dx += bx;
     ax -= 0xCF;
-    if (dx <= ax) { set_zf(dx == ax); goto rejected; }
+    qs_cmp(dx, ax);
+    if (dx <= ax) goto rejected;
     dx -= bx;
 
     ax = D8(si);
@@ -89,16 +130,16 @@ void queue_sprite(void)
     V16(slot + 0x12) = ds;
     if (V8(slot) & 0x40) {
         V8(slot) &= 0x3F;
-        set_zf(++sprq_one_used == 0);
+        qs_inc8(sprq_one_used++);
     } else if (V8(slot) & 0x80) {
         V8(slot) &= 0x7F;
+        qs_add(slot, 0x14);
         di = slot + 0x14;
         sprq_a_end = di;
-        set_zf(di == 0);
     } else {
+        qs_add(slot, 0x14);
         di = slot + 0x14;
         sprq_b_end = di;
-        set_zf(di == 0);
     }
     set_cf(1);
     goto done;
