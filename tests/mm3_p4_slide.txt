@@ -1,0 +1,29 @@
+# Mega Man 3: stage 1, the player sliding (state poked): slide, up+jump out, ladder grab tries
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+1600 pokew f27 100
+1600 down left
+1615 up left
+1630 pokew f27 100
+1630 down up
+1632 tap j
+1650 up up
+1660 pokew f27 100
+1660 down down
+1680 up down
+1690 pokew f27 100
+1690 tap space
+1700 pokew f27 100
+1700 down right
+1708 up right

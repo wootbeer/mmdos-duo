@@ -1,0 +1,28 @@
+# Mega Man 3: stage 1, the player is hit (hurt flag poked) while standing, walking and in the air; and a hit that kills
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+1600 poke f0c a0
+1600 poke f23 0
+1660 down left
+1665 poke f0c a0
+1665 poke f23 0
+1700 up left
+1720 tap j
+1724 poke f0c a0
+1724 poke f23 0
+1800 poke f09 1
+1800 poke f0c 80
+1801 pokew f27 10
+1802 poke f0c a0
+1802 poke f23 0
