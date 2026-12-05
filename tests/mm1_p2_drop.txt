@@ -1,0 +1,21 @@
+# Volt stage (part 2 tests): down + jump drops through the power lines, three times, onto the
+# electrified floor at the bottom: tile damage, then the death.
+30 tap right
+60 tap down
+72 tap down
+84 tap down
+96 tap down
+108 tap right
+120 tap down
+132 tap enter
+200 poke 1213 40
+600 tap space
+900 tap enter
+935 down down
+940 tap j
+965 tap j
+990 tap j
+1015 tap j
+1040 up down
+1050 down right
+1100 up right
