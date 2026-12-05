@@ -1,0 +1,17 @@
+# Mega Man 3: stage 1 with no lives left and one unit of energy; walk into the robots: game over and its message
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+2100 poke 53ab 0
+2100 poke f09 1
+2200 down right

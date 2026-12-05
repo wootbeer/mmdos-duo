@@ -617,6 +617,7 @@ static int piece_frame(int two_frames)
 }
 
 // @lift A630 near
+/* not reached by the tests: nothing in the game refers to it */
 /* a falling piece (an item, say) for O_HURT frames. */
 void piece_fall(void)
 {
@@ -636,6 +637,7 @@ void piece_fall(void)
 }
 
 // @lift A68A near
+/* not reached by the tests: nothing in the game refers to it */
 /* a piece that slides along (4 a frame, back at walls) and falls unless OF_FLOATS */
 void piece_slide(void)
 {
@@ -664,6 +666,7 @@ void piece_slide(void)
 }
 
 // @lift A719 near
+/* not reached by the tests: nothing in the game refers to it */
 /* a piece that waits O_ANIM frames, then jumps (vy -12) and bounces along */
 void piece_hop(void)
 {

@@ -114,7 +114,7 @@ enum {
 #define restart_ty          V16(0x4E09)
 
 /* driver calls (video and sound, picked at the start) */
-#define drv_tiles_row       V16(0x5E09)
+#define drv_picture_row     V16(0x5E09)
 #define drv_sprite_image    V16(0x5E0B)
 #define drv_tile_image      V16(0x5E0D)
 #define drv_tile_mask       V16(0x5E0F)
@@ -167,6 +167,13 @@ enum {
 #define HURT_PLAYER     0xC284          /* dh = damage */
 #define PLAY_SOUND      0xBA9B          /* ax = sound */
 #define RAND_NEXT       0x5F0A
+/* the file reader, ours, but called through call_asm: on a read error it goes to the
+   fatal-error screen (FILE_FATAL) and never comes back, which C callers cannot follow */
+#define FILE_READ       0xB0CB          /* open file_name, read it into file_buf_seg, close it */
+#define FILE_BYTE       0xB13B          /* al = next byte (ah = 0) */
+#define FILE_WORD       0xB168          /* ax = next word */
+#define FILE_COPY       0xB194          /* ax bytes to es:di */
+#define FILE_FATAL      0xB044          /* the error screen for file_error, then out to DOS */
 
 /* flags as the x86 sets them */
 static inline void flags_logic(uint16_t r) { set_cf(0); set_zf(r == 0); }        /* and, or, xor, test */
@@ -214,6 +221,19 @@ static inline void obj_shift_y(void) { add16(si + O_TOP, cx); add16(si + O_Y, cx
 void spr_flush(void);
 void spr_queue(void);
 void frame_end(void);
+void restart_camera(void);
+void disk_prompt_show(void);
+void text_print_cs(void);
+void lzw_reset(void);
+void lzw_next_byte(void);
+void lzw_next_word(void);
+void lzw_unpack(void);
+void lzw_read_code(void);
+void lzw_unwind(void);
+void obj_clear(void);
+void objects_load(void);
+void objects_from_map(void);
+void tile_anims_from_map(void);
 void shot_fire_ahead(void);
 void shot_fire_ahead_near(void);
 void shot_place(void);

@@ -114,7 +114,6 @@ void shot_place_flashing(void)
 }
 
 // @lift A85B near
-/* not reached by the tests */
 /* shot_place_flashing if the slot is free */
 void shot_place_flashing_if_free(void)
 {
@@ -132,7 +131,6 @@ void shot_fire_ahead_near(void)
 }
 
 // @lift A89B near
-/* not reached by the tests */
 /* a falling flashing shot (vy 10) at cx, dx with frames di (not relative); no result in cf */
 void shot_drop_at(void)
 {
@@ -249,7 +247,6 @@ void shot_bouncer_if_free(void)
 }
 
 // @lift AA44 near
-/* not reached by the tests */
 /* lob a shot (handler AD36h, 60 frames, vy -15) from cx pixels across the shooter's home,
    8 above it; dx = vx and dh its facing. No result in cf. */
 void shot_lob(void)
@@ -371,7 +368,6 @@ out:
 }
 
 // @lift AB95 near
-/* not reached by the tests */
 /* homing shot: one pixel a frame towards the player, and for its last 30 frames back to
    where it started */
 void shot_homing_move(void)
@@ -502,7 +498,6 @@ out:
 }
 
 // @lift AD36 near
-/* not reached by the tests */
 /* lobbed shot: flies through walls across, falls, its frame from its vertical speed;
    gone (slot freed) when it lands */
 void shot_lob_move(void)
