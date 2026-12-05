@@ -106,6 +106,13 @@ static inline void rep_movsb(void) { for (; cx; cx--) { SET8(es, di, M8(ds, si))
 static inline void rep_movsw(void) { for (; cx; cx--) { SET8(es, di, M8(ds, si)); SET8(es, di + 1, M8(ds, si + 1)); si += 2; di += 2; } }
 static inline void rep_stosb(void) { for (; cx; cx--) { SET8(es, di, al); di++; } }
 static inline void rep_stosw(void) { for (; cx; cx--) { SET8(es, di, al); SET8(es, di + 1, ah); di += 2; } }
+static inline void movsw1(void) { SET8(es, di, M8(ds, si)); SET8(es, di + 1, M8(ds, si + 1)); si += 2; di += 2; }
+/* rcl by one through the carry c (0/1) */
+static inline uint8_t rcl8(uint8_t v, int *c) { int o = v >> 7; v = (uint8_t)(v << 1 | *c); *c = o; return v; }
+static inline uint16_t rcl16(uint16_t v, int *c) { int o = v >> 15; v = (uint16_t)(v << 1 | *c); *c = o; return v; }
+/* a mask byte to one bit pair (CGA) or nibble (Tandy) per pixel, bit 0 to the lowest */
+static inline uint16_t mask_pairs(uint8_t m) { uint16_t r = 0; for (int k = 0; k < 8; k++) if (m >> k & 1) r |= 3 << 2 * k; return r; }
+static inline uint16_t mask_nibbles(uint8_t m) { uint16_t r = 0; for (int k = 0; k < 4; k++) if (m >> k & 1) r |= 0xF << 4 * k; return r; }
 /* wait for the vertical retrace on port dx (al = the status read); the loop is timed */
 static inline void wait_retrace(void) { do { spend(1); al = inb(dx); spend(2); } while (!(al & 8)); }
 
@@ -124,7 +131,9 @@ void ega_init(void);
 void tandy_blit_sprite(void);
 void tandy_draw_tile(void);
 void tandy_draw_tile_dx(void);
+void tandy_init(void);
 /* vdrv_cga.c */
 void cga_blit_sprite(void);
 void cga_draw_tile(void);
+void cga_init(void);
 #endif
