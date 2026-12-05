@@ -1,8 +1,8 @@
 /* disk_errors.c - Mega Man 3: reading a level file, "insert the disk" prompts, the DOS
-   critical-error handler and the fatal-error screen (AFBF-B13A). Only the file reading is
-   reached by the tests (no disk errors).
-   The prompts wait for a key the keyboard interrupt delivers; in the test rig nothing
-   interrupts C code, so these waits would not end there. */
+   critical-error handler and the fatal-error screen (AFBF-B13A). The disk prompt and the
+   fatal path are reached by tests/mm3_loop_fatal.txt.
+   The prompts wait for a key the keyboard interrupt delivers; spend() lets the rig deliver
+   due interrupts while C code waits. */
 #include "level_objects.h"
 
 /* the keyboard interrupt sets last_scancode behind our back */
@@ -21,7 +21,6 @@ static int wait_retry_or_abort(void)
 }
 
 // @lift AFBF near
-/* not reached by the tests */
 /* show the disk prompt (which disk from disk_prompt_on) and beep; keeps all but ax and flags */
 void disk_prompt_show(void)
 {
