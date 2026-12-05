@@ -5,7 +5,8 @@
 Needs Python 3 and NASM (2.15 or newer) on the PATH. Output goes to build/<game>/:
   <EXE>           the packed executable, as shipped
   unpacked.exe    the same program without EXEPACK (handy for debuggers)
-The SHA-1 of the packed file is compared with the original's.
+  <NAME>.BIN      (mm1) the stage overlays, from decomp/mm1/overlays/<NAME>.ASM
+The SHA-1 of the packed file (and of each overlay) is compared with the original's.
 """
 import hashlib, os, struct, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -56,7 +57,19 @@ def build(game):
     open(os.path.join(out, 'unpacked.exe'), 'wb').write(unpacked_exe(image, relocs, h))
     sha = hashlib.sha1(exe).hexdigest()
     ok = sha == g['sha1']
-    print('%-4s %-8s %6d bytes  sha1 %s  %s' % (game, g['exe'], len(exe), sha, 'MATCH' if ok else 'DIFFERS'))
+    print('%-4s %-9s %6d bytes  sha1 %s  %s' % (game, g['exe'], len(exe), sha, 'MATCH' if ok else 'DIFFERS'))
+    for name, want in g.get('overlays', {}).items():
+        ok = build_overlay(game, name, want) and ok
+    return ok
+
+
+def build_overlay(game, name, want):
+    """A stage overlay: flat code, assembled as is."""
+    out = os.path.join(ROOT, 'build', game)
+    data = nasm(os.path.join(ROOT, 'decomp', game, 'overlays', name + '.ASM'), os.path.join(out, name + '.BIN'))
+    sha = hashlib.sha1(data).hexdigest()
+    ok = sha == want
+    print('%-4s %-9s %6d bytes  sha1 %s  %s' % (game, name + '.BIN', len(data), sha, 'MATCH' if ok else 'DIFFERS'))
     return ok
 
 

@@ -1,6 +1,6 @@
 /* stage_files.c - Mega Man (MM1): loading a stage's files (.BIN overlay, .FRM graphics, .SCN map,
  * .BLK tiles) and hooking the overlay up to the engine. */
-#include "stage_play.h"
+#include "overlay.h"
 
 /* close the open file (DOS 3Eh) */
 static void close_file(void)
@@ -75,6 +75,7 @@ void load_stage_files(void)
     dos_int(0x21);
     if (get_cf()) { exit_code = 'R'; goto close_failed; }
     close_file();
+    ovl_loaded();                                   /* its routines in C from now on */
 
     set_extension("FRM");
     es = SEG_STAGE_BUF; di = 0x32; ax = SEG_GFX_BUF; cx = 0xFF00;
