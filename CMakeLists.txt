@@ -20,7 +20,7 @@ add_custom_command(
 set(CORE rig/cpu.c rig/pc.c rig/lift.c)
 
 if(MSVC)
-  add_compile_options(/W3 /D_CRT_SECURE_NO_WARNINGS)
+  add_compile_options(/W3 /wd4244 /wd4267 /D_CRT_SECURE_NO_WARNINGS)
 else()
   add_compile_options(-Wall)
 endif()
