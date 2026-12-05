@@ -1,8 +1,9 @@
 /* death_and_victory.c - Mega Man (MM1): the player's death (and game over), the boss beaten
- * sequence, and the weapon menu. Their waits for a key stay in the original code: the C does
- * everything up to the wait and then goes on in the original's wait loop with jmp_far (a C loop
- * could not see the keys arrive, and the test rig cannot check a routine that waits). */
-#include "stage_play.h"
+ * sequence, and the weapon menu. The calls that wait for a key (game over, the weapon got, the
+ * weapon menu) can't be checked by the verifier: under -v such a call of player_death or
+ * mm1_boss_beaten is reported as not checked and runs as C (the other calls are checked), and
+ * the weapon menu is nocheck. They are checked by running them (rig -c). */
+#include "menus.h"
 
 /* death and victory: eight pieces flying out from a point (code segment) */
 #define piece_x(i)      V16(0x0B35 + 2 * (i))
@@ -49,8 +50,8 @@ static void draw_pieces(void)
 
 // @lift 467E near
 /* one frame of the player's death: he bursts (40h frames), then a life is taken (game over
-   when none are left: wait for C to continue or S for the stage select) and he beams in
-   again (40h frames). cf set to go back to the stage select */
+   when none are left: wait for C to continue, or S for the stage select, not in the intro or
+   Wily's stage) and he beams in again (40h frames). cf set to go back to the stage select */
 void player_death(void)
 {
     bx = 0; cx = 0;
@@ -77,7 +78,7 @@ void player_death(void)
             lives = 2;
             bx = 0xA0;
             si = 0;
-            for (;;) {                              /* "GAME" and "OVER", four letters a line */
+            for (;;) {                              /* the CONTINUE / STAGES sign: 8 screen tiles, two rows of 4 */
                 cx = 8;
                 for (;;) {
                     ah = V8(0x0D76 + si);
@@ -91,8 +92,25 @@ void player_death(void)
                 bx += 0x20;
             }
 wait_key:
-            jmp_far(SEG_CODE0, 0x4789);             /* the original waits for C or S */
-            return;
+            for (;;) {                              /* C to continue, S for the stage select */
+                al = 1;
+                if (last_scancode == KEY_C_UP) {
+                    last_scancode = 0;
+                    place_player_at_start();        /* al = 1: the weapons refilled */
+                    death_timer++;                  /* and he beams in */
+                    set_cf(0); set_zf(0);
+                    return;
+                }
+                if (!(stage_now & 0xC0) && last_scancode == KEY_S_UP) {   /* not in the intro or Wily's stage */
+                    last_scancode = 0;
+                    input_bits = 0;
+                    screen_state = 0;
+                    death_timer = 0;
+                    set_cf(1); set_zf(1);
+                    return;
+                }
+                idle();
+            }
         }
         last_scancode = 0;
         place_player_at_start();
@@ -185,7 +203,24 @@ void mm1_boss_beaten(void)
     finish_frame();
     last_scancode = 0;
     input_bits = 0;
-    jmp_far(SEG_CODE0, 0x49B6);                     /* the original waits for Space */
+    mm1_wait_for_space();
+    last_scancode = 0;
+    input_bits = 0;
+    if (((bosses_beaten | stage_now) & 7) == 7) {   /* the three beaten: the skull, until Space */
+        dx = SEG_CODE0; ds = dx; dx = 0x133F;       /* SKULL.STA */
+        call_asm(0x3107);
+        ax = SEG_DATA0; ds = ax;
+        DATA16(0x8808) = 0; DATA16(0x880E) = 0;
+        ax = SEG_CODE0; ds = ax;
+        sprq_one_used = 0;
+        sprq_a_end = SPRQ_A;
+        sprq_b_end = SPRQ_B;
+        finish_frame();
+        mm1_wait_for_space();
+        last_scancode = 0;
+        input_bits = 0;
+    }
+    boss_beaten_done();
     return;
 
 next_frame:
@@ -194,9 +229,10 @@ next_frame:
 }
 
 // @lift 4A67 near nocheck
-/* Esc: the weapon menu. Draws it (lives, energy tanks, the energy of each weapon got) and goes
-   on in the original, which waits for a choice. not reached by the tests: a test that opens it
-   could not be checked, the check never returns */
+/* Esc: the weapon menu. Draws it (lives, energy tanks, the energy of each weapon got) and waits
+   for a choice: P the buster, S/V/D a weapon got. Meanwhile E uses an energy tank, F10 empties
+   the player's energy (!) and F4 recalibrates the joystick (when on). F10 and F4 act again and
+   again until another key, as the key stays the last one seen. Returns weapon = the choice */
 void weapon_menu(void)
 {
     ax = SND_PAUSE;
@@ -235,5 +271,40 @@ counts:
             call_asm(VID_BAR_TEXT);
         }
     }
-    jmp_far(SEG_CODE0, 0x4B07);
+
+    for (;;) {
+        if (joystick_on && last_scancode == KEY_F4_UP) call_asm(0x17C8);   /* joystick_center */
+        if (last_scancode == KEY_F10_UP) {
+            bx = 0xFC; cx = 0x0C; dx = 3;
+            V8(PLAYER + O_ENERGY) = dh;             /* 0 */
+            call_asm(VID_BAR_TEXT);
+        }
+        if (last_scancode == KEY_E_UP) {
+            last_scancode = 0;
+            if (V8(PLAYER + O_ENERGY) != 0x20 && energy_tanks != 0) {
+                energy_tanks--;
+                V8(PLAYER + O_ENERGY) = 0x20;
+                bx = 0xFC; cx = 0x0C;
+                dh = V8(PLAYER + O_ENERGY); dl = 3;
+                call_asm(VID_BAR_TEXT);
+                bx = 0xC0; cx = 0x11;
+                ah = energy_tanks + 0xE8;
+                call_asm(VID_CHAR);
+            }
+        }
+        /* the choice: the buster, or a weapon got */
+        static const struct { uint8_t key, boss; } choices[4] = {
+            { KEY_P_UP, 0 }, { KEY_S_UP, 1 }, { KEY_V_UP, 2 }, { KEY_D_UP, 4 },
+        };
+        for (int w = 0; w < 4; w++) {
+            if (last_scancode == choices[w].key && (w == 0 || (bosses_beaten & choices[w].boss))) {
+                ax = w;
+                weapon = ax;
+                for (int i = 0; i < 3; i++) V8(SHOT0 + OBJ_SIZE * i + O_FLAGS) &= 0x7F;   /* the shots gone */
+                set_cf(0); set_zf(V8(SHOT_LAST + O_FLAGS) == 0);
+                return;
+            }
+        }
+        idle();
+    }
 }

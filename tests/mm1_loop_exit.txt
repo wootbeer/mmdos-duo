@@ -1,0 +1,22 @@
+# The main loop in C (main loop tests), EGA, the intro stage: F2 slows the game down (slowdown
+# 1206h), F1 back; F9 pauses until F9 again; F10 leaves the game, back to DOS.
+30 tap right
+60 tap down
+72 tap down
+84 tap down
+96 tap down
+108 tap right
+120 tap down
+132 tap enter
+600 tap space
+700 down right
+720 tap f2
+730 tap f2
+740 tap f2
+850 tap f1
+860 tap f1
+870 tap f1
+900 tap f9
+1000 tap f9
+1100 up right
+1150 tap f10

@@ -1,0 +1,31 @@
+# The weapon menu in C (main loop tests), EGA: Sonicman and Voltman taken as beaten (1213h = 43h),
+# Dynaman's stage. Esc: the menu; D (not got) does nothing, S takes the Sonic weapon, fired.
+# Esc again with the energy lowered (0A1Dh = 10h) and two energy tanks (1212h): E fills it from
+# a tank, V the Volt weapon. Esc: F10 empties the energy (!), E fills it again, P the buster.
+30 tap right
+60 tap down
+72 tap down
+84 tap down
+96 tap down
+108 tap right
+120 tap down
+132 tap enter
+200 poke 1213 43
+600 tap space
+700 tap right
+740 tap enter
+960 tap esc
+1000 tap d
+1040 tap s
+1100 tap space
+1150 poke 0A1D 10
+1150 poke 1212 2
+1200 tap esc
+1240 tap e
+1280 tap v
+1340 tap space
+1400 tap esc
+1440 tap f10
+1480 tap e
+1520 tap p
+1580 tap space

@@ -1,0 +1,3 @@
+# The setup screen in C (main loop tests): Esc leaves the game at once, back to DOS (text mode).
+30 tap down
+60 tap esc
