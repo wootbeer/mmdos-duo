@@ -1,0 +1,14 @@
+# The stage select in C (main loop tests), EGA, the intro skipped: F10 there leaves the game,
+# back to DOS.
+30 tap right
+60 tap down
+72 tap down
+84 tap down
+96 tap down
+108 tap right
+120 tap down
+132 tap enter
+200 poke 1213 40
+600 tap space
+700 tap left
+760 tap f10

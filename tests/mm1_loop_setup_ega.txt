@@ -1,0 +1,20 @@
+# The setup screen in C (main loop tests), EGA: Animation OFF and Masking OFF, sound off,
+# joystick off. Title, Space, the intro stage.
+30 tap right
+42 tap right
+54 tap left
+66 tap down
+78 tap right
+90 tap down
+102 tap right
+114 tap down
+126 tap right
+138 tap down
+150 tap right
+162 tap down
+174 tap enter
+600 tap space
+760 down right
+900 tap j
+1000 tap space
+1100 up right
