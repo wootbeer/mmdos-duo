@@ -60,6 +60,18 @@ void cga_draw_tile(void);
 void cga_draw_map_tile(void);
 void cga_scroll(void);
 void cga_draw_bar(void);
+void cga_put_sprite(void);
+void cga_draw_sprite(void);
+void cga_wait_retraces(void);
+void cga_show_page(void);
+void cga_animate_tiles(void);
+void cga_draw_tile_shown(void);
+void cga_draw_bar_shown(void);
+void cga_draw_sprite_shown(void);
+void cga_clear_page(void);
+void cga_draw_screen(void);
+void cga_copy_page_disabled(void);
+void cga_free_memory(void);
 void cga_setup(void);
 void breakable_hit(void);
 void hit_tile_locate(void);
@@ -259,6 +271,18 @@ const Lifted mm3_lifted[] = {
     { LIFT_CODE, 0x7721, cga_draw_map_tile, "cga_draw_map_tile", RET_NEAR },
     { LIFT_CODE, 0x7745, cga_scroll, "cga_scroll", RET_NEAR },
     { LIFT_CODE, 0x7889, cga_draw_bar, "cga_draw_bar", RET_NEAR },
+    { LIFT_CODE, 0x7A6D, cga_put_sprite, "cga_put_sprite", RET_NEAR },
+    { LIFT_CODE, 0x7B2E, cga_draw_sprite, "cga_draw_sprite", RET_NEAR },
+    { LIFT_CODE, 0x7C28, cga_wait_retraces, "cga_wait_retraces", RET_NEAR },
+    { LIFT_CODE, 0x7C46, cga_show_page, "cga_show_page", RET_NEAR },
+    { LIFT_CODE, 0x7CA2, cga_animate_tiles, "cga_animate_tiles", RET_NEAR },
+    { LIFT_CODE, 0x7CE6, cga_draw_tile_shown, "cga_draw_tile_shown", RET_NEAR },
+    { LIFT_CODE, 0x7D29, cga_draw_bar_shown, "cga_draw_bar_shown", RET_NEAR },
+    { LIFT_CODE, 0x7D72, cga_draw_sprite_shown, "cga_draw_sprite_shown", RET_NEAR },
+    { LIFT_CODE, 0x7E03, cga_clear_page, "cga_clear_page", RET_NEAR },
+    { LIFT_CODE, 0x7E13, cga_draw_screen, "cga_draw_screen", RET_NEAR },
+    { LIFT_CODE, 0x7E56, cga_copy_page_disabled, "cga_copy_page_disabled", RET_NEAR },
+    { LIFT_CODE, 0x7E8D, cga_free_memory, "cga_free_memory", RET_NEAR },
     { LIFT_CODE, 0x7EFA, cga_setup, "cga_setup", RET_NEAR },
     { LIFT_CODE, 0x80F0, breakable_hit, "breakable_hit", RET_NEAR },
     { LIFT_CODE, 0x8121, hit_tile_locate, "hit_tile_locate", RET_NEAR },
@@ -398,4 +422,4 @@ const Lifted mm3_lifted[] = {
     { LIFT_CODE, 0xD3C9, text_print, "text_print", RET_NEAR },
     { LIFT_CODE, 0xD40F, setup_draw, "setup_draw", RET_NEAR },
 };
-const int mm3_nlifted = 197;
+const int mm3_nlifted = 209;
