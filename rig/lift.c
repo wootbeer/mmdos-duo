@@ -40,9 +40,11 @@ static int hook(void);
 
 static void run_c(const Lifted *l)
 {
+    int outer = jumped;           /* a C routine can run inside another one's call_asm */
     jumped = 0;
     l->fn();
     if (!jumped) do_return(l->ret & 0xFF);
+    jumped = outer;
 }
 
 void jmp_far(uint16_t seg, uint16_t off) { cpu.s[CS] = seg; cpu.ip = off; jumped = 1; }
