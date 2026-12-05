@@ -4,7 +4,10 @@ android {
     namespace 'io.github.mmdosduo'
     compileSdk 34
     def ndkHome = System.getenv("ANDROID_NDK_LATEST_HOME")
-    if (ndkHome) ndkPath ndkHome
+    if (ndkHome) {
+        ndkPath ndkHome
+        ndkVersion new File(ndkHome).name
+    }
     defaultConfig {
         applicationId 'io.github.mmdosduo'
         minSdk 21
