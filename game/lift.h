@@ -5,6 +5,7 @@
 
 /* a converted routine, and how it returns */
 enum { RET_NEAR, RET_FAR, RET_IRET };
+#define LIFT_NOCHECK 0x100           /* or'd into ret: run as C under -v, never compared (waits for keys) */
 /* para: segment relative to the load segment, or LIFT_CODE for the game's code segment */
 #define LIFT_CODE 0xFFFF
 typedef struct { uint16_t para, off; void (*fn)(void); const char *name; int ret; } Lifted;

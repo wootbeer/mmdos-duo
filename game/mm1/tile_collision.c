@@ -28,7 +28,7 @@ void tile_under(void)
 /* horizontal speed on slippery or sticky ground: move_dx = the wanted move, ah = the tile's
    attributes, al = the object's physics flags. The object's own speed (+18h) is
    kept, eased towards zero by the tile's friction. dl = 1 if moving with the speed */
-void apply_friction(void)
+void mm1_apply_friction(void)
 {
     dl = 0;
     cx = move_dx;
@@ -149,7 +149,7 @@ void move_object_x(void)
         di = D16(D16(si + O_FRAME) + F_BOTTOM) + D16(si + O_Y);
         tile_under();
         ah = E8(tile_attr + bx);
-        if (al & 2) apply_friction();
+        if (al & 2) mm1_apply_friction();
         if (al & 1) apply_conveyor();
     }
     dx = 0;

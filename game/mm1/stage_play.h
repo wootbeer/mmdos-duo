@@ -141,7 +141,7 @@ void place_player_at_start(void);
 void play_sound(void);
 /* tile_collision.c */
 void tile_under(void);
-void apply_friction(void);
+void mm1_apply_friction(void);
 void apply_conveyor(void);
 void scan_tiles_down_column(void);
 void move_object_x(void);
@@ -161,7 +161,7 @@ void collide_with_player(void);
 void update_explosion(void);
 /* death_and_victory.c */
 void player_death(void);
-void boss_beaten(void);
+void mm1_boss_beaten(void);
 void weapon_menu(void);
 /* setup_text.c */
 void print_menu_item(void);

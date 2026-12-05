@@ -7,6 +7,7 @@ A converted routine is marked on the line before its definition:
     void kb_isr(void)
 with the original offset in the code segment and how it returns (near, far or iret).
 A routine in another segment gives the segment too, relative to the load segment: // @lift 0000:8838 far
+A routine the verifier cannot check (it waits for a key) adds nocheck: // @lift 4A67 near nocheck
 """
 import glob, os, re, sys
 
@@ -22,14 +23,14 @@ def main():
             continue
         lines = open(path).read().split('\n')
         for i, l in enumerate(lines):
-            m = re.match(r'\s*//\s*@lift\s+(?:([0-9A-Fa-f]{1,4}):)?([0-9A-Fa-f]{1,4})\s+(near|far|iret)\b', l)
+            m = re.match(r'\s*//\s*@lift\s+(?:([0-9A-Fa-f]{1,4}):)?([0-9A-Fa-f]{1,4})\s+(near|far|iret)\b(\s+nocheck)?', l)
             if not m:
                 continue
             for k in range(i + 1, min(i + 10, len(lines))):
                 f = re.match(r'\s*void\s+(\w+)\s*\(\s*void\s*\)', lines[k])
                 if f:
                     para = int(m.group(1), 16) if m.group(1) else 0xFFFF
-                    rows.append(((para, int(m.group(2), 16)), f.group(1), m.group(3).upper(), os.path.basename(path)))
+                    rows.append(((para, int(m.group(2), 16)), f.group(1), m.group(3).upper() + ('|LIFT_NOCHECK' if m.group(4) else ''), os.path.basename(path)))
                     break
             else:
                 raise SystemExit('%s:%d: @lift without a function after it' % (path, i + 1))

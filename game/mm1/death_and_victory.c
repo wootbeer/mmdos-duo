@@ -120,7 +120,7 @@ wait_key:
     death_timer = 0;
 }
 
-/* the end of boss_beaten */
+/* the end of mm1_boss_beaten */
 static void boss_beaten_done(void)
 {
     V8(PLAYER + O_ENERGY) = 0x20;
@@ -133,7 +133,7 @@ static void boss_beaten_done(void)
 /* one frame after a boss is beaten: he bursts (40h frames), a beam comes down to the player,
    then the weapon got is shown (WPNSCN.STA) until Space, and after the third boss the skull
    (SKULL.STA). cf set when it is over. The intro and Wily stages end at once */
-void boss_beaten(void)
+void mm1_boss_beaten(void)
 {
     if (stage_now & 0xC0) { set_zf(0); boss_beaten_done(); return; }
     if (death_timer == 0) {
@@ -193,7 +193,7 @@ next_frame:
     set_cf(0);
 }
 
-// @lift 4A67 near
+// @lift 4A67 near nocheck
 /* Esc: the weapon menu. Draws it (lives, energy tanks, the energy of each weapon got) and goes
    on in the original, which waits for a choice. not reached by the tests: a test that opens it
    could not be checked, the check never returns */

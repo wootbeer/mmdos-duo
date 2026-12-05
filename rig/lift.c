@@ -42,7 +42,7 @@ static void run_c(const Lifted *l)
 {
     jumped = 0;
     l->fn();
-    if (!jumped) do_return(l->ret);
+    if (!jumped) do_return(l->ret & 0xFF);
 }
 
 void jmp_far(uint16_t seg, uint16_t off) { cpu.s[CS] = seg; cpu.ip = off; jumped = 1; }
@@ -90,7 +90,7 @@ static int hook(void)
     if (!mode || busy) return 0;
     const Lifted *l = by_lin[LIN(cpu.s[CS], cpu.ip)];
     if (!l) return 0;
-    if (mode == 2 && !verifying && checks[IDX(l)] < limit) verify(l);
+    if (mode == 2 && !verifying && !(l->ret & LIFT_NOCHECK) && checks[IDX(l)] < limit) verify(l);
     else run_c(l);
     return 1;
 }
