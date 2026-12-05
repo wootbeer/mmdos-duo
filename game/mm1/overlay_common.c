@@ -305,3 +305,69 @@ void ovl_flash_tiles(uint16_t vars)
     C8(vars + 4) &= al;
     flags_zc(C8(vars + 4) == 0, 0);
 }
+
+/* the burst of enemy si with no energy: 1 when it is over (and an item may have dropped) */
+int ovl_burst_drop(const OvlDrops *d)
+{
+    if (!ovl_bursting()) return 0;
+    ovl_drop_item(d->seed, d->next_drop, d->items, d->items_dropped);
+    return 1;
+}
+
+/* the hoppers first..last: stand (frame stand), then after a random wait hop (frame hop, 8 a
+   frame across, 0Dh up) toward the player, turning back at their limits (x max 0Ah, x min 0Ch)
+   and at walls; one hit destroys them. move_x, +2: this frame's move across and up */
+void ovl_hoppers(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t move_x, uint16_t stand, uint16_t hop)
+{
+    uint16_t sds = ds, sdi = di;
+    ax = OVL_SEG;
+    ds = ax;
+    for (si = first; si <= last; si += OBJ_SIZE) {
+        if (!(OB(si, O_FLAGS) & 0x80)) continue;
+        di = OW(si, O_FRAME);
+        al = 0;
+        queue_sprite();
+        if (C8(d->screen) & 0x80) continue;
+        if (OB(si, O_ENERGY) == 0) { ovl_burst_drop(d); continue; }
+        C16(move_x) = 0;
+        C16(move_x + 2) = 0;
+        if (!(OW(si, O_STATE) & 0x80)) {           /* standing */
+            OW(si, O_FRAME) = stand;
+            if (--OB(si, O_ANIM) != 0) goto move;
+            ovl_rand(d->seed);
+            ax = rol16(ax, 3);
+            al = (al & 7) + 8;
+            OB(si, O_ANIM) = al;
+            OW(si, O_FRAME) = hop;
+            OW(si, O_STATE) = 0x80;
+            C16(move_x + 2) = 0xFFF3;
+            cl = 0;
+            es = C16(OVL_PLAYER + 2); bx = C16(OVL_PLAYER);
+            ax = OW(si, O_X);
+            if (ax >= M16(es, bx)) cl--;
+            if (ax > OW(si, 0x0A)) cl = 0xFF;
+            else if (ax <= OW(si, 0x0C)) cl = 0;
+            OB(si, O_FACE) = cl;
+        }
+        C16(move_x) = 8;
+        if (OB(si, O_FACE) & 0x80) C16(move_x) = -C16(move_x);
+    move:
+        cx = C16(move_x);
+        move_object_x();
+        uint16_t met = dx;
+        OW(si, O_X) += cx;
+        bx = 0;
+        cx = C16(move_x + 2);
+        ah = 2;
+        move_object_y();
+        OW(si, O_Y) += cx;
+        ax = met;
+        if (dl == 0 && al != 0) OB(si, O_FACE) = ~OB(si, O_FACE);   /* a wall, in the air */
+        ah = 0x80;
+        ovl_collide();
+        if (cl) ovl_kill();
+    }
+    flags_zc(0, 0);
+    di = sdi;
+    ds = sds;
+}
