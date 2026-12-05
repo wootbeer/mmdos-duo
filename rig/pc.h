@@ -1,0 +1,23 @@
+/* pc.h - the rest of the test rig's PC: timer, keyboard, EGA, BIOS and DOS. */
+#ifndef PC_H
+#define PC_H
+#include <stdint.h>
+
+#define US_PER_INS 0.2          /* virtual time: 5 million instructions a second */
+
+void pc_init(const char *gamedir);
+int pc_load(const char *exe);                  /* returns 0 on success */
+void pc_run_us(double us);                      /* run for this much virtual time */
+int pc_run_frame(void);                         /* run to the start of the next vertical retrace */
+int pc_exited(void);
+double pc_time_us(void);
+uint64_t pc_frame(void);
+
+void key_event(uint8_t scancode);               /* make or break code (break = make | 0x80) */
+void pc_render(uint8_t *rgb);                   /* 320x200 RGB of the current graphics screen */
+void pc_text(char *out);                        /* text mode screen as lines */
+int pc_video_mode(void);
+void pc_attrs(void);
+void pc_debug(void);
+void pc_prof_dump(void);
+#endif

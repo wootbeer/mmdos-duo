@@ -48,6 +48,8 @@ Layout
 |---|---|
 | `decomp/mm1`, `decomp/mm3` | The games' assembly source, and the EXEPACK stub each EXE carries |
 | `decomp/masm.inc` | Macros so NASM writes the same encodings MASM did |
+| `rig/` | Test rig: an 8086 PC in C that runs the original games (development only) |
+| `tests/` | Input scripts for the rig |
 | `tools/build.py` | Builds both EXEs and checks them |
 | `tools/mz.py` | MZ files and LINK /EXEPACK, unpack and pack |
 | `tools/gen_asm.py`, `tools/gen_stub.py` | Made the first sources from the originals (run once, needs `pip install capstone`) |
