@@ -20,8 +20,9 @@ static uint16_t to_ladder_middle(void)
     return -(uint16_t)((PW(O_X) & 0x0F) - 8);
 }
 
-/* the controls, from tile attribute ah (gravity), input al and state dx; returns 1 to skip
-   updating the state word (dx) */
+/* the controls, from ah (gravity: below 0 in water), input al and state dx; ends by storing dx
+   as the new state. Climbing ladders and swimming are not reached by the tests (no ladder or
+   water is near enough to a stage's start) */
 static void controls(void)
 {
     uint16_t cxv;
