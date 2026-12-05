@@ -1,0 +1,28 @@
+# Mega Man 3: stage 1; the boss door (kept out of play until then) is moved over the player, who jumps into it.
+# Its area is moved near the view so the door opens, scrolls a few steps each way, closes and lets the boss in within its first 100 calls
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+2200 down right
+2500 tap j
+1700 poke 3392 0
+2440 poke 3392 C2
+2440 pokew 3395 A70
+2440 pokew 3397 A80
+2440 pokew 3399 A90
+2440 pokew 339B 1C0
+2440 pokew 339D 1E0
+2440 pokew 339F 1F0
+2440 pokew 33A3 9C0
+2440 pokew 33A7 190
+2441 tap j
