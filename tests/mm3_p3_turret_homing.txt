@@ -1,0 +1,26 @@
+# Mega Man 3: stage 5; the turret at object 2975 gets an area as big as the level, so it fires its homing shots
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1430 tap right
+1460 tap right
+1490 tap right
+1520 tap right
+1570 tap enter
+2200 down right
+2500 tap j
+2600 tap space
+2700 tap j
+2300 pokew 2993 0
+2300 pokew 2991 FFFF
+2300 pokew 2997 0
+2300 pokew 2995 FFFF
