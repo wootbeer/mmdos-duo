@@ -1,0 +1,418 @@
+/* main.c - mmdos-duo: Mega Man (1990) and Mega Man 3 (1992) for DOS in one SDL2 program.
+ *
+ * Pick a game, then it runs as it did on DOS, setup screen and all. The games' code is the
+ * converted C where it is done, and the original instructions everywhere else, on the same
+ * machine core the test rig uses (rig/). The original game files are needed. They are looked
+ * for in the folders given on the command line, then gamefiles/mm1 and gamefiles/mm3 next to
+ * the program and in the current folder.
+ *
+ * Keys: the games' own (arrows, Space fire, J jump, Enter, F1/F2 speed). Gamepad: d-pad or
+ * left stick, A jump, B or X fire, Start Enter, Back Esc.
+ * Client keys: F11 or Alt+Enter full screen, F12 back to the game list.
+ *
+ * For tests: --frames N quits after N frames, --shot file.bmp saves the last picture,
+ * --script file plays key presses as the rig does ("<frame> down|up|tap <key>", frames of the game).
+ */
+#include <SDL.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <ctype.h>
+#include "../game/lift.h"
+#include "../rig/pc.h"
+#include "font8x16.h"
+
+
+/* ---------------- the games ---------------- */
+typedef struct {
+    const char *id, *title, *exe;
+    const Lifted *lifted; const int *nlifted;
+    uint16_t code_para, data_para;
+    char dir[1024];                     /* where its files were found, "" if not */
+} Game;
+
+static Game games[] = {
+    { "mm1", "Mega Man (1990)", "MM.EXE", mm1_lifted, &mm1_nlifted, 0x0FFA, 0x0FFA, "" },
+    { "mm3", "Mega Man 3: The Robots are Revolting (1992)", "MM3.EXE", mm3_lifted, &mm3_nlifted, 0x0000, 0x0000, "" },
+};
+#define NGAMES (int)(sizeof games / sizeof games[0])
+
+static int file_exists(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (f) fclose(f);
+    return f != NULL;
+}
+
+/* a folder holds a game if its EXE is there (any letter case the file system gives us) */
+static int try_dir(Game *g, const char *dir)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/%s", dir, g->exe);
+    if (!file_exists(p)) {
+        char low[16]; size_t i;
+        for (i = 0; g->exe[i] && i < sizeof low - 1; i++) low[i] = (char)tolower((unsigned char)g->exe[i]);
+        low[i] = 0;
+        snprintf(p, sizeof p, "%s/%s", dir, low);
+        if (!file_exists(p)) return 0;
+    }
+    snprintf(g->dir, sizeof g->dir, "%s", dir);
+    return 1;
+}
+
+static void find_games(int argc, char **argv)
+{
+    char *base = SDL_GetBasePath();
+    for (int k = 0; k < NGAMES; k++) {
+        Game *g = &games[k];
+        int found = 0;
+        for (int i = 1; i < argc && !found; i++) found = try_dir(g, argv[i]);
+        const char *roots[] = { base ? base : "", "", "../" };
+        for (int r = 0; r < 3 && !found; r++) {
+            char d[1100];
+            snprintf(d, sizeof d, "%sgamefiles/%s", roots[r], g->id);
+            found = try_dir(g, d);
+        }
+    }
+    SDL_free(base);
+}
+
+/* ---------------- sound: the PC speaker as a square wave ---------------- */
+#define RATE 44100
+typedef struct { double us; int on; uint16_t div; } SpkEv;
+static SpkEv spk_ev[4096];
+static int spk_n;
+static int spk_on; static uint16_t spk_div;
+static double spk_phase, spk_t0, spk_frac;
+static SDL_AudioDeviceID audio;
+static int volume = 3000;
+
+static long spk_total;
+static void on_speaker(double us, int on, uint16_t div)
+{
+    spk_total++;
+    if (spk_n < (int)(sizeof spk_ev / sizeof spk_ev[0])) spk_ev[spk_n++] = (SpkEv){ us, on, div };
+}
+
+/* make the samples for the machine time [spk_t0, t1) and queue them */
+static void sound_flush(double t1)
+{
+    static int16_t buf[RATE / 10];
+    double n_exact = (t1 - spk_t0) * RATE / 1e6 + spk_frac;
+    int n = (int)n_exact;
+    spk_frac = n_exact - n;
+    if (n > (int)(sizeof buf / sizeof buf[0])) n = sizeof buf / sizeof buf[0];
+    int e = 0;
+    for (int i = 0; i < n; i++) {
+        double t = spk_t0 + (double)i * 1e6 / RATE;
+        while (e < spk_n && spk_ev[e].us <= t) { spk_on = spk_ev[e].on; spk_div = spk_ev[e].div; e++; }
+        double f = spk_div ? 1193182.0 / spk_div : 1193182.0 / 65536;
+        int16_t v = 0;
+        if (spk_on && f < 20000) {
+            spk_phase += f / RATE;
+            spk_phase -= floor(spk_phase);
+            v = spk_phase < 0.5 ? volume : -volume;
+        }
+        buf[i] = v;
+    }
+    while (e < spk_n) { spk_on = spk_ev[e].on; spk_div = spk_ev[e].div; e++; }
+    spk_n = 0;
+    spk_t0 = t1;
+    if (!audio) return;
+    if (SDL_GetQueuedAudioSize(audio) > RATE / 5 * 2) SDL_ClearQueuedAudio(audio);     /* keep the lag short */
+    SDL_QueueAudio(audio, buf, n * 2);
+}
+
+/* ---------------- keyboard: SDL to PC scancodes (set 1) ---------------- */
+static uint8_t pc_scancode(SDL_Scancode s)
+{
+    if (s >= SDL_SCANCODE_A && s <= SDL_SCANCODE_Z) {
+        static const uint8_t az[26] = { 30,48,46,32,18,33,34,35,23,36,37,38,50,49,24,25,16,19,31,20,22,47,17,45,21,44 };
+        return az[s - SDL_SCANCODE_A];
+    }
+    if (s >= SDL_SCANCODE_1 && s <= SDL_SCANCODE_0) return (uint8_t)(2 + (s - SDL_SCANCODE_1));
+    if (s >= SDL_SCANCODE_F1 && s <= SDL_SCANCODE_F10) return (uint8_t)(59 + (s - SDL_SCANCODE_F1));
+    switch (s) {
+    case SDL_SCANCODE_ESCAPE: return 1;
+    case SDL_SCANCODE_MINUS: return 12;
+    case SDL_SCANCODE_EQUALS: return 13;
+    case SDL_SCANCODE_BACKSPACE: return 14;
+    case SDL_SCANCODE_TAB: return 15;
+    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: return 28;
+    case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: return 29;
+    case SDL_SCANCODE_LSHIFT: return 42;
+    case SDL_SCANCODE_RSHIFT: return 54;
+    case SDL_SCANCODE_LALT: case SDL_SCANCODE_RALT: return 56;
+    case SDL_SCANCODE_SPACE: return 57;
+    case SDL_SCANCODE_UP: case SDL_SCANCODE_KP_8: return 72;
+    case SDL_SCANCODE_LEFT: case SDL_SCANCODE_KP_4: return 75;
+    case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_KP_6: return 77;
+    case SDL_SCANCODE_DOWN: case SDL_SCANCODE_KP_2: return 80;
+    case SDL_SCANCODE_DELETE: return 83;
+    default: return 0;
+    }
+}
+
+/* ---------------- test scripts: "<frame> down|up|tap <key>" ---------------- */
+typedef struct { long frame; uint8_t code; } ScriptEv;
+static ScriptEv script[1024];
+static int nscript;
+
+static void load_script(const char *path)
+{
+    static const struct { const char *name; uint8_t sc; } names[] = {
+        {"esc",1},{"enter",28},{"space",57},{"j",36},{"up",72},{"left",75},{"right",77},{"down",80},
+        {"f1",59},{"f2",60},{"y",21},{"n",49},{"p",25},{NULL,0}
+    };
+    FILE *f = fopen(path, "r");
+    char line[256];
+    if (!f) { perror(path); return; }
+    while (fgets(line, sizeof line, f) && nscript < 1020) {
+        long fr; char act[16], key[32];
+        if (line[0] == '#' || sscanf(line, "%ld %15s %31s", &fr, act, key) != 3) continue;
+        int sc = 0;
+        for (int i = 0; names[i].name; i++) if (!strcmp(names[i].name, key)) sc = names[i].sc;
+        if (!sc) continue;
+        if (!strcmp(act, "tap")) { script[nscript++] = (ScriptEv){ fr, (uint8_t)sc }; script[nscript++] = (ScriptEv){ fr + 8, (uint8_t)(sc | 0x80) }; }
+        else script[nscript++] = (ScriptEv){ fr, (uint8_t)(!strcmp(act, "down") ? sc : sc | 0x80) };
+    }
+    fclose(f);
+}
+
+/* ---------------- gamepad: pressed buttons become key presses ---------------- */
+enum { PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_JUMP, PAD_FIRE, PAD_START, PAD_BACK, PAD_N };
+static const uint8_t pad_key[PAD_N] = { 72, 80, 75, 77, 36, 57, 28, 1 };
+static int pad_held[PAD_N];
+static SDL_GameController *pad;
+
+static void pad_set(int b, int down)
+{
+    if (pad_held[b] == down) return;
+    pad_held[b] = down;
+    key_event(down ? pad_key[b] : pad_key[b] | 0x80);
+}
+
+static void pad_poll(void)
+{
+    if (!pad) return;
+    const int dead = 12000;
+    int x = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX);
+    int y = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
+#define B(n) SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_##n)
+    pad_set(PAD_UP, B(DPAD_UP) || y < -dead);
+    pad_set(PAD_DOWN, B(DPAD_DOWN) || y > dead);
+    pad_set(PAD_LEFT, B(DPAD_LEFT) || x < -dead);
+    pad_set(PAD_RIGHT, B(DPAD_RIGHT) || x > dead);
+    pad_set(PAD_JUMP, B(A));
+    pad_set(PAD_FIRE, B(B) || B(X));
+    pad_set(PAD_START, B(START));
+    pad_set(PAD_BACK, B(BACK));
+#undef B
+}
+
+static void pad_open(void)
+{
+    if (pad) return;
+    for (int i = 0; i < SDL_NumJoysticks(); i++)
+        if (SDL_IsGameController(i) && (pad = SDL_GameControllerOpen(i)) != NULL) return;
+}
+
+/* ---------------- picture ---------------- */
+static const uint8_t cga16[16][3] = {
+    {0,0,0},{0,0,0xAA},{0,0xAA,0},{0,0xAA,0xAA},{0xAA,0,0},{0xAA,0,0xAA},{0xAA,0x55,0},{0xAA,0xAA,0xAA},
+    {0x55,0x55,0x55},{0x55,0x55,0xFF},{0x55,0xFF,0x55},{0x55,0xFF,0xFF},{0xFF,0x55,0x55},{0xFF,0x55,0xFF},{0xFF,0xFF,0x55},{0xFF,0xFF,0xFF}
+};
+static uint8_t text_rgb[640 * 400 * 3], gfx_rgb[320 * 200 * 3];
+
+/* 80x25 text cells (character, attribute) to 640x400 pixels */
+static void draw_text(const uint8_t *cells)
+{
+    for (int r = 0; r < 25; r++)
+        for (int c = 0; c < 80; c++) {
+            uint8_t ch = cells[(r * 80 + c) * 2], a = cells[(r * 80 + c) * 2 + 1];
+            const uint8_t *fg = cga16[a & 15], *bg = cga16[(a >> 4) & 7];
+            for (int y = 0; y < 16; y++) {
+                uint8_t bits = ch >= 32 && ch < 127 ? font8x16[ch - 32][y] : 0;
+                uint8_t *o = text_rgb + ((r * 16 + y) * 640 + c * 8) * 3;
+                for (int x = 0; x < 8; x++, o += 3) memcpy(o, bits & (0x80 >> x) ? fg : bg, 3);
+            }
+        }
+}
+
+static uint8_t menu_cells[80 * 25 * 2];
+static void menu_put(int r, int c, const char *s, uint8_t a)
+{
+    for (; *s && c < 80; s++, c++) { menu_cells[(r * 80 + c) * 2] = (uint8_t)*s; menu_cells[(r * 80 + c) * 2 + 1] = a; }
+}
+
+static void draw_menu(int sel)
+{
+    for (int i = 0; i < 80 * 25; i++) { menu_cells[i * 2] = ' '; menu_cells[i * 2 + 1] = 0x07; }
+    menu_put(3, 33, "mmdos-duo", 0x0F);
+    menu_put(5, 20, "Mega Man for DOS, both games, one program", 0x07);
+    for (int k = 0; k < NGAMES; k++) {
+        char line[128];
+        snprintf(line, sizeof line, " %-46s ", games[k].title);
+        menu_put(9 + k * 2, 15, line, k == sel ? 0x70 : 0x07);
+        menu_put(9 + k * 2, 64, games[k].dir[0] ? "" : "(not found)", 0x08);
+    }
+    menu_put(16, 15, "Enter or Start: play      Esc or Back: quit", 0x07);
+    menu_put(18, 15, "In a game: F12 back here, F11 or Alt+Enter full screen", 0x07);
+    menu_put(20, 15, "Gamepad: A jump, B/X fire, Start = Enter, Back = Esc", 0x07);
+    menu_put(23, 6, "The original game files are needed: put them in gamefiles/mm1 and", 0x08);
+    menu_put(24, 6, "gamefiles/mm3 next to the program, or give their folders when starting it.", 0x08);
+    draw_text(menu_cells);
+}
+
+/* ---------------- running a game ---------------- */
+static Game *cur;
+
+static int start_game(Game *g)
+{
+    char exe[1100];
+    snprintf(exe, sizeof exe, "%s/%s", g->dir, g->exe);
+    if (!file_exists(exe)) {
+        char low[16]; size_t i;
+        for (i = 0; g->exe[i] && i < sizeof low - 1; i++) low[i] = (char)tolower((unsigned char)g->exe[i]);
+        low[i] = 0;
+        snprintf(exe, sizeof exe, "%s/%s", g->dir, low);
+    }
+    pc_init(g->dir);
+    if (pc_load(exe)) { fprintf(stderr, "cannot load %s\n", exe); return 0; }
+    lift_init(g->lifted, *g->nlifted, g->code_para, g->data_para, 1, 0, 0);
+    pc_speaker = on_speaker;
+    spk_n = 0; spk_on = 0; spk_t0 = pc_time_us(); spk_frac = 0;
+    memset(pad_held, 0, sizeof pad_held);
+    cur = g;
+    return 1;
+}
+
+int main(int argc, char **argv)
+{
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
+        fprintf(stderr, "SDL: %s\n", SDL_GetError());
+        return 1;
+    }
+    find_games(argc, argv);
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
+    SDL_Window *win = SDL_CreateWindow("mmdos-duo", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                       960, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+    SDL_Renderer *ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : NULL;
+    if (!ren && win) ren = SDL_CreateRenderer(win, -1, 0);
+    if (!ren) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+    SDL_RenderSetLogicalSize(ren, 640, 480);        /* 4:3, as the games were seen */
+    SDL_Texture *tex_text = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, 640, 400);
+    SDL_Texture *tex_gfx = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, 320, 200);
+
+    SDL_AudioSpec want = { 0 }, have;
+    want.freq = RATE; want.format = AUDIO_S16SYS; want.channels = 1; want.samples = 1024;
+    audio = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+    if (audio) SDL_PauseAudioDevice(audio, 0);
+    pad_open();
+
+    int sel = 0, quit = 0, fullscreen = 0;
+    long max_frames = 0, frame = 0;
+    const char *shot = NULL;
+    for (int i = 1; i + 1 < argc; i++) {
+        if (!strcmp(argv[i], "--frames")) max_frames = atol(argv[i + 1]);
+        if (!strcmp(argv[i], "--shot")) shot = argv[i + 1];
+        if (!strcmp(argv[i], "--script")) load_script(argv[i + 1]);
+    }
+    for (int k = 0; k < NGAMES; k++) if (games[k].dir[0]) { sel = k; break; }
+    /* a game named on the command line (mm1 or mm3) starts right away */
+    for (int i = 1; i < argc; i++) for (int k = 0; k < NGAMES; k++)
+        if (!strcmp(argv[i], games[k].id) && games[k].dir[0]) { sel = k; start_game(&games[k]); }
+
+    Uint64 freq = SDL_GetPerformanceFrequency(), next = SDL_GetPerformanceCounter();
+    while (!quit) {
+        SDL_Event ev;
+        while (SDL_PollEvent(&ev)) {
+            switch (ev.type) {
+            case SDL_QUIT: quit = 1; break;
+            case SDL_CONTROLLERDEVICEADDED: pad_open(); break;
+            case SDL_CONTROLLERDEVICEREMOVED:
+                if (pad && !SDL_GameControllerGetAttached(pad)) { SDL_GameControllerClose(pad); pad = NULL; pad_open(); }
+                break;
+            case SDL_CONTROLLERBUTTONDOWN:
+                if (!cur) {
+                    int b = ev.cbutton.button;
+                    if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) sel = (sel + NGAMES - 1) % NGAMES;
+                    if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) sel = (sel + 1) % NGAMES;
+                    if ((b == SDL_CONTROLLER_BUTTON_START || b == SDL_CONTROLLER_BUTTON_A) && games[sel].dir[0]) start_game(&games[sel]);
+                    if (b == SDL_CONTROLLER_BUTTON_BACK) quit = 1;
+                }
+                break;
+            case SDL_KEYDOWN: case SDL_KEYUP: {
+                SDL_Scancode s = ev.key.keysym.scancode;
+                int down = ev.type == SDL_KEYDOWN;
+                if (down && (s == SDL_SCANCODE_F11 || (s == SDL_SCANCODE_RETURN && (ev.key.keysym.mod & KMOD_ALT)))) {
+                    fullscreen = !fullscreen;
+                    SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+                    break;
+                }
+                if (down && s == SDL_SCANCODE_F12) { cur = NULL; break; }
+                if (!cur) {
+                    if (!down) break;
+                    if (s == SDL_SCANCODE_UP) sel = (sel + NGAMES - 1) % NGAMES;
+                    if (s == SDL_SCANCODE_DOWN) sel = (sel + 1) % NGAMES;
+                    if (s == SDL_SCANCODE_RETURN && games[sel].dir[0]) start_game(&games[sel]);
+                    if (s == SDL_SCANCODE_ESCAPE) quit = 1;
+                    break;
+                }
+                if (ev.key.repeat) break;
+                uint8_t sc = pc_scancode(s);
+                if (sc) key_event(down ? sc : sc | 0x80);
+                break; }
+            }
+        }
+
+        if (cur) {
+            for (int i = 0; i < nscript; i++) if (script[i].frame == (long)pc_frame()) key_event(script[i].code);
+            pad_poll();
+            pc_run_frame();
+            sound_flush(pc_time_us());
+            if (pc_exited()) cur = NULL;
+        }
+
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+        SDL_RenderClear(ren);
+        if (!cur) {
+            draw_menu(sel);
+            SDL_UpdateTexture(tex_text, NULL, text_rgb, 640 * 3);
+            SDL_RenderCopy(ren, tex_text, NULL, NULL);
+        } else {
+            int m = pc_video_mode();
+            if (m <= 3 || m == 7) {
+                draw_text(pc_mem() + 0xB8000);
+                SDL_UpdateTexture(tex_text, NULL, text_rgb, 640 * 3);
+                SDL_RenderCopy(ren, tex_text, NULL, NULL);
+            } else {
+                pc_render(gfx_rgb);
+                SDL_UpdateTexture(tex_gfx, NULL, gfx_rgb, 320 * 3);
+                SDL_RenderCopy(ren, tex_gfx, NULL, NULL);
+            }
+        }
+        SDL_RenderPresent(ren);
+        if (max_frames && ++frame >= max_frames) {
+            if (shot) {
+                int text = !cur || pc_video_mode() <= 3 || pc_video_mode() == 7;
+                SDL_Surface *sf = text ? SDL_CreateRGBSurfaceWithFormatFrom(text_rgb, 640, 400, 24, 640 * 3, SDL_PIXELFORMAT_RGB24)
+                                       : SDL_CreateRGBSurfaceWithFormatFrom(gfx_rgb, 320, 200, 24, 320 * 3, SDL_PIXELFORMAT_RGB24);
+                if (sf) { SDL_SaveBMP(sf, shot); SDL_FreeSurface(sf); }
+            }
+            break;
+        }
+
+        /* 60 frames a second whatever the display does */
+        next += freq / 60;
+        Uint64 now = SDL_GetPerformanceCounter();
+        if (now < next) SDL_Delay((Uint32)((next - now) * 1000 / freq));
+        else if (now - next > freq / 4) next = now;
+    }
+    if (max_frames) printf("frames %ld, speaker changes %ld\n", frame, spk_total);
+    if (pad) SDL_GameControllerClose(pad);
+    if (audio) SDL_CloseAudioDevice(audio);
+    SDL_Quit();
+    return 0;
+}

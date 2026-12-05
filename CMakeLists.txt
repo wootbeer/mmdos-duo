@@ -1,0 +1,55 @@
+# mmdos-duo: the SDL2 client (mmdos-duo) and the test rig (rig).
+#   cmake -B build-cmake && cmake --build build-cmake
+# Windows: SDL2 from vcpkg (cmake -DCMAKE_TOOLCHAIN_FILE=.../vcpkg.cmake) or the SDL2 development
+# zip (-DSDL2_DIR=path/to/SDL2/cmake), or build with MSYS2 MinGW. Needs Python 3 for the generated
+# tables of converted routines.
+cmake_minimum_required(VERSION 3.16)
+project(mmdos-duo C)
+set(CMAKE_C_STANDARD 11)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+file(GLOB GAME_SRC CONFIGURE_DEPENDS game/mm1/*.c game/mm3/*.c)
+list(FILTER GAME_SRC EXCLUDE REGEX "lifted\\.c$")
+set(LIFTED ${CMAKE_CURRENT_SOURCE_DIR}/game/mm1/lifted.c ${CMAKE_CURRENT_SOURCE_DIR}/game/mm3/lifted.c)
+add_custom_command(
+  OUTPUT ${LIFTED}
+  COMMAND ${Python3_EXECUTABLE} tools/gen_lifted.py mm1
+  COMMAND ${Python3_EXECUTABLE} tools/gen_lifted.py mm3
+  DEPENDS ${GAME_SRC} tools/gen_lifted.py
+  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+set(CORE rig/cpu.c rig/pc.c rig/lift.c)
+
+if(MSVC)
+  add_compile_options(/W3 /D_CRT_SECURE_NO_WARNINGS)
+else()
+  add_compile_options(-Wall)
+endif()
+
+add_executable(rig rig/main.c ${CORE} ${GAME_SRC} ${LIFTED})
+if(NOT WIN32)
+  target_link_libraries(rig m)
+endif()
+
+find_package(SDL2 CONFIG)
+if(NOT SDL2_FOUND)
+  find_package(PkgConfig)
+  if(PKG_CONFIG_FOUND)
+    pkg_check_modules(SDL2 IMPORTED_TARGET sdl2)
+  endif()
+endif()
+if(TARGET SDL2::SDL2 OR TARGET PkgConfig::SDL2)
+  add_executable(mmdos-duo WIN32 client/main.c ${CORE} ${GAME_SRC} ${LIFTED})
+  if(TARGET SDL2::SDL2)
+    if(TARGET SDL2::SDL2main)
+      target_link_libraries(mmdos-duo SDL2::SDL2main)
+    endif()
+    target_link_libraries(mmdos-duo SDL2::SDL2)
+  else()
+    target_link_libraries(mmdos-duo PkgConfig::SDL2)
+  endif()
+  if(NOT WIN32)
+    target_link_libraries(mmdos-duo m)
+  endif()
+else()
+  message(WARNING "SDL2 not found: only the test rig is built")
+endif()

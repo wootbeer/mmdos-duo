@@ -49,7 +49,11 @@ static inline void SET16(uint16_t s, uint16_t o, uint16_t v) { wb(LIN(s, o), v);
 
 /* the game's own variables: a byte or word in its data segment, as an lvalue */
 extern uint16_t game_dseg;              /* paragraph of the data segment */
+#ifdef _MSC_VER
+typedef uint16_t u16a;                  /* MSVC: no strict aliasing, unaligned access is fine on x86/x64/ARM64 */
+#else
 typedef uint16_t __attribute__((may_alias, aligned(1))) u16a;
+#endif
 #define V8(off) (cpu.memory[LIN(game_dseg, (off))])
 #define V16(off) (*(u16a *)&cpu.memory[LIN(game_dseg, (off))])
 #define VPTR(off) (&cpu.memory[LIN(game_dseg, (off))])
@@ -73,9 +77,5 @@ void jmp_far(uint16_t seg, uint16_t off);
 /* time passes as if n instructions ran (only matters where the hardware is timed by the CPU) */
 static inline void spend(int n) { cpu.icount += n; }
 
-/* a converted routine, and how it returns */
-enum { RET_NEAR, RET_FAR, RET_IRET };
-/* para: segment relative to the load segment, or LIFT_CODE for the game's code segment */
-#define LIFT_CODE 0xFFFF
-typedef struct { uint16_t para, off; void (*fn)(void); const char *name; int ret; } Lifted;
+#include "lift.h"
 #endif

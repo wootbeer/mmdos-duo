@@ -138,7 +138,8 @@ void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, i
 {
     code_seg = pc_load_seg + code_para;
     game_dseg = pc_load_seg + data_para;
-    by_lin = calloc(1 << 20, sizeof *by_lin);
+    if (!by_lin) by_lin = calloc(1 << 20, sizeof *by_lin);
+    else memset(by_lin, 0, (1 << 20) * sizeof *by_lin);
     table = t;
     if (n > 4096) { fprintf(stderr, "too many routines\n"); exit(1); }
     for (int i = 0; i < n; i++) if (t[i].fn) {
@@ -148,9 +149,10 @@ void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, i
     mode = m;
     if (strict_flags) flag_mask = F_CF | F_ZF | F_SF | F_OF | F_PF;
     if (lim) limit = lim;
-    snap_a = pc_snap_new(); snap_b = pc_snap_new();
-    if (getenv("RIG_COV")) cov = calloc(1, 65536);
-    if (mode || cov) pc_hook = hook;
+    if (!snap_a) { snap_a = pc_snap_new(); snap_b = pc_snap_new(); }
+    memset(checks, 0, sizeof checks); memset(fails, 0, sizeof fails);
+    if (getenv("RIG_COV") && !cov) cov = calloc(1, 65536);
+    pc_hook = mode || cov ? hook : NULL;
 }
 
 void lift_report(const Lifted *t, int n)

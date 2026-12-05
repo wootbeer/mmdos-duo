@@ -236,6 +236,12 @@ static uint8_t in8(uint16_t p)
     return 0xFF;
 }
 
+void (*pc_speaker)(double us, int on, uint16_t div);
+static void speaker_changed(void)
+{
+    if (pc_speaker) pc_speaker(now_us(), (port61 & 3) == 3, pit_div[2]);
+}
+
 static void out8(uint16_t p, uint8_t v)
 {
     switch (p) {
@@ -250,6 +256,7 @@ static void out8(uint16_t p, uint8_t v)
         } else if (pit_lohi[ch] == 1) pit_div[ch] = v;
         else pit_div[ch] = v << 8;
         if (ch == 0) pit0_next = now_us() + pit_period_us(0);
+        if (ch == 2) speaker_changed();
         return; }
     case 0x43: {
         int ch = v >> 6;
@@ -257,7 +264,7 @@ static void out8(uint16_t p, uint8_t v)
         if (((v >> 4) & 3) == 0) { pit_latch[ch] = 0; pit_rstate[ch] = 0; return; }
         pit_lohi[ch] = (v >> 4) & 3; pit_mode[ch] = (v >> 1) & 7; pit_wstate[ch] = 0; pit_rstate[ch] = 0;
         return; }
-    case 0x61: port61 = v; return;
+    case 0x61: port61 = v; speaker_changed(); return;
     case 0x201: joy_fired = cpu.icount; return;
     case 0x3C0:
         if (!attr_ff) attr_idx = v; else attr[attr_idx & 31] = v;
