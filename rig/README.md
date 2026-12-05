@@ -34,3 +34,10 @@ Environment: `RIG_TRACE=1` logs every DOS and video BIOS call, `RIG_PROF=1` prin
 Keys: `esc enter space tab backspace ctrl alt lshift rshift up down left right f1`-`f10`, letters, digits.
 The games read Space (fire), J (jump) and the arrows. Mega Man 3's stage select moves on key release,
 Left/Right and Enter.
+
+Environment variables:
+
+- `RIG_COV=file` writes which code-segment offsets ran (one byte each), adding to what is there.
+- `RIG_ASM=1` with `-c` lists where original instructions still run (BIOS stubs left out): what
+  keeps the 8086 core needed.
+- `RIG_PROF=1` samples where the time goes.
