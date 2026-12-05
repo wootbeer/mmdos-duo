@@ -1,0 +1,23 @@
+# Mega Man 3 (EGA) with Animation and Masking off, joystick off, and F (retrace wait) on the setup screen
+30 tap right
+40 tap down
+50 tap right
+60 tap down
+70 tap right
+80 tap down
+90 tap down
+100 tap right
+105 tap f
+120 tap down
+130 tap enter
+620 tap space
+920 tap space
+1220 tap space
+1420 tap right
+1470 tap enter
+2300 down right
+2500 tap j
+2600 tap space
+2700 tap j
+2900 tap j
+3000 up right

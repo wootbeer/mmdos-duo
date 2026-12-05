@@ -1,0 +1,24 @@
+# Mega Man 3 (EGA): play a little, the weapon screen (Esc), pause (F9), "Exit to DOS" (F10) No, then Yes
+30 tap right
+40 tap down
+50 tap down
+60 tap down
+70 tap down
+80 tap right
+90 tap down
+100 tap enter
+600 tap space
+900 tap space
+1200 tap space
+1400 tap right
+1450 tap enter
+2200 tap esc
+2260 tap right
+2300 tap down
+2400 tap esc
+2600 tap f9
+2700 tap space
+2800 tap f10
+2900 tap n
+3000 tap f10
+3100 tap y
