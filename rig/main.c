@@ -7,6 +7,8 @@
  *       (hex, in the game's data segment; needs -g) to set up a state for a test. # comments
  *   -s  write a screenshot (PPM) every N frames (-e, default 60) and at the end into DIR
  *   -t  print the text screen at the end (and with each screenshot)
+ *   -H  print a hash of the screen at every frame end ("H frame hash"), to compare runs' timing
+ *       (tools/timing.py)
  */
 #include "cpu.h"
 #include "pc.h"
@@ -20,6 +22,7 @@ void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, i
 void lift_report(const Lifted *t, int n);
 extern const Lifted mm3_lifted[]; extern const int mm3_nlifted;
 extern const Lifted mm1_lifted[]; extern const int mm1_nlifted;
+void ovl_loaded(void);
 
 typedef struct { const char *name; uint8_t sc; } Key;
 static const Key keys[] = {
@@ -77,7 +80,17 @@ static void shot(const char *dir, long fr, int text)
     fclose(f);
 }
 
-static struct { long frames, every; const char *dir; int text; jmp_buf done; } run;
+static struct { long frames, every; const char *dir; int text, hash; jmp_buf done; } run;
+
+static void hash_screen(long fr)
+{
+    static uint8_t rgb[320 * 200 * 3];
+    static char t[4096];
+    uint32_t h = 2166136261u;
+    if (pc_video_mode() <= 3) { pc_text(t); for (char *p = t; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u; }
+    else { pc_render(rgb); for (size_t i = 0; i < sizeof rgb; i++) h = (h ^ rgb[i]) * 16777619u; }
+    printf("H %ld %08X\n", fr, h);
+}
 
 static void apply_events(long fr)
 {
@@ -92,6 +105,7 @@ static void apply_events(long fr)
 static void on_frame(void)
 {
     long fr = (long)pc_frame() - 1;
+    if (run.hash) hash_screen(fr);
     if (run.every && fr % run.every == 0 && fr) shot(run.dir, fr, run.text);
     if (fr + 1 >= run.frames) longjmp(run.done, 1);
     apply_events(fr + 1);
@@ -108,6 +122,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-s") && i + 1 < argc) dir = argv[++i];
         else if (!strcmp(argv[i], "-e") && i + 1 < argc) every = atol(argv[++i]);
         else if (!strcmp(argv[i], "-t")) text = 1;
+        else if (!strcmp(argv[i], "-H")) run.hash = 1;
         else if (!strcmp(argv[i], "-g") && i + 1 < argc) game = argv[++i];
         else if (!strcmp(argv[i], "-c")) lmode = 1;
         else if (!strcmp(argv[i], "-v")) lmode = 2;
@@ -119,7 +134,7 @@ int main(int argc, char **argv)
     if (pc_load(argv[2])) { fprintf(stderr, "cannot load %s\n", argv[2]); return 1; }
     const Lifted *lt = NULL; int ln = 0;
     if (game && !strcmp(game, "mm3")) { lt = mm3_lifted; ln = mm3_nlifted; lift_init(lt, ln, 0x0000, 0x0000, lmode, strict, lim); }
-    else if (game && !strcmp(game, "mm1")) { lt = mm1_lifted; ln = mm1_nlifted; lift_init(lt, ln, 0x0FFA, 0x0FFA, lmode, strict, lim); }
+    else if (game && !strcmp(game, "mm1")) { lt = mm1_lifted; ln = mm1_nlifted; lift_init(lt, ln, 0x0FFA, 0x0FFA, lmode, strict, lim); lift_measure_overlays(0x2FB0, ovl_loaded); }
     /* the per-frame work happens in on_frame, which the machine calls at every frame end,
        even when the game is deep in converted C that never comes back to this loop */
     run.frames = frames; run.every = every; run.dir = dir; run.text = text;

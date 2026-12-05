@@ -40,13 +40,14 @@ void tandy_load_row(void)
     di = sdi;
 }
 
-// @lift 21DD near
+// @lift 21DD near timed
 /* a sprite just loaded at load_ptr (ds = its segment) to the Tandy format, in place from
    the end: 5 bytes per 8 pixels become 8 (inverted mask nibbles and pixel bytes alternating).
-   load_ptr past it. */
+   load_ptr past it. (The time: the original's instructions, 143 a unit and 22) */
 void tandy_prep_sprite(void)
 {
     uint16_t ses = es, ssi = si, sdi = di;
+    spend(22 + 143 * (load_units ? load_units : 0x10000));
     si = load_ptr;
     DS8(si - 5) <<= 2;                              /* the header's cols: now words a row */
     cx = load_units;
@@ -131,12 +132,14 @@ void tandy_load_mask(void)
     di -= 0x8000;
 }
 
-// @lift 2324 near
+// @lift 2324 near timed
 /* draw tile ah at di in the buffer at es, and unless masking is off its mask at di in the
-   buffer at dx. ds = data segment. di moves down 16 rows; cx and es kept. */
+   buffer at dx. ds = data segment. di moves down 16 rows; cx and es kept. (The time: the
+   original's instructions, 16 or 6 a row and 16 or 13) */
 void mm1_tandy_draw_tile_dx(void)
 {
     uint16_t scx = cx, sds = ds;
+    spend(DS8(vid_flags) & VF_NO_MASKING ? 13 + 16 * 6 : 16 + 16 * 16);
     al = 0;
     ax >>= 1;
     si = ax;
@@ -163,10 +166,11 @@ void mm1_tandy_draw_tile_dx(void)
     ds = sds; cx = scx;
 }
 
-// @lift 2320 near
+// @lift 2320 near timed
 /* draw tile ah at di in the buffer at es, its mask into the shown mask buffer */
 void mm1_tandy_draw_tile(void)
 {
+    spend(1);
     dx = DS16(page_show_mask);
     mm1_tandy_draw_tile_dx();
 }
@@ -184,9 +188,10 @@ void tandy_map_tile(void)
     mm1_tandy_draw_tile_dx();
 }
 
-// @lift 23B9 near
+// @lift 23B9 near timed
 /* scroll the view bx pixels right and cx down (see mm1_ega_scroll): copy the shown buffers one
-   tile over into the back ones, and draw the new edge (its masks go to the shown mask buffer). */
+   tile over into the back ones, and draw the new edge (its masks go to the shown mask buffer).
+   (The time: the original's instructions, counted on each path; the copies are rep movsb) */
 void mm1_tandy_scroll(void)
 {
     uint16_t sds = ds, ses = es, ssi = si, sdi = di;
@@ -198,6 +203,7 @@ void mm1_tandy_scroll(void)
     D16(copy_len) = 0x8880;
     si = 8; di = 0xA80;
     scroll_track();
+    spend(50 + scroll_track_insns(D8(scroll_dirs)) + D16(copy_len));
     si = D16(copy_src); di = D16(copy_dst); cx = D16(copy_len);
     es = D16(page_back);
     ax = ds;
@@ -205,6 +211,7 @@ void mm1_tandy_scroll(void)
     rep_movsb();
     ds = ax;
     if (!(D8(vid_flags) & VF_NO_MASKING)) {
+        spend(8 + D16(copy_len));
         si = D16(copy_src); di = D16(copy_dst); cx = D16(copy_len);
         es = D16(page_back_mask);
         ds = D16(page_show_mask);
@@ -214,7 +221,8 @@ void mm1_tandy_scroll(void)
     }
     bx = D16(map_pos); di = 0;
     if (D8(scroll_dirs) & 0x0C) {
-        if (!(D8(scroll_dirs) & 8)) { bx += D16(map_bottom); di += 0x7E00; }
+        spend(3 + 21 * 5);
+        if (!(D8(scroll_dirs) & 8)) { bx += D16(map_bottom); di += 0x7E00; spend(2); }
         for (cx = 0x15; cx; cx--) {
             ah = D8(bx);
             mm1_tandy_draw_tile();
@@ -224,7 +232,8 @@ void mm1_tandy_scroll(void)
     }
     bx = D16(map_pos); di = 0;
     if (D8(scroll_dirs) & 3) {
-        if (!(D8(scroll_dirs) & 2)) { bx += 0x14; di += 0xA0; }
+        spend(3 + 13 * 4);
+        if (!(D8(scroll_dirs) & 2)) { bx += 0x14; di += 0xA0; spend(2); }
         for (cx = 0x0D; cx; cx--) {
             ah = D8(bx);
             mm1_tandy_draw_tile();
@@ -266,10 +275,11 @@ void tandy_bar(void)
     di = sdi; si = ssi; es = ses; ds = sds;
 }
 
-// @lift 0000:88F6 far
+// @lift 0000:88F6 far timed
 /* the blit of tandy_sprite: spr_width bytes by spr_rows rows from ds:si (mask byte, pixel
    byte) to the buffer bx at di. Masked, the tile masks in the buffer dx keep it behind tiles.
-   Unmasked, the pixel byte is written as it is (the mask is worked out and then dropped). */
+   Unmasked, the pixel byte is written as it is (the mask is worked out and then dropped).
+   (The time: the original's instructions, 15 or 10 a byte, 4 a row and 12) */
 void mm1_tandy_blit_sprite(void)
 {
     ax = D16(spr_units);
@@ -280,7 +290,9 @@ void mm1_tandy_blit_sprite(void)
     al -= D8(spr_width);
     D16(spr_dst_skip) = ax;
     cl = D8(spr_rows);
-    if (!(D8(vid_flags) & (VF_NO_MASKING | VF_OPAQUE))) {
+    int masked = !(D8(vid_flags) & (VF_NO_MASKING | VF_OPAQUE));
+    spend(12 + (cl ? cl : 256) * (4 + (masked ? 15 : 10) * (D8(spr_width) ? D8(spr_width) : 256)));
+    if (masked) {
         do {
             ch = D8(spr_width);
             do {
@@ -317,11 +329,13 @@ void mm1_tandy_blit_sprite(void)
     }
 }
 
-// @lift 256B near
-/* draw the sprite of the descriptor at cs:bx (see ega_sprite) into the shown buffer. bx kept. */
+// @lift 256B near timed
+/* draw the sprite of the descriptor at cs:bx (see ega_sprite) into the shown buffer. bx kept.
+   (The time: the original's instructions on each path) */
 void tandy_sprite(void)
 {
     uint16_t sbx = bx, d = bx;
+    spend(27 + 6 + 5);
     ax = DATA_SEG; es = ax;
     D8(vid_flags) |= V8(d);
     D8(spr_flags) = V8(d + 1);
@@ -340,6 +354,7 @@ void tandy_sprite(void)
     bx = si;
     di = row_ofs(di);
     if (dx) {
+        spend(2 + 3 * dx);
         ax = D16(spr_units) * 2;
         do si += ax; while (--dx);
     }
@@ -349,13 +364,16 @@ void tandy_sprite(void)
         cx = -cx;
         int8_t width = (int8_t)D8(spr_width);
         D8(spr_width) -= cl;
-        if (!(width > (int8_t)cl)) goto done;
+        spend(3);
+        if (!(width > (int8_t)cl)) { spend(1); goto done; }
+        spend(3);
         si += cx * 2;
         cx = 0;
     }
     di += cx;
     ax = D8(spr_width) + cx - 0xA8;
-    if ((int16_t)ax > 0) D8(spr_width) -= al;
+    spend(6 + 2 + 3);
+    if ((int16_t)ax > 0) { D8(spr_width) -= al; spend(1); }
     if (D8(spr_flags) & 0x80) {                     /* mirror: reverse the words, swap the nibbles */
         uint16_t s0 = si, d0 = di;
         DS8(bx - 1) = ~DS8(bx - 1);
@@ -364,9 +382,12 @@ void tandy_sprite(void)
         dx = di;
         di += si - 2;
         cx = D16(spr_all_rows);
+        spend(10 + 2);
         do {
             uint16_t ps = si, pd = di;
+            spend(2 + 5);
             do {
+                spend(24);
                 ax = DS16(si); bx = DS16(di);
                 al = al >> 4 | al << 4; ah = ah >> 4 | ah << 4;
                 bl = bl >> 4 | bl << 4; bh = bh >> 4 | bh << 4;

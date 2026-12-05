@@ -9,18 +9,21 @@ static void dos_read(uint16_t n, uint16_t to)
     ax = 0x3F00; dos_int(0x21);
 }
 
-// @lift 1898 near
+// @lift 1898 near timed
 /* unpack ax bytes from the file to es:si. Packing: a count byte c, then c+1 bytes as they are
    if c < 80h, else one byte to repeat 101h-c times. Returns cf on a read error, si past the end,
-   ax = the end, ds = es. */
+   ax = the end, ds = es. (The time: the original's instructions, 26 a copied run, 30 and 3 a
+   byte a repeated one) */
 void read_packed(void)
 {
     uint16_t end = ax + si;
+    spend(1 + 3);
     do {
         dos_read(1, si);
         if (get_cf()) goto fail;
         cx = M8(es, si);
         if (!(cl & 0x80)) {
+            spend(26);
             uint16_t at = si;
             si += cx + 1;
             dos_read(cx + 1, at);
@@ -31,6 +34,7 @@ void read_packed(void)
             cx = count;
             if (get_cf()) goto fail;
             cl ^= 0xFF; cx++;
+            spend(30 + 3 * cx);
             al = M8(es, si); si++;
             for (; cx; cx--) { SET8(es, si, al); si++; }
         }

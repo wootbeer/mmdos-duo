@@ -1,0 +1,121 @@
+"""Write game/<game>/costs.txt, the time each converted routine charges when it runs as C (rig -c, the client).
+
+  python3 tools/gen_costs.py mm1|mm3 [gamefiles dir] [-j N] [--keep DIR]
+
+The C costs no emulated time by itself, but where a game is paced by the CPU (MM3 in CGA, MM1's
+frames, loading) the original's time must pass all the same. This runs the original over every test
+script (tests/<game>_*.txt) with RIG_MEASURE, which charges each instruction to the innermost
+converted routine running and tells the busy-waits apart (the C waits with spend()/idle() itself).
+Then for each routine:
+  - its own instructions per call, before its first wait (charged when it starts) and after (when
+    it returns);
+  - plus, for each converted routine its C calls directly (a plain C call, which the rig does not
+    see, rather than call_asm and the like), that routine's cost times how often the original
+    called it per call. Which calls are direct comes from reading the C (tools/c_calls.py).
+Routines that do not return in the runs (the main loops) charge nothing: they keep their own
+spend()s. Routines marked timed (// @lift B1F3 near timed) charge nothing either: their C charges
+the original's instructions itself with spend(), loop by loop, where the time depends on the data. Only instruction counts are written, nothing from the game files.
+
+lifted.c takes the costs from costs.txt (tools/gen_lifted.py).
+"""
+import glob, os, re, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import c_calls
+
+EXE = {'mm1': 'MM.EXE', 'mm3': 'MM3.EXE'}
+
+
+def run_one(game, gf, script, out):
+    last = 0
+    for l in open(script):
+        f = l.split()
+        if f and not l.startswith('#') and f[0].isdigit():
+            last = max(last, int(f[0]))
+    env = dict(os.environ, RIG_MEASURE=out)
+    subprocess.run([os.path.join(ROOT, 'rig', 'rig'), gf, os.path.join(gf, EXE[game]), '-f', str(last + 300),
+                    '-i', script, '-g', game], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    return out
+
+
+def main():
+    args = [a for a in sys.argv[1:]]
+    jobs, keep = 4, None
+    if '-j' in args:
+        k = args.index('-j'); jobs = int(args[k + 1]); del args[k:k + 2]
+    if '--keep' in args:                         # keep each script's measurement in this directory
+        k = args.index('--keep'); keep = args[k + 1]; del args[k:k + 2]
+    game = args[0]
+    gf = args[1] if len(args) > 1 else os.path.join(ROOT, 'gamefiles', game)
+    subprocess.run(['make', '-s', '-C', os.path.join(ROOT, 'rig')], check=True, stdout=subprocess.DEVNULL)
+    scripts = sorted(glob.glob(os.path.join(ROOT, 'tests', game + '_*.txt')))
+    tmp = keep or tempfile.mkdtemp(prefix='costs')
+    os.makedirs(tmp, exist_ok=True)
+    with ThreadPoolExecutor(jobs) as ex:
+        outs = list(ex.map(lambda s: run_one(game, gf, s, os.path.join(tmp, os.path.basename(s))), scripts))
+
+    st = {}        # name -> [key, calls, pre, post, wait, unret]
+    edges = {}     # (caller, callee) -> calls
+    for o in outs:
+        for l in open(o):
+            f = l.split()
+            if f[0] == 'R':
+                key = (f[1], f[2], f[3])
+                s = st.setdefault(f[4], [key, 0, 0, 0, 0, 0])
+                for i in range(5):
+                    s[1 + i] += int(f[5 + i])
+            elif f[0] == 'E':
+                edges[(f[1], f[2])] = edges.get((f[1], f[2]), 0) + int(f[3])
+        if not keep:
+            os.remove(o)
+    if not keep:
+        os.rmdir(tmp)
+
+    direct = c_calls.direct_calls(game)          # routine -> routines its C calls directly
+    lifted = c_calls.lifted_names(game)
+    never = {n for n, s in st.items() if s[5] * 2 > s[1]}   # mostly never returns: a main loop
+    timed = c_calls.lifted_names(game, 'timed')               # charge their own time, with spend()
+
+    memo = {}
+
+    def cost(n, depth=0):
+        """(pre, post) per call, with the directly called routines' share in pre"""
+        if n in memo:
+            return memo[n]
+        s = st.get(n)
+        if not s or n in never or n in timed or depth > 20:
+            return (0.0, 0.0)
+        calls = s[1]
+        pre, post = s[2] / calls, s[3] / calls
+        for y in direct.get(n, ()):
+            k = edges.get((n, y), 0)
+            if k and y != n and y not in timed:
+                cp, cq = cost(y, depth + 1)
+                pre += k / calls * (cp + cq)
+        memo[n] = (pre, post)
+        return memo[n]
+
+    rows = []
+    for n in sorted(st, key=lambda n: (st[n][0][0], st[n][0][1], st[n][0][2])):
+        if n not in lifted:
+            continue
+        pre, post = cost(n)
+        rows.append('%s:%s %s %s %d %d' % (st[n][0][0], st[n][0][1], st[n][0][2], n, round(pre), round(post)))
+    out = ['# costs.txt - generated by tools/gen_costs.py from runs of the original: the instructions',
+           '# each converted routine charges when it runs as C, before its work (pre) and after its',
+           '# first wait (post). seg:off (FFFF the code segment) overlay name pre post. Do not edit.'] + rows
+    p = os.path.join(ROOT, 'game', game, 'costs.txt')
+    open(p, 'w').write('\n'.join(out) + '\n')
+    print('%s: %d routines measured, %d never return (charge nothing), %d not reached' %
+          (game, len(st), len(never), len(lifted) - len(st)))
+    for n in sorted(never):
+        print('  never returns:', n)
+        for y in sorted(direct.get(n, ())):
+            if y in st and y not in timed and y not in never and cost(y)[0] > 1000:
+                print('    calls %s directly (%d instructions a call), which so charges nothing: mark it timed' % (y, cost(y)[0]))
+
+
+if __name__ == '__main__':
+    main()

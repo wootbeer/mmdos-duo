@@ -17,9 +17,11 @@ uint8_t rb(uint32_t a)
     if (cpu.rd && a >= cpu.io_lo && a < cpu.io_hi) return cpu.rd(a);
     return cpu.memory[a];
 }
+uint64_t cpu_writes;
 void wb(uint32_t a, uint8_t v)
 {
     a &= 0xFFFFF;
+    cpu_writes++;
     if (cpu.wr && a >= cpu.io_lo && a < cpu.io_hi) { cpu.wr(a, v); return; }
     if (a >= 0xF0000) return;                    /* ROM */
     cpu.memory[a] = v;

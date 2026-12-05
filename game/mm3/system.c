@@ -72,7 +72,7 @@ void kb_restore(void)
     ds = sds;
 }
 
-// @lift 5FFD near
+// @lift 5FFD near timed
 /* read the joystick four times; di = x, si = y (averaged). Each read times the
    one-shots on port 201h by counting loop rounds, so the time spent here is kept exact. */
 void joy_read(void)

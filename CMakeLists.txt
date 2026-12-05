@@ -15,7 +15,7 @@ add_custom_command(
   OUTPUT ${LIFTED}
   COMMAND ${Python3_EXECUTABLE} tools/gen_lifted.py mm1
   COMMAND ${Python3_EXECUTABLE} tools/gen_lifted.py mm3
-  DEPENDS ${GAME_SRC} tools/gen_lifted.py
+  DEPENDS ${GAME_SRC} tools/gen_lifted.py game/mm1/costs.txt game/mm3/costs.txt
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 set(CORE rig/cpu.c rig/pc.c rig/lift.c)
 

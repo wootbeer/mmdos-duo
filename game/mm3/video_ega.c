@@ -9,16 +9,18 @@ void ega_draw_tile(void);
 void ega_blit_sprite(void);
 void ega_draw_sprite(void);
 
-// @lift 6190 near
+// @lift 6190 near timed
 /* draw an animated tile if its frame is due. al = the tile's attributes, bl = tile, di = where.
    Attribute 4: animates by anim_clock every 4^(al&3) frames, 2 frames (0,1) or with 8 four (0,1,2,1);
    8 alone: the frame is anim_frames[al&3]. Draws tile bl + frame through the driver table.
-   si, di, cx kept. */
+   si, di, cx kept. (The time: the original's instructions on each path, n) */
 void ega_anim_tile(void)
 {
     uint16_t sdi = di, ssi = si, scx = cx;
     uint8_t attr = al, frame;
+    int n = 5 + 4;                              /* push .. jz, and the pops and ret */
     if (attr & 4) {
+        n += 4 + ((attr & 3) != 0);
         frame = anim_clock;
         for (int k = 0; k < (attr & 3) * 2; k++) {
             int out = frame & 1;
@@ -26,21 +28,29 @@ void ega_anim_tile(void)
             if (out) {                          /* not this frame */
                 ah = frame;
                 set_cf(1); set_zf(frame == 0);
+                n += 2;
                 goto done;
             }
+            n += 3;
         }
+        n += 2 + ((attr & 8) ? 3 : 0) + ((attr & 8) && (frame & 3) != 3 ? 0 : 2);
         frame &= (attr & 8) && (frame & 3) != 3 ? 3 : 1;
         cx = 0;
     } else if (attr & 8) {
+        n += 2 + 3;
         si = attr & 3;
         frame = V8(anim_frames + si);
     } else {
+        n += 2;
         set_cf(0); set_zf(1);
         goto done;
     }
     ah = frame + bl;
+    spend(n + 2);
+    n = 0;
     call_asm(drv_draw_tile);
 done:
+    spend(n);
     di = sdi; si = ssi; cx = scx;
 }
 
@@ -75,13 +85,16 @@ void ega_put_row(void)
     di = sdi; cx = scx;
 }
 
-// @lift 6236 near
+// @lift 6236 near timed
 /* 5E0B: convert sprite graphics loaded at es:load_ptr in place. Each group of a mask byte and
    8 pixels (a byte each) becomes the mask and 4 plane bytes; load_count groups. Then after a 0
    byte, each of load_frames frames (load_cols columns of 5 bytes) again shifted 4 pixels right,
-   one column wider. load_ptr ends past it all. */
+   one column wider. load_ptr ends past it all. (The time: the original's instructions, 104 a
+   group, 60 a column of a frame and some) */
 void ega_convert_sprites(void)
 {
+    spend(19 + 104 * (load_count ? load_count : 0x10000)
+          + (load_frames ? load_frames : 0x10000) * (57 + 60 * (load_cols ? load_cols : 0x10000)));
     uint16_t ssi = si, sdi = di, scx = cx;
     uint16_t src = load_ptr, dst = src, n;
     uint8_t p[4] = { 0 };                       /* dh, dl, bh, bl */
@@ -176,15 +189,17 @@ void ega_store_tile_mask(void)
     flags_sub16(di + EGA_TILES, EGA_TILES);
 }
 
-// @lift 6393 near
+// @lift 6393 near timed
 /* 5E13: draw tile ah at A000:di with the latches (write mode 1 set, es = A000), and with masking
-   on its mask into the background copy. di moves 16 rows down; dx = cx. */
+   on its mask into the background copy. di moves 16 rows down; dx = cx. (The time: the
+   original's instructions, 10 or 8 a row and 16 or 12) */
 void ega_draw_tile(void)
 {
     uint16_t src = (uint16_t)(ah << 5) + EGA_TILES;
     uint16_t mask = 0;
     dx = cx;
     int masking = !(video_flags & VF_NO_MASKING);
+    spend(masking ? 16 + 16 * 10 : 12 + 16 * 8);
     for (int row = 0; row < 16; row++) {
         if (masking) {
             mask = M16(tiles_seg, src);
@@ -220,10 +235,11 @@ void ega_draw_map_tile(void)
     es = ses;
 }
 
-// @lift 6417 near
+// @lift 6417 near timed
 /* 5E15: scroll by bx pixels across and cx down (less than a tile). When a tile boundary is
    crossed, copy the draw page to the shown page moved a tile and draw the new row or column
-   of tiles there. */
+   of tiles there. (The time: the original's instructions, counted on each path; the copies
+   are rep movsb) */
 void ega_scroll(void)
 {
     uint16_t sds = ds, ses = es, ssi = si, sdi = di;
@@ -239,8 +255,10 @@ void ega_scroll(void)
     if (moved) {
         if (!(moved & 0x8000)) {
             scroll_copy_src += 2; scroll_tile_x++; scroll_map++; scroll_dirs |= SCROLL_RIGHT;
+            spend(7);
         } else {
             scroll_copy_dst += 2; scroll_tile_x--; scroll_map--; scroll_dirs |= SCROLL_LEFT;
+            spend(6);
         }
         scroll_copy_len -= 2;
     }
@@ -251,17 +269,21 @@ void ega_scroll(void)
     if (moved) {
         if (!(moved & 0x8000)) {
             scroll_copy_src += 0x2A0; scroll_tile_y++; scroll_map += map_stride; scroll_dirs |= SCROLL_DOWN;
+            spend(7);
         } else {
             scroll_copy_dst += 0x2A0; scroll_tile_y--; scroll_map -= map_stride; scroll_dirs |= SCROLL_UP;
+            spend(6);
         }
         scroll_copy_len -= 0x2A0;
     }
 
     cld();
+    spend(67 + scroll_copy_len);
     outw(0x3CE, 0x0105);
     copy_bytes(0xA000, scroll_copy_src, 0xA000, scroll_copy_dst, scroll_copy_len);
     cx = scroll_copy_len;
     if (!(video_flags & VF_NO_MASKING)) {
+        spend(1 + scroll_copy_len);
         copy_bytes(tiles_seg, scroll_copy_src, tiles_seg, scroll_copy_dst, scroll_copy_len);
         cx = 0;
     }
@@ -271,7 +293,8 @@ void ega_scroll(void)
     if (scroll_dirs & (SCROLL_DOWN | SCROLL_UP)) {
         bx = scroll_map;
         di = show_page;
-        if (!(scroll_dirs & SCROLL_UP)) { bx += map_bottom_ofs; di += 0x2220; }
+        spend(3 + 21 * 5);
+        if (!(scroll_dirs & SCROLL_UP)) { bx += map_bottom_ofs; di += 0x2220; spend(2); }
         for (uint16_t n = 21; n; n--) {
             cx = n;
             ah = M8(ds, bx);
@@ -284,7 +307,8 @@ void ega_scroll(void)
     bx = scroll_map;
     di = show_page;
     if (scroll_dirs & (SCROLL_RIGHT | SCROLL_LEFT)) {
-        if (!(scroll_dirs & SCROLL_LEFT)) { bx += 0x14; di += 0x28; }
+        spend(3 + 14 * 4);
+        if (!(scroll_dirs & SCROLL_LEFT)) { bx += 0x14; di += 0x28; spend(2); }
         for (uint16_t n = 14; n; n--) {
             cx = n;
             ah = M8(ds, bx);
@@ -344,9 +368,10 @@ void ega_draw_bar(void)
     es = ses; si = ssi; di = sdi;
 }
 
-// @lift 65FC near
+// @lift 65FC near timed
 /* draw the sprite set up in spr_* from ds:si (columns of a mask and 4 planes) at di on the
-   draw page, es = A000. With masking on only where the background copy lets it. */
+   draw page, es = A000. With masking on only where the background copy lets it. (The time:
+   the original's instructions, 27 or 24 a byte, 4 a row and 27 or 22) */
 void ega_blit_sprite(void)
 {
     di += draw_page;
@@ -356,6 +381,7 @@ void ega_blit_sprite(void)
     bx = spr_dst_skip;
     uint8_t rows = spr_rows;
     int masked = !(video_flags & (VF_NO_MASKING | VF_SPRITE_OPAQUE));
+    spend((masked ? 27 : 22) + (rows ? rows : 256) * (4 + (masked ? 27 : 24) * (spr_cols ? spr_cols : 256)));
     if (masked) {
         bx = tiles_seg;
         es = 0xA000;
@@ -383,13 +409,15 @@ void ega_blit_sprite(void)
     ax = 0x0F02; dx = 0x3C4;
 }
 
-// @lift 66C3 near
+// @lift 66C3 near timed
 /* 5E19: draw a sprite on the draw page. bx = its descriptor: flags for video_flags, flags,
    columns, rows, stride, height, shift size, x, row offset index, frame, far pointer to the
    graphics (whose byte before says whether they are stored mirrored). Clips at the left and
-   right edges, mirrors the graphics in place when needed. */
+   right edges, mirrors the graphics in place when needed. (The time: the original's
+   instructions on each path) */
 void ega_draw_sprite(void)
 {
+    spend(25 + 6 + 7 + 5);
     uint16_t sds = ds, ssi = si, sbx = bx;
     uint16_t d = bx;
     es = ds;
@@ -404,6 +432,7 @@ void ega_draw_sprite(void)
     uint16_t src = V16(d + 0x10);
     ds = V16(d + 0x12);
     if (x & 4) {                                /* half a byte in: use the shifted copy */
+        spend(4);
         spr_stride++;
         spr_cols++;
         src += spr_shift_size + 1;
@@ -412,6 +441,7 @@ void ega_draw_sprite(void)
     uint16_t data = src;
     uint16_t dst = V16(row_offset + y);
     if (frame) {
+        spend(4 + 3 * frame);
         uint16_t size = spr_stride * 5;
         do src += size; while (--frame);
     }
@@ -422,23 +452,33 @@ void ega_draw_sprite(void)
         col = -col;
         uint8_t w = spr_cols;
         spr_cols = w - (uint8_t)col;
+        spend(3);
         if (!((int8_t)w > (int8_t)col)) {       /* all of it */
+            spend(1);
             cx = col; di = dst; si = src;
             goto done;
         }
+        spend(5);
         src += col * 5;
         col = 0;
     }
     dst += col;
-    if ((int16_t)(spr_cols + col) > EGA_ROW)    /* off the right edge */
+    spend(6 + 2 + 3);
+    if ((int16_t)(spr_cols + col) > EGA_ROW) {  /* off the right edge */
         spr_cols -= (uint8_t)(spr_cols + col - EGA_ROW);
+        spend(1);
+    }
     if (spr_flags & 0x80) {                     /* mirror the graphics */
         SET8(ds, data - 1, ~M8(ds, data - 1));
         uint16_t span = spr_stride * 5 - 5, row = data, n = spr_height;
+        spend(13 + 2);
         do {
+            spend(2 + 4);
             for (int pl = 0; pl < 5; pl++) {
                 uint16_t a = row + pl, b = row + pl + span;
+                spend(2 + 5);
                 do {
+                    spend(11);
                     uint8_t va = M8(ds, a), vb = M8(ds, b);
                     SET8(ds, a, V8(bit_reverse + vb));
                     SET8(ds, b, V8(bit_reverse + va));
@@ -506,14 +546,17 @@ void ega_show_page(void)
     if (bx > 0x4980) bx = 0;
 }
 
-// @lift 685D near
-/* 5E1F: draw the animated tiles of the screen on the draw page (unless Animation is off) */
+// @lift 685D near timed
+/* 5E1F: draw the animated tiles of the screen on the draw page (unless Animation is off).
+   (The time: the original's instructions, 7 a tile, 8 a row and 19) */
 void ega_animate_tiles(void)
 {
     if (video_flags & VF_NO_ANIMATION) {
+        spend(3);
         set_cf(0); set_zf(0);
         return;
     }
+    spend(19 + 14 * (8 + 21 * 7));
     uint16_t sds = ds;
     ds = MAP_SEG;
     es = 0xA000;
@@ -530,6 +573,7 @@ void ega_animate_tiles(void)
             al = M8(ds, bx);                    /* the tile's attributes */
             if (al & 0x0C) {
                 cx = n;
+                spend(1);
                 ega_anim_tile();
             }
             di += 2;

@@ -31,12 +31,14 @@ void ega_load_row(void)
     di = sdi;
 }
 
-// @lift 19BC near
+// @lift 19BC near timed
 /* a sprite just loaded at load_ptr (ds = its segment): add the copy shifted 4 pixels right
-   after it (a row one unit wider, and a byte for its mirrored flag before it); load_ptr past it */
+   after it (a row one unit wider, and a byte for its mirrored flag before it); load_ptr past it.
+   (The time: the original's instructions, 12 a byte and some a row) */
 void ega_prep_sprite(void)
 {
     uint16_t sdi = di, ssi = si;
+    spend(21 + load_rows_w * (57 + 60 * load_cols_w));
     si = load_ptr;
     di = load_units * 5 + si;
     DS8(di) = 0;                                    /* not mirrored */
@@ -106,9 +108,10 @@ void ega_load_mask(void)
     di -= ega_tile_masks;
 }
 
-// @lift 1AAD near
+// @lift 1AAD near timed
 /* draw tile ah at di in the page (es = A000, write mode 1, ds = data segment), and unless
-   masking is off its mask into the data segment's copy. di moves down 16 rows, cx is kept (dx = cx). */
+   masking is off its mask into the data segment's copy. di moves down 16 rows, cx is kept (dx = cx).
+   (The time: the original's instructions, 10 or 8 a row and 12) */
 void mm1_ega_draw_tile(void)
 {
     al = 0;
@@ -116,6 +119,7 @@ void mm1_ega_draw_tile(void)
     si = ax + ega_tile_masks;
     dx = cx;
     int masked = !(DS8(vid_flags) & VF_NO_MASKING);
+    spend(12 + 16 * (masked ? 10 : 8));
     for (cx = 0x10; cx; cx--) {
         if (masked) { ax = DS16(si); DS16(di) = ax; }
         al = M8(es, si); si++; SET8(es, di, al); di++;
@@ -143,9 +147,10 @@ void ega_map_tile(void)
     dx = 0x3CE; ax = 0x0005; outw(dx, ax);
 }
 
-// @lift 1B2C near
+// @lift 1B2C near timed
 /* scroll the view bx pixels right and cx down. On crossing a tile, the page shown is copied
-   one tile over into the back page (and the mask copy with it) and the new edge's tiles drawn. */
+   one tile over into the back page (and the mask copy with it) and the new edge's tiles drawn.
+   (The time: the original's instructions, counted on each path; the copies are rep movsb) */
 void mm1_ega_scroll(void)
 {
     uint16_t sds = ds, ses = es, ssi = si, sdi = di;
@@ -156,6 +161,7 @@ void mm1_ega_scroll(void)
     D16(copy_len) = 0x2220;
     si = 2; di = 0x2A0;                             /* a tile column, a tile row */
     scroll_track();
+    spend(67 + scroll_track_insns(D8(scroll_dirs)) + D16(copy_len));
     dx = 0x3CE; ax = 0x0105; outw(dx, ax);
     si = D16(copy_src); di = D16(copy_dst); cx = D16(copy_len);
     uint16_t s0 = si, d0 = di, n0 = cx;
@@ -163,11 +169,12 @@ void mm1_ega_scroll(void)
     rep_movsb();
     cx = n0; di = d0; si = s0;
     ax = DATA_SEG; ds = ax; es = ax;
-    if (!(D8(vid_flags) & VF_NO_MASKING)) rep_movsb();
+    if (!(D8(vid_flags) & VF_NO_MASKING)) { spend(1 + cx); rep_movsb(); }
     es = 0xA000;
     bx = D16(map_pos); di = D16(page_back);
     if (D8(scroll_dirs) & 0x0C) {                   /* a row: top or bottom */
-        if (!(D8(scroll_dirs) & 8)) { bx += D16(map_bottom); di += 0x1F80; }
+        spend(3 + 21 * 5);
+        if (!(D8(scroll_dirs) & 8)) { bx += D16(map_bottom); di += 0x1F80; spend(2); }
         for (cx = 0x15; cx; cx--) {
             ah = D8(bx);
             mm1_ega_draw_tile();
@@ -177,7 +184,8 @@ void mm1_ega_scroll(void)
     }
     bx = D16(map_pos); di = D16(page_back);
     if (D8(scroll_dirs) & 3) {                      /* a column: left or right */
-        if (!(D8(scroll_dirs) & 2)) { bx += 0x14; di += 0x28; }
+        spend(3 + 13 * 4);
+        if (!(D8(scroll_dirs) & 2)) { bx += 0x14; di += 0x28; spend(2); }
         for (cx = 0x0D; cx; cx--) {
             ah = D8(bx);
             mm1_ega_draw_tile();
@@ -240,10 +248,11 @@ void ega_bar(void)
     di = sdi; si = ssi; es = ses; ds = sds;
 }
 
-// @lift 0000:8838 far
+// @lift 0000:8838 far timed
 /* the blit of ega_sprite: spr_width columns by spr_rows rows from ds:si to the page at di,
    each column a mask byte and 4 planes. Masked (the usual), the mask is ANDed with the page's
-   tile masks (cs = data segment here), so the sprite goes behind the tiles that have one. */
+   tile masks (cs = data segment here), so the sprite goes behind the tiles that have one.
+   (The time: the original's instructions, 25 or 24 a byte, 4 a row and 25) */
 void mm1_ega_blit_sprite(void)
 {
     es = 0xA000;
@@ -259,6 +268,7 @@ void mm1_ega_blit_sprite(void)
     dx = 0x3CE;
     cl = D8(spr_rows);
     int masked = !(D8(vid_flags) & (VF_NO_MASKING | VF_OPAQUE));
+    spend(17 + (masked ? 8 : 7) + (cl ? cl : 256) * (4 + (masked ? 25 : 24) * (D8(spr_width) ? D8(spr_width) : 256)));
     do {
         ch = D8(spr_width);
         do {
@@ -285,13 +295,15 @@ void mm1_ega_blit_sprite(void)
     dx = 0x3C4; ax = 0x0F02; outw(dx, ax);
 }
 
-// @lift 1D0D near
+// @lift 1D0D near timed
 /* draw the sprite of the descriptor at cs:bx (flags, sizes, x, screen row, frame, far pointer
    to the data): picks the copy shifted 4 pixels if needed, clips it to the screen's left and
-   right, mirrors the data in place if it faces the wrong way, and blits it. bx kept. */
+   right, mirrors the data in place if it faces the wrong way, and blits it. bx kept.
+   (The time: the original's instructions on each path) */
 void ega_sprite(void)
 {
     uint16_t sbx = bx, d = bx;
+    spend(23 + 6 + 7 + 5);
     es = DATA_SEG;
     D8(vid_flags) |= V8(d);
     D8(spr_flags) = V8(d + 1);
@@ -306,6 +318,7 @@ void ega_sprite(void)
     dx = V16(d + 0x0E);                             /* frame */
     si = V16(d + 0x10); ds = V16(d + 0x12);
     if (cl & 4) {                                   /* the copy shifted 4 pixels */
+        spend(4);
         D16(spr_units)++;
         D8(spr_width)++;
         si += D16(spr_size) + 1;
@@ -315,6 +328,7 @@ void ega_sprite(void)
     bx = si;
     di = row_ofs(di);
     if (dx) {
+        spend(4 + 3 * dx);
         ax = D16(spr_units) * 5;
         do si += ax; while (--dx);
     }
@@ -324,13 +338,16 @@ void ega_sprite(void)
         cx = -cx;
         int8_t width = (int8_t)D8(spr_width);
         D8(spr_width) -= cl;
-        if (!(width > (int8_t)cl)) goto done;
+        spend(3);
+        if (!(width > (int8_t)cl)) { spend(1); goto done; }
+        spend(5);
         si += cx * 5;
         cx = 0;
     }
     di += cx;
     ax = D8(spr_width) + cx - 0x2A;
-    if ((int16_t)ax > 0) D8(spr_width) -= al;       /* off the right edge */
+    spend(6 + 2 + 1);
+    if ((int16_t)ax > 0) { D8(spr_width) -= al; spend(1); }  /* off the right edge */
     if (D8(spr_flags) & 0x80) {                     /* mirror the data (all frames) */
         uint16_t s0 = si, d0 = di;
         DS8(bx - 1) = ~DS8(bx - 1);
@@ -340,10 +357,14 @@ void ega_sprite(void)
         di += si;
         bx = flip_table;
         cx = D16(spr_all_rows);
+        spend(13 + 2);
         do {
+            spend(2 + 4);
             for (int part = 0; part < 5; part++) {
                 uint16_t ps = si, pd = di;
+                spend(2 + 5);
                 do {
+                    spend(11);
                     al = DS8(si); ah = DS8(di);
                     al = V8(bx + al);
                     uint8_t t = al; al = ah; ah = t;
