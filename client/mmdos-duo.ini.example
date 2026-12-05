@@ -1,0 +1,26 @@
+# mmdos-duo options. Copy to mmdos-duo.ini next to the program (or in the folder you start it
+# from). Everything is optional; without this file the games play as they did on DOS.
+
+[keys]
+# extra keys for the game's controls, by SDL key name. The games' own keys keep working.
+# controls: up, down, left, right, jump, fire, enter, esc
+#jump = Z
+#fire = X
+
+[pad]
+# gamepad buttons, by SDL name (a, b, x, y, back, start, leftshoulder, rightshoulder,
+# dpup, dpdown, dpleft, dpright), up to three per control
+#jump = a
+#fire = b, x
+#enter = start
+#esc = back
+
+[video]
+# 4:3 as on a monitor of the time, or 1:1 for square pixels
+#aspect = 4:3
+# 1 = scale by whole numbers only (sharper, with borders)
+#integer = 0
+
+[sound]
+# PC speaker volume, 0 to 100
+#volume = 10

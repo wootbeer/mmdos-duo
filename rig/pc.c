@@ -625,6 +625,11 @@ int pc_load(const char *path)
 }
 
 int pc_exited(void) { return exited; }
+void pc_joystick(int x, int y, int b1, int b2)
+{
+    joy_x = 40 + x * 30; joy_y = 40 + y * 30;
+    joy_buttons = 0xC0 | (b1 ? 0 : 0x10) | (b2 ? 0 : 0x20);
+}
 uint64_t pc_frame(void) { return frame_no; }
 int pc_video_mode(void) { return vmode; }
 

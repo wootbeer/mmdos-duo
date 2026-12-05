@@ -13,7 +13,8 @@ int pc_exited(void);
 double pc_time_us(void);
 uint64_t pc_frame(void);
 
-void key_event(uint8_t scancode);               /* make or break code (break = make | 0x80) */
+void key_event(uint8_t scancode);
+void pc_joystick(int x, int y, int b1, int b2);   /* PC joystick: x, y -1, 0 or 1; buttons 1 and 2 held */               /* make or break code (break = make | 0x80) */
 void pc_render(uint8_t *rgb);                   /* 320x200 RGB of the current graphics screen */
 void pc_text(char *out);                        /* text mode screen as lines */
 int pc_video_mode(void);

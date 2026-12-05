@@ -7,8 +7,11 @@
  * the program and in the current folder.
  *
  * Keys: the games' own (arrows, Space fire, J jump, Enter, F1/F2 speed). Gamepad: d-pad or
- * left stick, A jump, B or X fire, Start Enter, Back Esc.
+ * left stick, A jump, B or X fire, Start Enter, Back Esc. Both also work the PC joystick, so
+ * the games' Joystick ON setting plays the same.
  * Client keys: F11 or Alt+Enter full screen, F12 back to the game list.
+ *
+ * Options go in mmdos-duo.ini next to the program or in the current folder (see config_load).
  *
  * For tests: --frames N quits after N frames, --shot file.bmp saves the last picture,
  * --script file plays key presses as the rig does ("<frame> down|up|tap <key>", frames of the game).
@@ -86,7 +89,7 @@ static int spk_n;
 static int spk_on; static uint16_t spk_div;
 static double spk_phase, spk_t0, spk_frac;
 static SDL_AudioDeviceID audio;
-static int volume = 3000;
+static int volume = 3000;               /* of 32767 */
 
 static long spk_total;
 static void on_speaker(double us, int on, uint16_t div)
@@ -184,7 +187,21 @@ static void load_script(const char *path)
 enum { PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_JUMP, PAD_FIRE, PAD_START, PAD_BACK, PAD_N };
 static const uint8_t pad_key[PAD_N] = { 72, 80, 75, 77, 36, 57, 28, 1 };
 static int pad_held[PAD_N];
+static int key_held[PAD_N];             /* the same controls held on the keyboard */
 static SDL_GameController *pad;
+/* which buttons do what: up to 3 each (SDL_CONTROLLER_BUTTON_INVALID = none) */
+static int pad_btn[PAD_N][3] = {
+    { SDL_CONTROLLER_BUTTON_DPAD_UP, -1, -1 }, { SDL_CONTROLLER_BUTTON_DPAD_DOWN, -1, -1 },
+    { SDL_CONTROLLER_BUTTON_DPAD_LEFT, -1, -1 }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, -1, -1 },
+    { SDL_CONTROLLER_BUTTON_A, -1, -1 }, { SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, -1 },
+    { SDL_CONTROLLER_BUTTON_START, -1, -1 }, { SDL_CONTROLLER_BUTTON_BACK, -1, -1 },
+};
+static int pad_pressed(int b)
+{
+    for (int k = 0; k < 3; k++)
+        if (pad_btn[b][k] >= 0 && SDL_GameControllerGetButton(pad, (SDL_GameControllerButton)pad_btn[b][k])) return 1;
+    return 0;
+}
 
 static void pad_set(int b, int down)
 {
@@ -193,22 +210,32 @@ static void pad_set(int b, int down)
     key_event(down ? pad_key[b] : pad_key[b] | 0x80);
 }
 
+/* the PC joystick follows the gamepad and the keyboard, so the games' Joystick ON setting
+   works with either: button 1 fires, button 2 jumps */
+static void joystick_update(void)
+{
+    int h[PAD_N];
+    for (int b = 0; b < PAD_N; b++) h[b] = pad_held[b] || key_held[b];
+    pc_joystick(h[PAD_RIGHT] - h[PAD_LEFT], h[PAD_DOWN] - h[PAD_UP], h[PAD_FIRE], h[PAD_JUMP]);
+}
+
+static void key_track(uint8_t code)
+{
+    for (int b = 0; b < PAD_N; b++) if ((code & 0x7F) == pad_key[b]) key_held[b] = !(code & 0x80);
+}
+
 static void pad_poll(void)
 {
-    if (!pad) return;
+    if (!pad) { joystick_update(); return; }
     const int dead = 12000;
     int x = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX);
     int y = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
-#define B(n) SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_##n)
-    pad_set(PAD_UP, B(DPAD_UP) || y < -dead);
-    pad_set(PAD_DOWN, B(DPAD_DOWN) || y > dead);
-    pad_set(PAD_LEFT, B(DPAD_LEFT) || x < -dead);
-    pad_set(PAD_RIGHT, B(DPAD_RIGHT) || x > dead);
-    pad_set(PAD_JUMP, B(A));
-    pad_set(PAD_FIRE, B(B) || B(X));
-    pad_set(PAD_START, B(START));
-    pad_set(PAD_BACK, B(BACK));
-#undef B
+    pad_set(PAD_UP, pad_pressed(PAD_UP) || y < -dead);
+    pad_set(PAD_DOWN, pad_pressed(PAD_DOWN) || y > dead);
+    pad_set(PAD_LEFT, pad_pressed(PAD_LEFT) || x < -dead);
+    pad_set(PAD_RIGHT, pad_pressed(PAD_RIGHT) || x > dead);
+    for (int b = PAD_JUMP; b < PAD_N; b++) pad_set(b, pad_pressed(b));
+    joystick_update();
 }
 
 static void pad_open(void)
@@ -216,6 +243,77 @@ static void pad_open(void)
     if (pad) return;
     for (int i = 0; i < SDL_NumJoysticks(); i++)
         if (SDL_IsGameController(i) && (pad = SDL_GameControllerOpen(i)) != NULL) return;
+}
+
+/* ---------------- options: mmdos-duo.ini ----------------
+ *
+ *   [keys]            extra keys for the game's controls, by SDL key name
+ *   jump = Z          (J still works too; up, down, left, right, jump, fire, enter, esc)
+ *   fire = X
+ *   [pad]             gamepad buttons, by SDL name (a b x y back start leftshoulder ...), up to 3
+ *   jump = a
+ *   fire = b, x
+ *   [video]
+ *   aspect = 4:3      4:3 as on a monitor of the time, or 1:1 for square pixels
+ *   integer = 0       1 = scale by whole numbers only (sharper, with borders)
+ *   [sound]
+ *   volume = 10       0 to 100
+ */
+static uint8_t key_map[SDL_NUM_SCANCODES];      /* SDL key -> game scancode, 0 = the usual */
+static int aspect_square, integer_scale;
+
+static char *trim(char *t)
+{
+    while (*t == ' ' || *t == '\t') t++;
+    char *e = t + strlen(t);
+    while (e > t && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r' || e[-1] == '\n')) *--e = 0;
+    return t;
+}
+
+static int control_index(const char *name)
+{
+    static const char *n[PAD_N] = { "up", "down", "left", "right", "jump", "fire", "enter", "esc" };
+    for (int i = 0; i < PAD_N; i++) if (!SDL_strcasecmp(n[i], name)) return i;
+    return -1;
+}
+
+static void config_load(void)
+{
+    char *base = SDL_GetBasePath(), path[1100];
+    snprintf(path, sizeof path, "%smmdos-duo.ini", base ? base : "");
+    SDL_free(base);
+    FILE *f = fopen(path, "r");
+    if (!f) f = fopen("mmdos-duo.ini", "r");
+    if (!f) return;
+    char line[256], sect[32] = "";
+    while (fgets(line, sizeof line, f)) {
+        char *t = trim(line);
+        if (*t == '#' || *t == ';' || !*t) continue;
+        if (*t == '[') { snprintf(sect, sizeof sect, "%s", t + 1); char *e = strchr(sect, ']'); if (e) *e = 0; continue; }
+        char *eq = strchr(t, '=');
+        if (!eq) continue;
+        *eq = 0;
+        char *k = trim(t), *v = trim(eq + 1);
+        if (!SDL_strcasecmp(sect, "keys")) {
+            int c = control_index(k);
+            SDL_Scancode sc = SDL_GetScancodeFromName(v);
+            if (c >= 0 && sc != SDL_SCANCODE_UNKNOWN) key_map[sc] = pad_key[c];
+        } else if (!SDL_strcasecmp(sect, "pad")) {
+            int c = control_index(k), n = 0;
+            if (c < 0) continue;
+            for (char *tok = strtok(v, ", "); tok && n < 3; tok = strtok(NULL, ", ")) {
+                SDL_GameControllerButton b = SDL_GameControllerGetButtonFromString(tok);
+                if (b != SDL_CONTROLLER_BUTTON_INVALID) pad_btn[c][n++] = b;
+            }
+            if (n) while (n < 3) pad_btn[c][n++] = -1;
+        } else if (!SDL_strcasecmp(sect, "video")) {
+            if (!SDL_strcasecmp(k, "aspect")) aspect_square = !strcmp(v, "1:1");
+            if (!SDL_strcasecmp(k, "integer")) integer_scale = atoi(v) != 0;
+        } else if (!SDL_strcasecmp(sect, "sound")) {
+            if (!SDL_strcasecmp(k, "volume")) { int p = atoi(v); volume = (p < 0 ? 0 : p > 100 ? 100 : p) * 300; }
+        }
+    }
+    fclose(f);
 }
 
 /* ---------------- picture ---------------- */
@@ -284,6 +382,7 @@ static int start_game(Game *g)
     pc_speaker = on_speaker;
     spk_n = 0; spk_on = 0; spk_t0 = pc_time_us(); spk_frac = 0;
     memset(pad_held, 0, sizeof pad_held);
+    memset(key_held, 0, sizeof key_held);
     cur = g;
     return 1;
 }
@@ -295,13 +394,16 @@ int main(int argc, char **argv)
         return 1;
     }
     find_games(argc, argv);
+    config_load();
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
     SDL_Window *win = SDL_CreateWindow("mmdos-duo", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                        960, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     SDL_Renderer *ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : NULL;
     if (!ren && win) ren = SDL_CreateRenderer(win, -1, 0);
     if (!ren) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
-    SDL_RenderSetLogicalSize(ren, 640, 480);        /* 4:3, as the games were seen */
+    /* 4:3, as the games were seen on a monitor of the time, or square pixels */
+    SDL_RenderSetLogicalSize(ren, 640, aspect_square ? 400 : 480);
+    SDL_RenderSetIntegerScale(ren, integer_scale ? SDL_TRUE : SDL_FALSE);
     SDL_Texture *tex_text = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, 640, 400);
     SDL_Texture *tex_gfx = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, 320, 200);
 
@@ -361,14 +463,14 @@ int main(int argc, char **argv)
                     break;
                 }
                 if (ev.key.repeat) break;
-                uint8_t sc = pc_scancode(s);
-                if (sc) key_event(down ? sc : sc | 0x80);
+                uint8_t sc = key_map[s] ? key_map[s] : pc_scancode(s);
+                if (sc) { key_event(down ? sc : sc | 0x80); key_track(down ? sc : sc | 0x80); }
                 break; }
             }
         }
 
         if (cur) {
-            for (int i = 0; i < nscript; i++) if (script[i].frame == (long)pc_frame()) key_event(script[i].code);
+            for (int i = 0; i < nscript; i++) if (script[i].frame == (long)pc_frame()) { key_event(script[i].code); key_track(script[i].code); }
             pad_poll();
             pc_run_frame();
             sound_flush(pc_time_us());

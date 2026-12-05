@@ -58,6 +58,11 @@ game straight away.
 | Full screen | F11, Alt+Enter | |
 | Back to the game list | F12 | |
 
+The keyboard and the gamepad also work the PC joystick, so the games' own "Joystick ON" setting
+plays the same (then fire, not Enter, picks a stage). Extra keys, gamepad buttons, square
+pixels, whole-number scaling and the volume can be set in `mmdos-duo.ini`, see
+[client/mmdos-duo.ini.example](client/mmdos-duo.ini.example).
+
 Converting to C
 ---------------
 
