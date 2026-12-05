@@ -20,4 +20,12 @@ int pc_video_mode(void);
 void pc_attrs(void);
 void pc_debug(void);
 void pc_prof_dump(void);
+void pc_service(void);                          /* timer and keyboard interrupts due now */
+extern int (*pc_hook)(void);                    /* called before each instruction; 1 = it ran something instead */
+extern uint16_t pc_load_seg;                    /* where the program was loaded */
+void *pc_snap_new(void);
+void pc_snap_take(void *m);
+void pc_snap_put(const void *m);
+int pc_snap_diff(const void *ref, uint16_t flag_mask, int max);
+uint8_t *pc_mem(void);
 #endif

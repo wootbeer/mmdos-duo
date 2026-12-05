@@ -20,7 +20,7 @@ typedef struct Cpu {
     uint16_t r[8];
     uint16_t s[4];
     uint16_t ip, flags;
-    uint8_t *mem;               /* 1 MB + 64K for wrap-around-free access */
+    uint8_t *memory;             /* 1 MB + 64K for wrap-around-free access */
     uint64_t icount;            /* instructions executed */
     int halted;
     /* hooks into the machine */
