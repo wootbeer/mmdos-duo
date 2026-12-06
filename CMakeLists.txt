@@ -19,8 +19,8 @@ add_custom_command(
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 # the engine's machine (no SDL, no sound), which the rig runs the games on too; the rig adds the
 # 8086 interpreter (cpu.c), the program runs only C (nocpu.c)
-set(MACHINE engine/cpu.c engine/clock.c engine/image.c engine/exepack.c engine/dos.c engine/files.c)
-set(CORE rig/pc.c rig/lift.c ${MACHINE})
+set(MACHINE engine/cpu.c engine/clock.c engine/image.c engine/exepack.c engine/dos.c engine/ports.c engine/display/display.c engine/files.c)
+set(CORE rig/lift.c ${MACHINE})
 # the rest of the engine (no SDL): game modules, scene, context, sound, music
 file(GLOB ENGINE_SRC CONFIGURE_DEPENDS engine/*.c engine/audio/*.c)
 foreach(f ${MACHINE})
