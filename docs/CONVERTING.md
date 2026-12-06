@@ -143,7 +143,8 @@ was. Done so far: MM3's player (`game/mm3/player_move.c`, `player_weapons.c`, wi
 `player.h`), its objects' shared routines (`pickups.c`: boxes, damage, items, breakable blocks),
 the platforms and the object loop (`platform_contact.c`), and the enemies, bosses, boss doors and
 enemy shots (`enemies.c`, `enemy_walkers.c`, `robot_masters.c`, `boss_door.c`, `enemy_shots.c`,
-with `enemy.h`); MM1's player, shots and tiles
+with `enemy.h`), and loading a level (`level_files.c`, `level_begin.c`, `disk_errors.c`, with
+`level_files.h`, see [MM3's level files](#mm3s-level-files)); MM1's player, shots and tiles
 (`game/mm1/player_update.c`, `weapons.c`, `tile_collision.c`, `sprite_queue.c`, with `object.h`)
 and its three video drivers (`vdrv_ega.c`, `vdrv_cga.c`, `vdrv_tandy.c`, `vdrv_common.c`, `vdrv.h`),
 see [MM1](#mm1) below; and what MM1's stage overlays share and the intro stage's overlay
@@ -289,6 +290,32 @@ The plain function's registers are whatever the register code it called left (se
 - A routine whose plain function is shared by several routines (MM3's four item placers) has no
   `plain=` marker on any of them: `c_calls.py` would count each call of the plain function as a
   call of the one marked.
+
+### MM3's level files
+
+`level_files.c` (the file buffer, LZW, the loaders), `level_begin.c` (the start of a level, the
+talking-face text) and `disk_errors.c` (the file reader, the disk prompt, int 24h, the fatal
+screen), with `level_files.h`: the LZW state (`Mm3Lzw` at B1E3) and its table (`Mm3LzwTable` in
+lzw_out_seg), the image head (`Mm3ImageHead`) and the frame as the sprite loader fills it
+(`Mm3FrameLoad`). `lzw_byte()`, `lzw_word()`, `lzw_unpack_to(seg, off, n)` are the decoder; the
+flags the original's last step leaves go to `lzw_flags`, for the wrappers.
+
+- **The fatal path.** The byte readers and the file reader stop at the fatal-error screen, which
+  never comes back. Their plain functions call `level_file_fatal(why)`, which sets file_error and
+  runs B044 through `call_asm` (it resets the stack and leaves for DOS, unwinding the C with
+  `lift_on_exit`); the loaders call the file routines inside `CHARGED`, as they did through
+  `call_asm` before, so `c_calls.py` and the time are unchanged.
+- **Driver calls in loops.** The loaders hand each row, image and tile to the video driver
+  (register code that keeps, or moves on, some registers: the tile loaders' di is the driver's
+  place). Right before each call the plain function sets the registers the original has there
+  (`unpacked_regs`: what lzw_unpack leaves; cx = the count left; si = the frame), so the wrapper
+  only sets what the original sets after the last call.
+- **Leftovers of the map scans.** objects_from_map and tile_anims_from_map (the breakable
+  blocks) return a `Mm3KindScan`: how many tile kinds read a value, the last value, the last
+  object placed. `objects_regs` and `breakables_regs` give the registers from it; tiles_load and
+  map_load end with them.
+- The DOS and BIOS calls stay register code in small helpers (`dos_open`, `dos_read`,
+  `bios_putc`); the int 24h handler and the fatal screen (B044) stay exact register routines.
 
 ### MM1
 
