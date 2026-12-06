@@ -79,6 +79,7 @@ static inline Mm3Screen *mm3_screen(void) { return (Mm3Screen *)VPTR(SCREEN); }
 #define bit_reverse(b)  V8(BIT_REVERSE + (uint8_t)(b))
 
 /* ---- a sprite list entry (14h bytes), as spr_queue fills it in and the drivers draw it ---- */
+GAME_VIEW_BEGIN
 typedef struct GAME_VIEW Mm3Sprite {
     uint8_t  vflags;            /* 00 or'd into Mm3Screen.vflags for this draw (VF_OPAQUE) */
     uint8_t  facing;            /* 01 SPR_MIRROR: facing left */
