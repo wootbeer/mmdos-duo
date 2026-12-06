@@ -16,6 +16,7 @@
 #include <string.h>
 #include "../engine/cpu.h"
 #include "../engine/clock.h"
+#include "../engine/ports.h"
 
 #define ax cpu.r[AX]
 #define cx cpu.r[CX]
@@ -90,9 +91,9 @@ typedef int8_t __attribute__((may_alias)) s8a;
 #endif
 
 /* hardware */
-static inline uint8_t inb(uint16_t p) { return cpu.in8(p); }
-static inline void outb(uint16_t p, uint8_t v) { cpu.out8(p, v); }
-static inline void outw(uint16_t p, uint16_t v) { cpu.out8(p, v); cpu.out8(p + 1, v >> 8); }
+static inline uint8_t inb(uint16_t p) { return eng_port_in(p); }
+static inline void outb(uint16_t p, uint8_t v) { eng_port_out(p, v); }
+static inline void outw(uint16_t p, uint16_t v) { eng_port_out(p, v); eng_port_out(p + 1, v >> 8); }
 void dos_int(int n);                    /* int n through the vector table (BIOS, DOS, the game's own) */
 
 /* stack, for code that passes things on it */
