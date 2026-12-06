@@ -5,7 +5,8 @@
  * 8086 interpreter: the EXE is unpacked in C and no original instruction runs (rig/nocpu.c stops
  * with the address if one would). The original game files are needed. They are looked
  * for in the folders given on the command line, then gamefiles/mm1 and gamefiles/mm3 next to
- * the program and in the current folder.
+ * the program and in the current folder. On Android: in the app's own files (where the game
+ * folder picker, MainActivity.java, copies them) and its external files folder.
  *
  * Keys: the games' own (arrows, Space fire, J jump, Enter, F1/F2 speed). Gamepad: d-pad or
  * left stick, A jump, B or X fire, Start Enter, Back Esc. Both also work the PC joystick, so
@@ -70,26 +71,87 @@ static int try_dir(Game *g, const char *dir)
 static void find_games(int argc, char **argv)
 {
     char *base = SDL_GetBasePath();
-    char ext[1024] = "";
+    char ext[1024] = "", own[1024] = "";
 #ifdef __ANDROID__
-    /* Android/data/<package>/files: reachable over USB or with a file manager */
+    /* the app's own files (where the game folder picker copies to), then Android/data/<package>/files:
+       reachable over USB or with a file manager */
+    const char *in = SDL_AndroidGetInternalStoragePath();
+    if (in) snprintf(own, sizeof own, "%s/", in);
     const char *e = SDL_AndroidGetExternalStoragePath();
     if (e) snprintf(ext, sizeof ext, "%s/", e);
 #endif
     for (int k = 0; k < NGAMES; k++) {
         Game *g = &games[k];
         int found = 0;
+        g->dir[0] = 0;
         for (int i = 1; i < argc && !found; i++) found = try_dir(g, argv[i]);
-        const char *roots[] = { base ? base : "", "", "../", ext };
-        for (int r = 0; r < 4 && !found; r++) {
-            if (r == 3 && !ext[0]) break;
+        const char *roots[] = { base ? base : "", "", "../", own, ext };
+        for (int r = 0; r < 5 && !found; r++) {
+            if (r >= 3 && !roots[r][0]) continue;
             char d[1100];
-            snprintf(d, sizeof d, r == 3 ? "%s%s" : "%sgamefiles/%s", roots[r], g->id);
+            snprintf(d, sizeof d, r >= 3 ? "%s%s" : "%sgamefiles/%s", roots[r], g->id);
             found = try_dir(g, d);
         }
     }
     SDL_free(base);
 }
+
+#ifdef __ANDROID__
+/* ---------------- Android: picking the game folder ----------------
+ * MainActivity.java shows the system's folder picker and copies the games it finds there to the
+ * app's own files/mm1 and files/mm3; it tells us how that went with nativeGameFolderStatus, from
+ * its own thread. The game list then looks for the games again. */
+#include <jni.h>
+static SDL_SpinLock folder_lock;
+static int folder_busy, folder_done;
+static char folder_msg[80];
+
+JNIEXPORT void JNICALL Java_io_github_mmdosduo_MainActivity_nativeGameFolderStatus(JNIEnv *env, jclass cls, jint busy, jstring msg)
+{
+    (void)cls;
+    const char *m = msg ? (*env)->GetStringUTFChars(env, msg, NULL) : NULL;
+    SDL_AtomicLock(&folder_lock);
+    snprintf(folder_msg, sizeof folder_msg, "%s", m ? m : "");
+    folder_busy = busy != 0;
+    if (!busy) folder_done = 1;
+    SDL_AtomicUnlock(&folder_lock);
+    if (m) (*env)->ReleaseStringUTFChars(env, msg, m);
+}
+
+/* 1 while a copy is under way */
+static int folder_copying(void)
+{
+    SDL_AtomicLock(&folder_lock);
+    int busy = folder_busy;
+    SDL_AtomicUnlock(&folder_lock);
+    return busy;
+}
+
+static void folder_pick(void)
+{
+    JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+    jobject act = (jobject)SDL_AndroidGetActivity();
+    if (!env || !act) return;
+    if (folder_copying()) { (*env)->DeleteLocalRef(env, act); return; }
+    jclass cls = (*env)->GetObjectClass(env, act);
+    jmethodID m = (*env)->GetMethodID(env, cls, "pickGameFolder", "()V");
+    if (m) (*env)->CallVoidMethod(env, act, m);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, act);
+}
+
+/* after a copy: look for the games again; 1 if it did */
+static int folder_poll(int argc, char **argv)
+{
+    SDL_AtomicLock(&folder_lock);
+    int done = folder_done;
+    folder_done = 0;
+    SDL_AtomicUnlock(&folder_lock);
+    if (done) find_games(argc, argv);
+    return done;
+}
+#endif
 
 /* ---------------- sound: the PC speaker as a square wave ---------------- */
 #define RATE 44100
@@ -403,6 +465,62 @@ static void fill_circle(Spot s, Uint8 a)
     }
 }
 
+/* a label in the 8x16 font, centred on (x, y), its pixels s by s, with a dark outline so it reads
+   over the game's picture */
+static void touch_label(float x, float y, const char *t, int s, Uint8 a)
+{
+    static const float off[5][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { 0, 0 } };
+    int n = (int)strlen(t);
+    float x0 = floorf(x - n * 4 * s), y0 = floorf(y - 8 * s), o = (float)(s > 1 ? s / 2 : 1);
+    for (int pass = 0; pass < 5; pass++) {
+        if (pass == 4) SDL_SetRenderDrawColor(ren, 255, 255, 255, a);
+        else SDL_SetRenderDrawColor(ren, 0, 0, 0, (Uint8)(a / 2));
+        for (int i = 0; i < n; i++) {
+            unsigned char ch = (unsigned char)t[i];
+            if (ch < 32 || ch > 126) continue;
+            for (int r = 0; r < 16; r++) {
+                uint8_t bits = font8x16[ch - 32][r];
+                for (int c = 0; c < 8; c++) {
+                    if (!(bits & (0x80 >> c))) continue;
+                    int c1 = c;                 /* a run of set bits as one rectangle */
+                    while (c1 + 1 < 8 && (bits & (0x80 >> (c1 + 1)))) c1++;
+                    SDL_FRect q = { x0 + (i * 8 + c) * s + off[pass][0] * o, y0 + r * s + off[pass][1] * o,
+                                    (float)((c1 - c + 1) * s), (float)s };
+                    SDL_RenderFillRectF(ren, &q);
+                    c = c1;
+                }
+            }
+        }
+    }
+}
+
+/* the biggest whole pixel size at which n letters fit in width w (at least 1) */
+static int touch_label_scale(float w, int n)
+{
+    int s = (int)(w / (n * 8));
+    return s < 1 ? 1 : s;
+}
+
+/* a filled triangle pointing dir (0 left, 1 right, 2 up, 3 down), centred on s, s.r its half size */
+static void touch_arrow(Spot s, int dir, Uint8 grey, Uint8 a)
+{
+    SDL_SetRenderDrawColor(ren, grey, grey, grey, a);
+    float r = s.r;
+    for (float d = -r * 0.5f; d <= r * 0.5f; d += 1.0f) {
+        /* d runs from the base to the tip; the half width shrinks to 0 at the tip */
+        float half = r * 0.65f * (r * 0.5f - d) / r;
+        float t0 = d, t1 = -half, t2 = half;
+        float x0, y0, x1, y1;
+        switch (dir) {
+        case 0: x0 = x1 = s.x - t0; y0 = s.y + t1; y1 = s.y + t2; break;
+        case 1: x0 = x1 = s.x + t0; y0 = s.y + t1; y1 = s.y + t2; break;
+        case 2: y0 = y1 = s.y - t0; x0 = s.x + t1; x1 = s.x + t2; break;
+        default: y0 = y1 = s.y + t0; x0 = s.x + t1; x1 = s.x + t2; break;
+        }
+        SDL_RenderDrawLineF(ren, x0, y0, x1, y1);
+    }
+}
+
 static void touch_draw(void)
 {
     if (!touch_on) return;
@@ -421,11 +539,22 @@ static void touch_draw(void)
     Spot arm[4] = { { dp.x - dp.r * 0.6f, dp.y, dp.r * 0.3f }, { dp.x + dp.r * 0.6f, dp.y, dp.r * 0.3f },
                     { dp.x, dp.y - dp.r * 0.6f, dp.r * 0.3f }, { dp.x, dp.y + dp.r * 0.6f, dp.r * 0.3f } };
     int armb[4] = { PAD_LEFT, PAD_RIGHT, PAD_UP, PAD_DOWN };
-    for (int k = 0; k < 4; k++) fill_circle(arm[k], touch_held[armb[k]] ? 140 : 60);
+    for (int k = 0; k < 4; k++) {
+        fill_circle(arm[k], touch_held[armb[k]] ? 140 : 60);
+        Spot sh = { arm[k].x + 2, arm[k].y + 2, arm[k].r };      /* a shadow, then the arrow */
+        touch_arrow(sh, k, 0, 70);
+        touch_arrow(arm[k], k, 255, touch_held[armb[k]] ? 230 : 150);
+    }
     fill_circle(ju, touch_held[PAD_JUMP] ? 150 : 70);
     fill_circle(fi, touch_held[PAD_FIRE] ? 150 : 70);
     fill_circle(es, touch_held[PAD_BACK] ? 150 : 50);
     fill_circle(en, touch_held[PAD_START] ? 150 : 50);
+    /* the labels: one size for the two big buttons, one for the two small ones */
+    int sb = touch_label_scale(ju.r * 1.3f, 4), ss = touch_label_scale(es.r * 1.5f, 5);
+    touch_label(ju.x, ju.y, "JUMP", sb, touch_held[PAD_JUMP] ? 250 : 200);
+    touch_label(fi.x, fi.y, "FIRE", sb, touch_held[PAD_FIRE] ? 250 : 200);
+    touch_label(es.x, es.y, "ESC", ss, touch_held[PAD_BACK] ? 250 : 190);
+    touch_label(en.x, en.y, "ENTER", ss, touch_held[PAD_START] ? 250 : 190);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
     SDL_RenderSetLogicalSize(ren, lw, lh);
 }
@@ -452,6 +581,11 @@ static void draw_text(const uint8_t *cells)
         }
 }
 
+#ifdef __ANDROID__
+#define MENU_N (NGAMES + 1)             /* the games, then "Pick the game folder" */
+#else
+#define MENU_N NGAMES
+#endif
 static uint8_t menu_cells[80 * 25 * 2];
 static void menu_put(int r, int c, const char *s, uint8_t a)
 {
@@ -469,13 +603,25 @@ static void draw_menu(int sel)
         menu_put(9 + k * 2, 15, line, k == sel ? 0x70 : 0x07);
         menu_put(9 + k * 2, 64, games[k].dir[0] ? "" : "(not found)", 0x08);
     }
+#ifdef __ANDROID__
+    {
+        char line[128], msg[80];
+        snprintf(line, sizeof line, " %-46s ", "Pick the game folder...");
+        menu_put(9 + NGAMES * 2, 15, line, sel == NGAMES ? 0x70 : 0x07);
+        SDL_AtomicLock(&folder_lock);
+        snprintf(msg, sizeof msg, "%s", folder_msg);
+        SDL_AtomicUnlock(&folder_lock);
+        int len = (int)strlen(msg);
+        menu_put(10 + NGAMES * 2, len <= 65 ? 15 : (80 - len) / 2, msg, 0x0E);
+    }
+#endif
     menu_put(16, 15, "Enter or Start: play      Esc or Back: quit", 0x07);
     menu_put(18, 15, "In a game: F12 back here, F11 or Alt+Enter full screen", 0x07);
     menu_put(20, 15, "Gamepad: A jump, B/X fire, Start = Enter, Back = Esc", 0x07);
 #ifdef __ANDROID__
-    menu_put(22, 4, "Tap a game to play. The original game files are needed: copy them to", 0x08);
-    menu_put(23, 4, "Android/data/io.github.mmdosduo/files/mm1 and .../files/mm3", 0x08);
-    menu_put(24, 4, "(over USB, or with a file manager).", 0x08);
+    menu_put(22, 4, "Tap a game to play. The original game files are needed: pick the folder", 0x08);
+    menu_put(23, 4, "that holds MM.EXE or MM3.EXE and their files (or a folder with both", 0x08);
+    menu_put(24, 4, "game folders in it). The app keeps a copy of the files.", 0x08);
 #else
     menu_put(23, 6, "The original game files are needed: put them in gamefiles/mm1 and", 0x08);
     menu_put(24, 6, "gamefiles/mm3 next to the program, or give their folders when starting it.", 0x08);
@@ -507,6 +653,16 @@ static int start_game(Game *g)
     return 1;
 }
 
+/* Enter, Start or a tap on an entry of the game list */
+static void menu_activate(int k)
+{
+#ifdef __ANDROID__
+    if (k == NGAMES) { folder_pick(); return; }
+    if (folder_copying()) return;       /* not while its files are being copied */
+#endif
+    if (k < NGAMES && games[k].dir[0]) start_game(&games[k]);
+}
+
 /* ---------------- the frame loop ----------------
  * While a game runs, the machine calls game_frame() at the end of every frame, wherever the
  * game is (deep in converted C that never returns to us, too). It shows the frame, plays its
@@ -528,12 +684,13 @@ static void handle_events(void)
             touch_event(&ev.tfinger, ev.type == SDL_FINGERDOWN, ev.type == SDL_FINGERUP);
             if (!cur && ev.type == SDL_FINGERDOWN) {
                 /* the game list: tap a game to play it */
-                int w, h; float lx, ly;
+                int w, h, lw, lh; float lx, ly;
                 SDL_GetWindowSize(win, &w, &h);
+                SDL_RenderGetLogicalSize(ren, &lw, &lh);
                 SDL_RenderWindowToLogical(ren, (int)(ev.tfinger.x * w), (int)(ev.tfinger.y * h), &lx, &ly);
-                int row = (int)(ly * 400 / 480 / 16);
-                for (int k = 0; k < NGAMES; k++)
-                    if (row == 9 + k * 2 && games[k].dir[0]) { sel = k; start_game(&games[k]); }
+                int row = (int)(ly * 400 / (lh ? lh : 480) / 16);
+                for (int k = 0; k < MENU_N; k++)
+                    if (row == 9 + k * 2) { sel = k; menu_activate(k); }
             }
             break;
         case SDL_CONTROLLERDEVICEADDED: pad_open(); break;
@@ -543,9 +700,9 @@ static void handle_events(void)
         case SDL_CONTROLLERBUTTONDOWN:
             if (!cur) {
                 int b = ev.cbutton.button;
-                if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) sel = (sel + NGAMES - 1) % NGAMES;
-                if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) sel = (sel + 1) % NGAMES;
-                if ((b == SDL_CONTROLLER_BUTTON_START || b == SDL_CONTROLLER_BUTTON_A) && games[sel].dir[0]) start_game(&games[sel]);
+                if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) sel = (sel + MENU_N - 1) % MENU_N;
+                if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) sel = (sel + 1) % MENU_N;
+                if (b == SDL_CONTROLLER_BUTTON_START || b == SDL_CONTROLLER_BUTTON_A) menu_activate(sel);
                 if (b == SDL_CONTROLLER_BUTTON_BACK) quit = 1;
             }
             break;
@@ -560,9 +717,9 @@ static void handle_events(void)
             if (down && s == SDL_SCANCODE_F12) { cur = NULL; break; }
             if (!cur) {
                 if (!down) break;
-                if (s == SDL_SCANCODE_UP) sel = (sel + NGAMES - 1) % NGAMES;
-                if (s == SDL_SCANCODE_DOWN) sel = (sel + 1) % NGAMES;
-                if (s == SDL_SCANCODE_RETURN && games[sel].dir[0]) start_game(&games[sel]);
+                if (s == SDL_SCANCODE_UP) sel = (sel + MENU_N - 1) % MENU_N;
+                if (s == SDL_SCANCODE_DOWN) sel = (sel + 1) % MENU_N;
+                if (s == SDL_SCANCODE_RETURN) menu_activate(sel);
                 if (s == SDL_SCANCODE_ESCAPE) quit = 1;
                 break;
             }
@@ -650,6 +807,12 @@ int main(int argc, char **argv)
     }
     for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--touch")) touch_on = 1;
     for (int k = 0; k < NGAMES; k++) if (games[k].dir[0]) { sel = k; break; }
+#ifdef __ANDROID__
+    /* no games yet (the first start): ask for their folder straight away */
+    int any = 0;
+    for (int k = 0; k < NGAMES; k++) any |= games[k].dir[0] != 0;
+    if (!any) { sel = NGAMES; folder_pick(); }
+#endif
     /* a game named on the command line (mm1 or mm3) starts right away */
     for (int i = 1; i < argc; i++) for (int k = 0; k < NGAMES; k++)
         if (!strcmp(argv[i], games[k].id) && games[k].dir[0]) { sel = k; start_game(&games[k]); }
@@ -667,6 +830,10 @@ int main(int argc, char **argv)
             cur = NULL;                 /* F12, quit, or the game went back to DOS */
             continue;
         }
+#ifdef __ANDROID__
+        if (folder_poll(argc, argv))
+            for (int k = 0; k < NGAMES; k++) if (games[k].dir[0]) { sel = k; break; }
+#endif
         present();
         handle_events();
     }

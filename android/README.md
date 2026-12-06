@@ -4,7 +4,7 @@ Android
 The same client as on the PC (`client/main.c`), built with SDL2 for Android, with touch controls
 (d-pad, jump, fire, Esc, Enter) and gamepads.
 
-Build (needs the Android SDK and NDK, Java 17 and Gradle 8):
+Build (needs the Android SDK (platform 34) and NDK, Java 17 or newer and Gradle 8):
 
 ```
 ./fetch-sdl.sh
@@ -15,6 +15,19 @@ gradle assembleDebug
 The APK is `app/build/outputs/apk/debug/app-debug.apk`. CI builds it on every push (the
 `android` job; download it from the run's artifacts).
 
-The game files are not included. After installing, start the app once, then copy your game
-folders to `Android/data/io.github.mmdosduo/files/mm1` and `.../files/mm3` on the phone
-(over USB, or with a file manager that can reach that folder).
+The game files are not included. On the first start (and whenever no game is found) the app
+opens Android's folder picker: pick the folder that holds your game files, or a folder with
+both games in it (each game's folder is found up to two levels down, by its `MM.EXE` or
+`MM3.EXE`; names in any letter case). No storage permission is asked for. The app copies what
+each game reads into its own storage (`files/mm1`: MM.EXE, *.FRM, *.BLK, *.BIN, *.SCN, *.STA;
+`files/mm3`: MM3.EXE, *.VFR, *.ZBL, *.ZSC, *.STA) and remembers the folder. To change it later,
+use "Pick the game folder..." in the game list.
+
+The folder picker and the copy are Java (`MainActivity.java`), called from the game list in
+`client/main.c` through JNI; when the copy is done, the C side looks for the games again.
+
+Copying the game folders to `Android/data/io.github.mmdosduo/files/mm1` and `.../files/mm3` by
+hand (over USB, or with a file manager that can reach that folder) still works too.
+
+On screen, the touch controls are labelled: arrows on the d-pad, JUMP, FIRE, ESC and ENTER. To
+see them on the PC: `mmdos-duo mm3 --touch`.
