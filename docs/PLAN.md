@@ -14,5 +14,9 @@ Plan
 5. **One client** - working (`client/`): all C, built without the 8086 interpreter (the emulated PC's memory,
    registers, video, timer and DOS files remain, and the cost tables pace it); next, pace CGA by frames. Shared platform code on SDL2 (window, EGA/CGA/Tandy/VGA picture, PC speaker sound,
    input, timing, file loading), each game's logic on top, pick the game at start.
-6. **Enhancements** - gamepad and remapping, scaling and filters, full screen, Steam Deck,
-   Android (touch controls, folder picker), quality of life options, all off by default.
+6. **Enhancements** - all off by default. Done: gamepad and remapping, full screen, Android (touch
+   controls, folder picker), a settings menu (F12, Back, MENU; the game waits; saved to the ini),
+   an OpenGL renderer (GL 2.1 / GLES 2, SDL_Renderer fallback) with Display (4:3, stretch,
+   integer), screen filters (LCD, CRT, CRT curved, scanlines, xBR), colour looks and brightness,
+   and the PC speaker as a band-limited square with optional speaker tone, soft tone, stereo
+   width, reverb and bass boost. Next: Steam Deck, more quality of life options.

@@ -54,18 +54,51 @@ game straight away.
 | Move | arrows | d-pad, left stick |
 | Jump | J | A |
 | Fire | Space | B, X |
-| Enter / Esc | Enter / Esc | Start / Back |
+| Enter / Esc | Enter / Esc | Start / Y |
 | Game speed | F1 / F2 | |
 | Full screen | F11, Alt+Enter | |
-| Back to the game list | F12 | |
+| Settings, and back to the game list | F12 | Back (Select) |
 
-On a touch screen (always on Android) a d-pad, jump and fire buttons, and Esc and Enter appear
+On a touch screen (always on Android) a d-pad, jump and fire buttons, Esc, Enter and MENU appear
 over the game. Android: see [android/README.md](android/README.md); CI builds the APK.
 
 The keyboard and the gamepad also work the PC joystick, so the games' own "Joystick ON" setting
-plays the same (then fire, not Enter, picks a stage). Extra keys, gamepad buttons, square
-pixels, whole-number scaling and the volume can be set in `mmdos-duo.ini`, see
-[client/mmdos-duo.ini.example](client/mmdos-duo.ini.example).
+plays the same (then fire, not Enter, picks a stage). Extra keys and gamepad buttons can be set
+in `mmdos-duo.ini`, see [client/mmdos-duo.ini.example](client/mmdos-duo.ini.example).
+
+### Settings
+
+F12, Back (Select) on a gamepad, or MENU on the touch controls opens the settings, in a game or
+on the game list. The game waits while they are open. Up and Down pick, Left and Right (or Enter,
+or a tap) change; Esc, B or F12 closes. They are saved to `mmdos-duo.ini` (`[video]` and
+`[sound]`). Everything is as on DOS by default.
+
+- Display: Default (4:3, as on a monitor of the time), Stretch (fill the window) or Integer
+  (whole multiples of 320x240, sharp, with borders); Aspect: 4:3 or Square pixels
+- Full screen (PC)
+- Screen filter: Off, LCD, CRT, CRT curved, Scanlines or Smooth (xBR). Off is a sharp scale:
+  square pixels, smoothed only where a pixel edge falls between two screen pixels
+- Color: Default, Vivid, Warm, Cool, Cinematic or Muted; Brightness
+- Volume
+- Speaker tone: a small speaker's gentle low pass
+- Soft tone: the square rounded toward a warmer, rounder wave
+- Stereo: width from a light chorus
+- Reverb: Off, Low, Medium or High
+- Bass boost
+- Reset to defaults, Back to the game list, Quit (PC)
+
+The picture is drawn with OpenGL 2.1 (OpenGL ES 2 on Android). Without it (no driver, or
+`opengl = 0`) the client falls back to SDL's own renderer: the same picture, colour looks and
+brightness, but no screen filters. The PC speaker is made as a band-limited square (each edge
+placed between samples exactly, no aliasing), the same square as on DOS without the whistles
+that used to fold back from above 22 kHz; `bandlimit = 0` brings back the plain square.
+
+For tests: `--frames N` quits after N frames, `--shot file.bmp` saves the last frame as shown
+(screen filter, colour, touch controls and settings included), `--script file` plays key presses
+(`<frame> down|up|tap <key>`; the key `menu` opens the settings), `--wav file.wav` writes the
+sound, `--ini file` uses (and saves to) that ini, `--touch` shows the touch controls.
+`MMDOS_DUMP_SHADERS=dir` writes every shader as OpenGL ES sees it, and `tools/check_shaders.sh`
+checks them with glslangValidator.
 
 Converting to C
 ---------------
@@ -102,7 +135,7 @@ Layout
 |---|---|
 | `decomp/mm1`, `decomp/mm3` | The games' assembly source, and the EXEPACK stub each EXE carries; `decomp/mm1/overlays` MM1's stage overlays |
 | `decomp/masm.inc` | Macros so NASM writes the same encodings MASM did |
-| `client/` | The SDL2 program that plays both games |
+| `client/` | The SDL2 program that plays both games: `main.c` (games, input, frame loop, ini), `render.c` (OpenGL picture and screen filters, or SDL_Renderer), `sound.c` (PC speaker sound), `menu.c` (settings) |
 | `android/` | The same program as an Android app (Gradle, SDL2) |
 | `game/` | The games converted to C (`game/mm1`, `game/mm3`) |
 | `rig/` | Test rig: an 8086 PC in C that runs the original games and checks the C against them; the client uses its PC without the interpreter (`cpu.c`) |
@@ -119,3 +152,16 @@ License
 
 The project's own code and tools are MIT, see [LICENSE](LICENSE). The games remain the property of their rights holders.
 The client's text font is drawn from DejaVu Sans Mono, see [client/FONT-LICENSE](client/FONT-LICENSE).
+
+Credits
+-------
+
+The renderer, the screen filters as used here, the colour looks and the settings menu follow
+the port of [Operation Carnage](https://github.com/wootbeer/opcarnagedecomp) by the same author. Screen filters
+(`client/screen_filters.h`, with their notices):
+
+- LCD3x, by Gigaherz (public domain)
+- CRT, by Timothy Lottes (public domain)
+- xBR-lv2, by Hyllian (MIT, see [licenses/xBR-lv2-MIT.txt](licenses/xBR-lv2-MIT.txt))
+
+The reverb follows Freeverb, by Jezar at Dreampoint (public domain).

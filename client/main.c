@@ -9,15 +9,21 @@
  * folder picker, MainActivity.java, copies them) and its external files folder.
  *
  * Keys: the games' own (arrows, Space fire, J jump, Enter, F1/F2 speed). Gamepad: d-pad or
- * left stick, A jump, B or X fire, Start Enter, Back Esc. Both also work the PC joystick, so
+ * left stick, A jump, B or X fire, Start Enter, Y Esc. Both also work the PC joystick, so
  * the games' Joystick ON setting plays the same.
- * Client keys: F11 or Alt+Enter full screen, F12 back to the game list.
+ * Client keys: F11 or Alt+Enter full screen, F12 (or Back on a gamepad, MENU on the touch
+ * controls) the settings (menu.c), which also lead back to the game list. The game waits while
+ * they are open.
  *
- * Options go in mmdos-duo.ini next to the program or in the current folder (see config_load).
+ * The picture: render.c (OpenGL with screen filters, or plain SDL_Renderer); the sound:
+ * sound.c. Options go in mmdos-duo.ini next to the program or in the current folder (see
+ * config_load); the settings menu saves to it.
  *
- * For tests: --frames N quits after N frames, --shot file.bmp saves the last picture, --touch
- * shows the touch controls,
- * --script file plays key presses as the rig does ("<frame> down|up|tap <key>", frames of the game).
+ * For tests: --frames N quits after N frames, --shot file.bmp saves the last picture as shown
+ * (screen filter, colour look, touch controls and settings menu included), --touch shows the
+ * touch controls, --ini file uses that ini (and saves to it), --wav file.wav writes the sound,
+ * --script file plays key presses as the rig does ("<frame> down|up|tap <key>", frames of the
+ * game; the key "menu" opens the settings).
  */
 #include <SDL.h>
 #include <stdio.h>
@@ -29,6 +35,7 @@
 #include "../game/lift.h"
 #include "../rig/pc.h"
 #include "font8x16.h"
+#include "client.h"
 
 
 /* ---------------- the games ---------------- */
@@ -153,52 +160,6 @@ static int folder_poll(int argc, char **argv)
 }
 #endif
 
-/* ---------------- sound: the PC speaker as a square wave ---------------- */
-#define RATE 44100
-typedef struct { double us; int on; uint16_t div; } SpkEv;
-static SpkEv spk_ev[4096];
-static int spk_n;
-static int spk_on; static uint16_t spk_div;
-static double spk_phase, spk_t0, spk_frac;
-static SDL_AudioDeviceID audio;
-static int volume = 3000;               /* of 32767 */
-
-static long spk_total;
-static void on_speaker(double us, int on, uint16_t div)
-{
-    spk_total++;
-    if (spk_n < (int)(sizeof spk_ev / sizeof spk_ev[0])) spk_ev[spk_n++] = (SpkEv){ us, on, div };
-}
-
-/* make the samples for the machine time [spk_t0, t1) and queue them */
-static void sound_flush(double t1)
-{
-    static int16_t buf[RATE / 10];
-    double n_exact = (t1 - spk_t0) * RATE / 1e6 + spk_frac;
-    int n = (int)n_exact;
-    spk_frac = n_exact - n;
-    if (n > (int)(sizeof buf / sizeof buf[0])) n = sizeof buf / sizeof buf[0];
-    int e = 0;
-    for (int i = 0; i < n; i++) {
-        double t = spk_t0 + (double)i * 1e6 / RATE;
-        while (e < spk_n && spk_ev[e].us <= t) { spk_on = spk_ev[e].on; spk_div = spk_ev[e].div; e++; }
-        double f = spk_div ? 1193182.0 / spk_div : 1193182.0 / 65536;
-        int16_t v = 0;
-        if (spk_on && f < 20000) {
-            spk_phase += f / RATE;
-            spk_phase -= floor(spk_phase);
-            v = spk_phase < 0.5 ? volume : -volume;
-        }
-        buf[i] = v;
-    }
-    while (e < spk_n) { spk_on = spk_ev[e].on; spk_div = spk_ev[e].div; e++; }
-    spk_n = 0;
-    spk_t0 = t1;
-    if (!audio) return;
-    if (SDL_GetQueuedAudioSize(audio) > RATE / 5 * 2) SDL_ClearQueuedAudio(audio);     /* keep the lag short */
-    SDL_QueueAudio(audio, buf, n * 2);
-}
-
 /* ---------------- keyboard: SDL to PC scancodes (set 1) ---------------- */
 static uint8_t pc_scancode(SDL_Scancode s)
 {
@@ -229,8 +190,10 @@ static uint8_t pc_scancode(SDL_Scancode s)
     }
 }
 
-/* ---------------- test scripts: "<frame> down|up|tap <key>" ---------------- */
+/* ---------------- test scripts: "<frame> down|up|tap <key>" ----------------
+ * key "menu" opens (or closes) the settings at that frame, whatever the action */
 typedef struct { long frame; uint8_t code; } ScriptEv;
+#define SCRIPT_MENU 0xFF
 static ScriptEv script[1024];
 static int nscript;
 
@@ -248,6 +211,7 @@ static void load_script(const char *path)
         if (line[0] == '#' || sscanf(line, "%ld %15s %31s", &fr, act, key) != 3) continue;
         int sc = 0;
         for (int i = 0; names[i].name; i++) if (!strcmp(names[i].name, key)) sc = names[i].sc;
+        if (!strcmp(key, "menu")) { script[nscript++] = (ScriptEv){ fr, SCRIPT_MENU }; continue; }
         if (!sc) continue;
         if (!strcmp(act, "tap")) { script[nscript++] = (ScriptEv){ fr, (uint8_t)sc }; script[nscript++] = (ScriptEv){ fr + 8, (uint8_t)(sc | 0x80) }; }
         else script[nscript++] = (ScriptEv){ fr, (uint8_t)(!strcmp(act, "down") ? sc : sc | 0x80) };
@@ -260,13 +224,14 @@ enum { PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_JUMP, PAD_FIRE, PAD_START, PAD
 static const uint8_t pad_key[PAD_N] = { 72, 80, 75, 77, 36, 57, 28, 1 };
 static int pad_held[PAD_N];
 static int key_held[PAD_N];             /* the same controls held on the keyboard */
+static uint8_t sc_down[128];            /* the scancodes the game has seen go down and not up */
 static SDL_GameController *pad;
 /* which buttons do what: up to 3 each (SDL_CONTROLLER_BUTTON_INVALID = none) */
 static int pad_btn[PAD_N][3] = {
     { SDL_CONTROLLER_BUTTON_DPAD_UP, -1, -1 }, { SDL_CONTROLLER_BUTTON_DPAD_DOWN, -1, -1 },
     { SDL_CONTROLLER_BUTTON_DPAD_LEFT, -1, -1 }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, -1, -1 },
     { SDL_CONTROLLER_BUTTON_A, -1, -1 }, { SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, -1 },
-    { SDL_CONTROLLER_BUTTON_START, -1, -1 }, { SDL_CONTROLLER_BUTTON_BACK, -1, -1 },
+    { SDL_CONTROLLER_BUTTON_START, -1, -1 }, { SDL_CONTROLLER_BUTTON_Y, -1, -1 },
 };
 static int pad_pressed(int b)
 {
@@ -280,6 +245,7 @@ static void pad_set(int b, int down)
     if (pad_held[b] == down) return;
     pad_held[b] = down;
     key_event(down ? pad_key[b] : pad_key[b] | 0x80);
+    sc_down[pad_key[b]] = (uint8_t)down;
 }
 
 /* the PC joystick follows the gamepad and the keyboard, so the games' Joystick ON setting
@@ -297,6 +263,25 @@ static void key_track(uint8_t code)
 }
 
 static int touch_held[PAD_N];           /* the on-screen controls */
+
+/* a key press or release for the game, from the keyboard or a script */
+static void game_key(uint8_t code)
+{
+    key_event(code);
+    key_track(code);
+    sc_down[code & 0x7F] = !(code & 0x80);
+}
+
+/* the settings open: the game lets go of everything held */
+static void release_all(void)
+{
+    for (int c = 1; c < 128; c++) if (sc_down[c]) key_event((uint8_t)(c | 0x80));
+    memset(sc_down, 0, sizeof sc_down);
+    memset(pad_held, 0, sizeof pad_held);
+    memset(key_held, 0, sizeof key_held);
+    memset(touch_held, 0, sizeof touch_held);
+    joystick_update();
+}
 
 static void pad_poll(void)
 {
@@ -330,14 +315,45 @@ static void pad_open(void)
  *   [pad]             gamepad buttons, by SDL name (a b x y back start leftshoulder ...), up to 3
  *   jump = a
  *   fire = b, x
- *   [video]
+ *   [video]           (the settings menu writes these)
+ *   display = default default (4:3 or square pixels, as aspect says), stretch or integer
  *   aspect = 4:3      4:3 as on a monitor of the time, or 1:1 for square pixels
- *   integer = 0       1 = scale by whole numbers only (sharper, with borders)
+ *   integer = 0       1 = scale by whole numbers only (the same as display = integer)
+ *   fullscreen = 0
+ *   filter = off      off, lcd, crt, crt-curved, scanlines, xbr (needs OpenGL)
+ *   color = default   default, vivid, warm, cool, cinematic, muted
+ *   brightness = 100  50 to 150
+ *   opengl = 1        0 = the plain SDL_Renderer picture (no screen filters)
  *   [sound]
  *   volume = 10       0 to 100
+ *   speaker = 0       1 = a small speaker's gentle low pass
+ *   soft = 0          1 = the square rounded toward a warmer wave
+ *   stereo = 0        1 = stereo width (chorus)
+ *   reverb = off      off, low, medium, high
+ *   bass = 0          1 = bass boost
+ *   bandlimit = 1     0 = the plain square, edges on whole samples (as before)
  */
 static uint8_t key_map[SDL_NUM_SCANCODES];      /* SDL key -> game scancode, 0 = the usual */
-static int aspect_square, integer_scale;
+static int pad_back_free = 1;           /* Back opens the settings unless [pad] gives it a control */
+
+const ClientSettings cfg_defaults = {
+    DISPLAY_DEFAULT, 0, 0, FILTER_OFF, LOOK_DEFAULT, 100, 1,
+    10, 0, 0, 0, REVERB_OFF, 0, 1,
+};
+ClientSettings cfg_now = {
+    DISPLAY_DEFAULT, 0, 0, FILTER_OFF, LOOK_DEFAULT, 100, 1,
+    10, 0, 0, 0, REVERB_OFF, 0, 1,
+};
+const char *const cfg_filter_names[FILTER_COUNT] = { "Off", "LCD", "CRT", "CRT curved", "Scanlines", "Smooth (xBR)" };
+const char *const cfg_look_names[LOOK_COUNT] = { "Default", "Vivid", "Warm", "Cool", "Cinematic", "Muted" };
+const char *const cfg_display_names[DISPLAY_COUNT] = { "Default", "Stretch", "Integer" };
+const char *const cfg_reverb_names[REVERB_COUNT] = { "Off", "Low", "Medium", "High" };
+/* their names in the ini */
+static const char *const cfg_filter_keys[FILTER_COUNT] = { "off", "lcd", "crt", "crt-curved", "scanlines", "xbr" };
+static const char *const cfg_look_keys[LOOK_COUNT] = { "default", "vivid", "warm", "cool", "cinematic", "muted" };
+static const char *const cfg_display_keys[DISPLAY_COUNT] = { "default", "stretch", "integer" };
+static const char *const cfg_reverb_keys[REVERB_COUNT] = { "off", "low", "medium", "high" };
+static char cfg_path[1100];             /* the ini read, and written by the settings menu */
 
 static char *trim(char *t)
 {
@@ -354,15 +370,38 @@ static int control_index(const char *name)
     return -1;
 }
 
+/* a name from the list (any case) or its number; def if neither */
+static int cfg_pick(const char *v, const char *const *keys, int n, int def)
+{
+    for (int i = 0; i < n; i++) if (!SDL_strcasecmp(v, keys[i])) return i;
+    if (*v >= '0' && *v <= '9') { int i = atoi(v); return i < n ? i : def; }
+    return def;
+}
+
+static int cfg_clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* where the ini is: --ini, else next to the program, else the current folder (Android: the
+   app's own files). If there is none yet, the settings menu writes it to the first of those. */
+static void cfg_find(const char *given)
+{
+    if (given) { snprintf(cfg_path, sizeof cfg_path, "%s", given); return; }
+#ifdef __ANDROID__
+    const char *in = SDL_AndroidGetInternalStoragePath();
+    snprintf(cfg_path, sizeof cfg_path, "%s/mmdos-duo.ini", in ? in : ".");
+#else
+    char *base = SDL_GetBasePath();
+    snprintf(cfg_path, sizeof cfg_path, "%smmdos-duo.ini", base ? base : "");
+    SDL_free(base);
+    if (!file_exists(cfg_path) && file_exists("mmdos-duo.ini")) snprintf(cfg_path, sizeof cfg_path, "mmdos-duo.ini");
+#endif
+}
+
 static void config_load(void)
 {
-    char *base = SDL_GetBasePath(), path[1100];
-    snprintf(path, sizeof path, "%smmdos-duo.ini", base ? base : "");
-    SDL_free(base);
-    FILE *f = fopen(path, "r");
-    if (!f) f = fopen("mmdos-duo.ini", "r");
+    FILE *f = fopen(cfg_path, "r");
     if (!f) return;
     char line[256], sect[32] = "";
+    int display_set = 0;
     while (fgets(line, sizeof line, f)) {
         char *t = trim(line);
         if (*t == '#' || *t == ';' || !*t) continue;
@@ -384,28 +423,140 @@ static void config_load(void)
             }
             if (n) while (n < 3) pad_btn[c][n++] = -1;
         } else if (!SDL_strcasecmp(sect, "video")) {
-            if (!SDL_strcasecmp(k, "aspect")) aspect_square = !strcmp(v, "1:1");
-            if (!SDL_strcasecmp(k, "integer")) integer_scale = atoi(v) != 0;
+            ClientSettings *s = &cfg_now;
+            if (!SDL_strcasecmp(k, "aspect")) s->square = !strcmp(v, "1:1");
+            if (!SDL_strcasecmp(k, "integer") && !display_set && atoi(v)) s->display = DISPLAY_INTEGER;
+            if (!SDL_strcasecmp(k, "display")) { s->display = cfg_pick(v, cfg_display_keys, DISPLAY_COUNT, 0); display_set = 1; }
+            if (!SDL_strcasecmp(k, "fullscreen")) s->fullscreen = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "filter")) s->filter = cfg_pick(v, cfg_filter_keys, FILTER_COUNT, 0);
+            if (!SDL_strcasecmp(k, "color")) s->look = cfg_pick(v, cfg_look_keys, LOOK_COUNT, 0);
+            if (!SDL_strcasecmp(k, "brightness")) s->brightness = cfg_clamp(atoi(v), 50, 150);
+            if (!SDL_strcasecmp(k, "opengl")) s->opengl = atoi(v) != 0;
         } else if (!SDL_strcasecmp(sect, "sound")) {
-            if (!SDL_strcasecmp(k, "volume")) { int p = atoi(v); volume = (p < 0 ? 0 : p > 100 ? 100 : p) * 300; }
+            ClientSettings *s = &cfg_now;
+            if (!SDL_strcasecmp(k, "volume")) s->volume = cfg_clamp(atoi(v), 0, 100);
+            if (!SDL_strcasecmp(k, "speaker")) s->speaker = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "soft")) s->soft = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "stereo")) s->stereo = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "reverb")) s->reverb = cfg_pick(v, cfg_reverb_keys, REVERB_COUNT, 0);
+            if (!SDL_strcasecmp(k, "bass")) s->bass = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "bandlimit")) s->bandlimit = atoi(v) != 0;
         }
     }
     fclose(f);
+    for (int c = 0; c < PAD_N; c++)
+        for (int n = 0; n < 3; n++) if (pad_btn[c][n] == SDL_CONTROLLER_BUTTON_BACK) pad_back_free = 0;
+}
+
+/* the settings menu's keys, as they go in the ini */
+typedef struct { const char *sect, *key; char val[24]; int done; } CfgKey;
+
+static int cfg_keys(CfgKey *k)
+{
+    const ClientSettings *s = &cfg_now;
+    int n = 0;
+#define CFG_PUT(sec, name, ...) do { k[n].sect = sec; k[n].key = name; k[n].done = 0; snprintf(k[n].val, sizeof k[n].val, __VA_ARGS__); n++; } while (0)
+    CFG_PUT("video", "display", "%s", cfg_display_keys[cfg_clamp(s->display, 0, DISPLAY_COUNT - 1)]);
+    CFG_PUT("video", "aspect", "%s", s->square ? "1:1" : "4:3");
+    CFG_PUT("video", "integer", "%d", s->display == DISPLAY_INTEGER);
+    CFG_PUT("video", "fullscreen", "%d", s->fullscreen);
+    CFG_PUT("video", "filter", "%s", cfg_filter_keys[cfg_clamp(s->filter, 0, FILTER_COUNT - 1)]);
+    CFG_PUT("video", "color", "%s", cfg_look_keys[cfg_clamp(s->look, 0, LOOK_COUNT - 1)]);
+    CFG_PUT("video", "brightness", "%d", s->brightness);
+    CFG_PUT("sound", "volume", "%d", s->volume);
+    CFG_PUT("sound", "speaker", "%d", s->speaker);
+    CFG_PUT("sound", "soft", "%d", s->soft);
+    CFG_PUT("sound", "stereo", "%d", s->stereo);
+    CFG_PUT("sound", "reverb", "%s", cfg_reverb_keys[cfg_clamp(s->reverb, 0, REVERB_COUNT - 1)]);
+    CFG_PUT("sound", "bass", "%d", s->bass);
+#undef CFG_PUT
+    return n;
+}
+
+/* write the settings into the ini: lines for keys already there are changed, missing ones
+   go after the last setting of their section (or a new section at the end); everything else
+   (comments, [keys], [pad], other settings) stays as it was */
+void cfg_save(void)
+{
+    CfgKey keys[16];
+    int nk = cfg_keys(keys);
+    static char lines[512][256];
+    int nl = 0;
+    FILE *f = fopen(cfg_path, "r");
+    if (f) {
+        while (nl < 512 && fgets(lines[nl], sizeof lines[nl], f)) {
+            size_t len = strlen(lines[nl]);
+            if (len && lines[nl][len - 1] != '\n' && len < sizeof lines[nl] - 1) strcat(lines[nl], "\n");
+            nl++;
+        }
+        fclose(f);
+    }
+    /* each line's section, and the last setting (or the header) of each section */
+    static char line_sect[512][32];
+    int ins_after[512];
+    char sect[32] = "";
+    for (int i = 0; i < nl; i++) {
+        char buf[256];
+        memcpy(buf, lines[i], sizeof buf);
+        char *t = trim(buf);
+        ins_after[i] = 0;
+        if (*t == '[') {
+            snprintf(sect, sizeof sect, "%s", t + 1);
+            char *e = strchr(sect, ']');
+            if (e) *e = 0;
+        }
+        snprintf(line_sect[i], sizeof line_sect[i], "%s", sect);
+        if (*t == '[' || (*t != '#' && *t != ';' && strchr(t, '='))) {
+            for (int j = i - 1; j >= 0 && !strcmp(line_sect[j], sect); j--) ins_after[j] = 0;
+            ins_after[i] = 1;
+        }
+    }
+    FILE *o = fopen(cfg_path, "w");
+    if (!o) { SDL_Log("cannot write %s", cfg_path); return; }
+    for (int i = 0; i < nl; i++) {
+        char buf[256];
+        memcpy(buf, lines[i], sizeof buf);
+        char *t = trim(buf);
+        char *eq = *t != '#' && *t != ';' && *t != '[' ? strchr(t, '=') : NULL;
+        int replaced = 0;
+        if (eq) {
+            *eq = 0;
+            char *key = trim(t);
+            for (int k = 0; k < nk; k++)
+                if (!SDL_strcasecmp(keys[k].sect, line_sect[i]) && !SDL_strcasecmp(keys[k].key, key)) {
+                    if (!keys[k].done) fprintf(o, "%s = %s\n", keys[k].key, keys[k].val);
+                    keys[k].done = 1;
+                    replaced = 1;
+                }
+        }
+        if (!replaced) fputs(lines[i], o);
+        if (ins_after[i])               /* the section's missing keys after its last setting */
+            for (int k = 0; k < nk; k++)
+                if (!keys[k].done && !SDL_strcasecmp(keys[k].sect, line_sect[i])) { fprintf(o, "%s = %s\n", keys[k].key, keys[k].val); keys[k].done = 1; }
+    }
+    /* sections that were not there */
+    for (int k = 0; k < nk; k++) {
+        if (keys[k].done) continue;
+        fprintf(o, "\n[%s]\n", keys[k].sect);
+        for (int j = k; j < nk; j++)
+            if (!keys[j].done && !strcmp(keys[j].sect, keys[k].sect)) { fprintf(o, "%s = %s\n", keys[j].key, keys[j].val); keys[j].done = 1; }
+    }
+    fclose(o);
 }
 
 static SDL_Window *win;
-static SDL_Renderer *ren;
 
 /* ---------------- touch: on-screen d-pad and buttons ----------------
  * Shown once the screen is touched (always on Android). Left: a d-pad (8 ways). Right: jump and
- * fire. Top middle: Esc and Enter. Places are in window pixels, sized from the window height. */
+ * fire. Top middle: Esc and Enter; top right: MENU (the settings). Places are in output pixels,
+ * sized from the output height; fingers come in 0..1 of the window, which maps to the same. */
 static int touch_on;
 typedef struct { SDL_FingerID id; float x, y; } Finger;
 static Finger fingers[10];
 static int nfingers;
 
 typedef struct { float x, y, r; } Spot;
-static void touch_layout(int w, int h, Spot *dpad, Spot *jump, Spot *fire, Spot *esc, Spot *enter)
+static void touch_layout(int w, int h, Spot *dpad, Spot *jump, Spot *fire, Spot *esc, Spot *enter, Spot *menu)
 {
     float u = h * 0.11f;
     *dpad = (Spot){ u * 2.0f, h - u * 2.0f, u * 1.7f };
@@ -413,6 +564,7 @@ static void touch_layout(int w, int h, Spot *dpad, Spot *jump, Spot *fire, Spot 
     *fire = (Spot){ w - u * 3.2f, h - u * 1.4f, u * 0.8f };
     *esc = (Spot){ w * 0.5f - u * 1.2f, u * 0.6f, u * 0.45f };
     *enter = (Spot){ w * 0.5f + u * 1.2f, u * 0.6f, u * 0.45f };
+    *menu = (Spot){ w - u * 0.9f, u * 0.6f, u * 0.45f };
 }
 
 static int in_spot(Spot s, float x, float y, float slack)
@@ -425,10 +577,11 @@ static int in_spot(Spot s, float x, float y, float slack)
 static void touch_update(void)
 {
     int w, h;
-    SDL_GetWindowSize(win, &w, &h);
-    Spot dp, ju, fi, es, en;
-    touch_layout(w, h, &dp, &ju, &fi, &es, &en);
+    scr_output_size(&w, &h);
+    Spot dp, ju, fi, es, en, me;
+    touch_layout(w, h, &dp, &ju, &fi, &es, &en, &me);
     memset(touch_held, 0, sizeof touch_held);
+    if (smenu_is_open()) return;        /* the fingers are on the settings */
     for (int i = 0; i < nfingers; i++) {
         float x = fingers[i].x * w, y = fingers[i].y * h;
         if (in_spot(dp, x, y, 1.4f)) {
@@ -445,6 +598,16 @@ static void touch_update(void)
     }
 }
 
+/* 1 if a new finger came down on MENU */
+static int touch_on_menu(float fx, float fy)
+{
+    int w, h;
+    scr_output_size(&w, &h);
+    Spot dp, ju, fi, es, en, me;
+    touch_layout(w, h, &dp, &ju, &fi, &es, &en, &me);
+    return in_spot(me, fx * w, fy * h, 1.5f);
+}
+
 static void touch_event(const SDL_TouchFingerEvent *e, int down, int up)
 {
     touch_on = 1;
@@ -458,10 +621,9 @@ static void touch_event(const SDL_TouchFingerEvent *e, int down, int up)
 
 static void fill_circle(Spot s, Uint8 a)
 {
-    SDL_SetRenderDrawColor(ren, 255, 255, 255, a);
     for (int dy = -(int)s.r; dy <= (int)s.r; dy++) {
         float half = sqrtf(s.r * s.r - (float)(dy * dy));
-        SDL_RenderDrawLineF(ren, s.x - half, s.y + dy, s.x + half, s.y + dy);
+        olay_rect(s.x - half, s.y + dy, 2 * half, 1, 255, 255, 255, a);
     }
 }
 
@@ -473,24 +635,8 @@ static void touch_label(float x, float y, const char *t, int s, Uint8 a)
     int n = (int)strlen(t);
     float x0 = floorf(x - n * 4 * s), y0 = floorf(y - 8 * s), o = (float)(s > 1 ? s / 2 : 1);
     for (int pass = 0; pass < 5; pass++) {
-        if (pass == 4) SDL_SetRenderDrawColor(ren, 255, 255, 255, a);
-        else SDL_SetRenderDrawColor(ren, 0, 0, 0, (Uint8)(a / 2));
-        for (int i = 0; i < n; i++) {
-            unsigned char ch = (unsigned char)t[i];
-            if (ch < 32 || ch > 126) continue;
-            for (int r = 0; r < 16; r++) {
-                uint8_t bits = font8x16[ch - 32][r];
-                for (int c = 0; c < 8; c++) {
-                    if (!(bits & (0x80 >> c))) continue;
-                    int c1 = c;                 /* a run of set bits as one rectangle */
-                    while (c1 + 1 < 8 && (bits & (0x80 >> (c1 + 1)))) c1++;
-                    SDL_FRect q = { x0 + (i * 8 + c) * s + off[pass][0] * o, y0 + r * s + off[pass][1] * o,
-                                    (float)((c1 - c + 1) * s), (float)s };
-                    SDL_RenderFillRectF(ren, &q);
-                    c = c1;
-                }
-            }
-        }
+        Uint8 c = pass == 4 ? 255 : 0, al = pass == 4 ? a : (Uint8)(a / 2);
+        olay_text(x0 + off[pass][0] * o, y0 + off[pass][1] * o, t, (float)s, c, c, c, al);
     }
 }
 
@@ -504,37 +650,32 @@ static int touch_label_scale(float w, int n)
 /* a filled triangle pointing dir (0 left, 1 right, 2 up, 3 down), centred on s, s.r its half size */
 static void touch_arrow(Spot s, int dir, Uint8 grey, Uint8 a)
 {
-    SDL_SetRenderDrawColor(ren, grey, grey, grey, a);
     float r = s.r;
     for (float d = -r * 0.5f; d <= r * 0.5f; d += 1.0f) {
-        /* d runs from the base to the tip; the half width shrinks to 0 at the tip */
+        /* d runs from the base to the tip; the half width shrinks to 0 at the tip; one pixel
+           wide lines across */
         float half = r * 0.65f * (r * 0.5f - d) / r;
-        float t0 = d, t1 = -half, t2 = half;
-        float x0, y0, x1, y1;
         switch (dir) {
-        case 0: x0 = x1 = s.x - t0; y0 = s.y + t1; y1 = s.y + t2; break;
-        case 1: x0 = x1 = s.x + t0; y0 = s.y + t1; y1 = s.y + t2; break;
-        case 2: y0 = y1 = s.y - t0; x0 = s.x + t1; x1 = s.x + t2; break;
-        default: y0 = y1 = s.y + t0; x0 = s.x + t1; x1 = s.x + t2; break;
+        case 0: olay_rect(s.x - d, s.y - half, 1, 2 * half, grey, grey, grey, a); break;
+        case 1: olay_rect(s.x + d, s.y - half, 1, 2 * half, grey, grey, grey, a); break;
+        case 2: olay_rect(s.x - half, s.y - d, 2 * half, 1, grey, grey, grey, a); break;
+        default: olay_rect(s.x - half, s.y + d, 2 * half, 1, grey, grey, grey, a); break;
         }
-        SDL_RenderDrawLineF(ren, x0, y0, x1, y1);
     }
 }
 
-static void touch_draw(void)
+/* in a game: the controls; on the game list (touch screens): MENU alone */
+static void touch_draw(int in_game)
 {
     if (!touch_on) return;
     int w, h;
-    SDL_GetRendererOutputSize(ren, &w, &h);
-    int ww, wh;
-    SDL_GetWindowSize(win, &ww, &wh);
-    Spot dp, ju, fi, es, en;
-    touch_layout(w, h, &dp, &ju, &fi, &es, &en);
-    (void)ww; (void)wh;
-    int lw, lh;
-    SDL_RenderGetLogicalSize(ren, &lw, &lh);
-    SDL_RenderSetLogicalSize(ren, 0, 0);
-    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    scr_output_size(&w, &h);
+    Spot dp, ju, fi, es, en, me;
+    touch_layout(w, h, &dp, &ju, &fi, &es, &en, &me);
+    int ss = touch_label_scale(es.r * 1.5f, 5);
+    fill_circle(me, smenu_is_open() ? 150 : 50);
+    touch_label(me.x, me.y, "MENU", ss, 190);
+    if (!in_game || smenu_is_open()) return;
     fill_circle(dp, 40);
     Spot arm[4] = { { dp.x - dp.r * 0.6f, dp.y, dp.r * 0.3f }, { dp.x + dp.r * 0.6f, dp.y, dp.r * 0.3f },
                     { dp.x, dp.y - dp.r * 0.6f, dp.r * 0.3f }, { dp.x, dp.y + dp.r * 0.6f, dp.r * 0.3f } };
@@ -549,14 +690,12 @@ static void touch_draw(void)
     fill_circle(fi, touch_held[PAD_FIRE] ? 150 : 70);
     fill_circle(es, touch_held[PAD_BACK] ? 150 : 50);
     fill_circle(en, touch_held[PAD_START] ? 150 : 50);
-    /* the labels: one size for the two big buttons, one for the two small ones */
-    int sb = touch_label_scale(ju.r * 1.3f, 4), ss = touch_label_scale(es.r * 1.5f, 5);
+    /* the labels: one size for the two big buttons, one for the small ones */
+    int sb = touch_label_scale(ju.r * 1.3f, 4);
     touch_label(ju.x, ju.y, "JUMP", sb, touch_held[PAD_JUMP] ? 250 : 200);
     touch_label(fi.x, fi.y, "FIRE", sb, touch_held[PAD_FIRE] ? 250 : 200);
     touch_label(es.x, es.y, "ESC", ss, touch_held[PAD_BACK] ? 250 : 190);
     touch_label(en.x, en.y, "ENTER", ss, touch_held[PAD_START] ? 250 : 190);
-    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
-    SDL_RenderSetLogicalSize(ren, lw, lh);
 }
 
 /* ---------------- picture ---------------- */
@@ -615,9 +754,10 @@ static void draw_menu(int sel)
         menu_put(10 + NGAMES * 2, len <= 65 ? 15 : (80 - len) / 2, msg, 0x0E);
     }
 #endif
-    menu_put(16, 15, "Enter or Start: play      Esc or Back: quit", 0x07);
-    menu_put(18, 15, "In a game: F12 back here, F11 or Alt+Enter full screen", 0x07);
-    menu_put(20, 15, "Gamepad: A jump, B/X fire, Start = Enter, Back = Esc", 0x07);
+    menu_put(16, 15, "Enter or Start: play      Esc: quit", 0x07);
+    menu_put(18, 15, "F12 or Back: settings (in a game too, and back here)", 0x07);
+    menu_put(19, 15, "F11 or Alt+Enter: full screen", 0x07);
+    menu_put(20, 15, "Gamepad: A jump, B/X fire, Start = Enter, Y = Esc", 0x07);
 #ifdef __ANDROID__
     menu_put(22, 4, "Tap a game to play. The original game files are needed: pick the folder", 0x08);
     menu_put(23, 4, "that holds MM.EXE or MM3.EXE and their files (or a folder with both", 0x08);
@@ -645,10 +785,11 @@ static int start_game(Game *g)
     pc_init(g->dir);
     if (pc_load(exe) || pc_unpack() < 0) { fprintf(stderr, "cannot load %s\n", exe); return 0; }
     lift_init(g->lifted, *g->nlifted, g->code_para, g->data_para, 1, 0, 0);
-    pc_speaker = on_speaker;
-    spk_n = 0; spk_on = 0; spk_t0 = pc_time_us(); spk_frac = 0;
+    pc_speaker = aud_event;
+    aud_reset(pc_time_us());
     memset(pad_held, 0, sizeof pad_held);
     memset(key_held, 0, sizeof key_held);
+    memset(sc_down, 0, sizeof sc_down);
     cur = g;
     return 1;
 }
@@ -666,13 +807,50 @@ static void menu_activate(int k)
 /* ---------------- the frame loop ----------------
  * While a game runs, the machine calls game_frame() at the end of every frame, wherever the
  * game is (deep in converted C that never returns to us, too). It shows the frame, plays its
- * sound, takes input and keeps 60 frames a second; leaving the game unwinds with longjmp. */
-static SDL_Texture *tex_text, *tex_gfx;
-static int sel, quit, fullscreen;
+ * sound, takes input and keeps 60 frames a second; leaving the game unwinds with longjmp.
+ * While the settings are open, game_frame() keeps showing the same frame: the game waits. */
+static int sel, quit;
 static long max_frames, frame;
 static const char *shot;
 static jmp_buf leave;                   /* back to main's loop from inside a game */
 static Uint64 freq, next;
+static int stick_x, stick_y;            /* the left stick in the settings: -1, 0, 1 */
+
+static void set_fullscreen(int on)
+{
+    cfg_now.fullscreen = on;
+    SDL_SetWindowFullscreen(win, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+}
+
+/* F12, Back or MENU: open the settings (letting go of whatever the game holds), or close them */
+static void toggle_settings(void)
+{
+    if (smenu_is_open()) { smenu_close(); return; }
+    if (cur) release_all();
+    smenu_open(cur != NULL);
+}
+
+static void take_requests(void)
+{
+    switch (smenu_take_request()) {
+    case SMENU_TO_LIST: cur = NULL; break;
+    case SMENU_QUIT: quit = 1; break;
+    case SMENU_FULLSCREEN: set_fullscreen(cfg_now.fullscreen); break;
+    default: break;
+    }
+}
+
+/* a tap or click at output pixel (x, y) on the game list */
+static void list_tap(float x, float y)
+{
+    int w, h, px, py, vw, vh;
+    scr_output_size(&w, &h);
+    scr_rect(w, h, &px, &py, &vw, &vh);
+    if (vh <= 0) return;
+    int row = (int)((y - py) * 25 / vh);
+    for (int k = 0; k < MENU_N; k++)
+        if (row == 9 + k * 2) { sel = k; menu_activate(k); }
+}
 
 static void handle_events(void)
 {
@@ -680,41 +858,77 @@ static void handle_events(void)
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
         case SDL_QUIT: quit = 1; break;
-        case SDL_FINGERDOWN: case SDL_FINGERMOTION: case SDL_FINGERUP:
-            touch_event(&ev.tfinger, ev.type == SDL_FINGERDOWN, ev.type == SDL_FINGERUP);
-            if (!cur && ev.type == SDL_FINGERDOWN) {
-                /* the game list: tap a game to play it */
-                int w, h, lw, lh; float lx, ly;
-                SDL_GetWindowSize(win, &w, &h);
-                SDL_RenderGetLogicalSize(ren, &lw, &lh);
-                SDL_RenderWindowToLogical(ren, (int)(ev.tfinger.x * w), (int)(ev.tfinger.y * h), &lx, &ly);
-                int row = (int)(ly * 400 / (lh ? lh : 480) / 16);
-                for (int k = 0; k < MENU_N; k++)
-                    if (row == 9 + k * 2) { sel = k; menu_activate(k); }
+        case SDL_RENDER_DEVICE_RESET: scr_context_restore(); break;     /* Android: the GL context was made again */
+        case SDL_FINGERDOWN: case SDL_FINGERMOTION: case SDL_FINGERUP: {
+            int down = ev.type == SDL_FINGERDOWN;
+            if (down && touch_on_menu(ev.tfinger.x, ev.tfinger.y)) { touch_on = 1; toggle_settings(); touch_event(&ev.tfinger, down, 0); break; }
+            int was_open = smenu_is_open();
+            touch_event(&ev.tfinger, down, ev.type == SDL_FINGERUP);
+            if (!down) break;
+            int w, h;
+            scr_output_size(&w, &h);
+            if (was_open) smenu_tap(ev.tfinger.x * w, ev.tfinger.y * h);
+            else if (!cur) list_tap(ev.tfinger.x * w, ev.tfinger.y * h);   /* the game list: tap a game to play it */
+            break; }
+        case SDL_MOUSEBUTTONDOWN:
+            if (ev.button.which != SDL_TOUCH_MOUSEID && ev.button.button == SDL_BUTTON_LEFT && smenu_is_open()) {
+                int ww, wh, w, h;
+                SDL_GetWindowSize(win, &ww, &wh);
+                scr_output_size(&w, &h);
+                smenu_tap(ev.button.x * (float)w / (ww ? ww : 1), ev.button.y * (float)h / (wh ? wh : 1));
             }
             break;
         case SDL_CONTROLLERDEVICEADDED: pad_open(); break;
         case SDL_CONTROLLERDEVICEREMOVED:
             if (pad && !SDL_GameControllerGetAttached(pad)) { SDL_GameControllerClose(pad); pad = NULL; pad_open(); }
             break;
-        case SDL_CONTROLLERBUTTONDOWN:
+        case SDL_CONTROLLERAXISMOTION:
+            if (smenu_is_open() && (ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX || ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY)) {
+                int v = ev.caxis.value, *st = ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX ? &stick_x : &stick_y;
+                int now = v < -20000 ? -1 : v > 20000 ? 1 : (v > -12000 && v < 12000) ? 0 : *st;
+                if (now != *st && now) {
+                    if (st == &stick_x) smenu_input(now < 0 ? SMENU_LEFT : SMENU_RIGHT);
+                    else smenu_input(now < 0 ? SMENU_UP : SMENU_DOWN);
+                }
+                *st = now;
+            }
+            break;
+        case SDL_CONTROLLERBUTTONDOWN: {
+            int b = ev.cbutton.button;
+            if (smenu_is_open()) {
+                if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) smenu_input(SMENU_UP);
+                if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) smenu_input(SMENU_DOWN);
+                if (b == SDL_CONTROLLER_BUTTON_DPAD_LEFT) smenu_input(SMENU_LEFT);
+                if (b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) smenu_input(SMENU_RIGHT);
+                if (b == SDL_CONTROLLER_BUTTON_A) smenu_input(SMENU_OK);
+                if (b == SDL_CONTROLLER_BUTTON_B || b == SDL_CONTROLLER_BUTTON_START || b == SDL_CONTROLLER_BUTTON_BACK) smenu_input(SMENU_CLOSE);
+                break;
+            }
+            if (b == SDL_CONTROLLER_BUTTON_BACK && pad_back_free) { toggle_settings(); break; }
             if (!cur) {
-                int b = ev.cbutton.button;
                 if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) sel = (sel + MENU_N - 1) % MENU_N;
                 if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) sel = (sel + 1) % MENU_N;
                 if (b == SDL_CONTROLLER_BUTTON_START || b == SDL_CONTROLLER_BUTTON_A) menu_activate(sel);
-                if (b == SDL_CONTROLLER_BUTTON_BACK) quit = 1;
             }
-            break;
+            break; }
         case SDL_KEYDOWN: case SDL_KEYUP: {
             SDL_Scancode s = ev.key.keysym.scancode;
             int down = ev.type == SDL_KEYDOWN;
             if (down && (s == SDL_SCANCODE_F11 || (s == SDL_SCANCODE_RETURN && (ev.key.keysym.mod & KMOD_ALT)))) {
-                fullscreen = !fullscreen;
-                SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+                if (!ev.key.repeat) set_fullscreen(!cfg_now.fullscreen);
                 break;
             }
-            if (down && s == SDL_SCANCODE_F12) { cur = NULL; break; }
+            if (down && s == SDL_SCANCODE_F12) { if (!ev.key.repeat) toggle_settings(); break; }
+            if (smenu_is_open()) {
+                if (!down) break;
+                if (s == SDL_SCANCODE_UP) smenu_input(SMENU_UP);
+                if (s == SDL_SCANCODE_DOWN) smenu_input(SMENU_DOWN);
+                if (s == SDL_SCANCODE_LEFT) smenu_input(SMENU_LEFT);
+                if (s == SDL_SCANCODE_RIGHT) smenu_input(SMENU_RIGHT);
+                if (s == SDL_SCANCODE_RETURN || s == SDL_SCANCODE_KP_ENTER || s == SDL_SCANCODE_SPACE) smenu_input(SMENU_OK);
+                if (s == SDL_SCANCODE_ESCAPE || s == SDL_SCANCODE_BACKSPACE) smenu_input(SMENU_CLOSE);
+                break;
+            }
             if (!cur) {
                 if (!down) break;
                 if (s == SDL_SCANCODE_UP) sel = (sel + MENU_N - 1) % MENU_N;
@@ -725,33 +939,29 @@ static void handle_events(void)
             }
             if (ev.key.repeat) break;
             uint8_t sc = key_map[s] ? key_map[s] : pc_scancode(s);
-            if (sc) { key_event(down ? sc : sc | 0x80); key_track(down ? sc : sc | 0x80); }
+            /* a release only for a key the game saw go down (not the Enter that closed the settings) */
+            if (sc && (down || sc_down[sc])) game_key(down ? sc : sc | 0x80);
             break; }
         }
+        take_requests();
     }
 }
 
 /* draw the game list or the game's screen, then wait for the next 60th of a second */
 static void present(void)
 {
-    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
-    SDL_RenderClear(ren);
     int text = !cur || pc_video_mode() <= 3 || pc_video_mode() == 7;
     if (!cur) draw_menu(sel);
     else if (text) draw_text(pc_mem() + 0xB8000);
     else pc_render(gfx_rgb);
-    if (text) { SDL_UpdateTexture(tex_text, NULL, text_rgb, 640 * 3); SDL_RenderCopy(ren, tex_text, NULL, NULL); }
-    else { SDL_UpdateTexture(tex_gfx, NULL, gfx_rgb, 320 * 3); SDL_RenderCopy(ren, tex_gfx, NULL, NULL); }
-    if (cur) touch_draw();
-    if (max_frames && frame + 1 >= max_frames && shot) {
-        /* the whole window as shown, overlays and all */
-        int w, h;
-        SDL_GetRendererOutputSize(ren, &w, &h);
-        SDL_Surface *sf = SDL_CreateRGBSurfaceWithFormat(0, w, h, 24, SDL_PIXELFORMAT_RGB24);
-        if (sf && SDL_RenderReadPixels(ren, NULL, SDL_PIXELFORMAT_RGB24, sf->pixels, sf->pitch) == 0) SDL_SaveBMP(sf, shot);
-        if (sf) SDL_FreeSurface(sf);
-    }
-    SDL_RenderPresent(ren);
+    if (text) scr_picture(text_rgb, 640, 400);
+    else scr_picture(gfx_rgb, 320, 200);
+    touch_draw(cur != NULL);
+    int w, h;
+    scr_output_size(&w, &h);
+    smenu_draw(w, h);
+    /* the last frame of a test run: the whole output as shown, filters and overlays and all */
+    scr_present(max_frames && frame + 1 >= max_frames && shot ? shot : NULL);
     if (max_frames && ++frame >= max_frames) quit = 1;
     /* 60 frames a second whatever the display does */
     next += freq / 60;
@@ -763,11 +973,19 @@ static void present(void)
 /* a frame of the game has ended */
 static void game_frame(void)
 {
-    sound_flush(pc_time_us());
+    aud_flush(pc_time_us());
     present();
     handle_events();
+    while (smenu_is_open() && cur && !quit) {   /* the settings are open: the game waits */
+        present();
+        handle_events();
+    }
     if (!cur || quit) longjmp(leave, 1);
-    for (int i = 0; i < nscript; i++) if (script[i].frame == (long)pc_frame()) { key_event(script[i].code); key_track(script[i].code); }
+    for (int i = 0; i < nscript; i++)
+        if (script[i].frame == (long)pc_frame()) {
+            if (script[i].code == SCRIPT_MENU) toggle_settings();
+            else game_key(script[i].code);
+        }
     pad_poll();
 }
 
@@ -777,34 +995,30 @@ int main(int argc, char **argv)
         fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return 1;
     }
+    const char *ini = NULL, *wav = NULL;
+    for (int i = 1; i + 1 < argc; i++) {
+        if (!strcmp(argv[i], "--frames")) max_frames = atol(argv[i + 1]);
+        if (!strcmp(argv[i], "--shot")) shot = argv[i + 1];
+        if (!strcmp(argv[i], "--script")) load_script(argv[i + 1]);
+        if (!strcmp(argv[i], "--ini")) ini = argv[i + 1];
+        if (!strcmp(argv[i], "--wav")) wav = argv[i + 1];
+    }
     find_games(argc, argv);
+    cfg_find(ini);
     config_load();
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
-    win = SDL_CreateWindow("mmdos-duo", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                           960, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
-    ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : NULL;
-    if (!ren && win) ren = SDL_CreateRenderer(win, -1, 0);
-    if (!ren) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
-    /* 4:3, as the games were seen on a monitor of the time, or square pixels */
-    SDL_RenderSetLogicalSize(ren, 640, aspect_square ? 400 : 480);
-    SDL_RenderSetIntegerScale(ren, integer_scale ? SDL_TRUE : SDL_FALSE);
-    tex_text = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, 640, 400);
-    tex_gfx = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, 320, 200);
-
-    SDL_AudioSpec want = { 0 }, have;
-    want.freq = RATE; want.format = AUDIO_S16SYS; want.channels = 1; want.samples = 1024;
-    audio = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-    if (audio) SDL_PauseAudioDevice(audio, 0);
+    Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+#ifndef __ANDROID__
+    if (cfg_now.fullscreen) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+#endif
+    win = scr_open("mmdos-duo", 960, 720, flags);
+    if (!win) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+    aud_open();
+    if (wav) aud_wav_open(wav);
     pad_open();
 #ifdef __ANDROID__
     touch_on = 1;
 #endif
 
-    for (int i = 1; i + 1 < argc; i++) {
-        if (!strcmp(argv[i], "--frames")) max_frames = atol(argv[i + 1]);
-        if (!strcmp(argv[i], "--shot")) shot = argv[i + 1];
-        if (!strcmp(argv[i], "--script")) load_script(argv[i + 1]);
-    }
     for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--touch")) touch_on = 1;
     for (int k = 0; k < NGAMES; k++) if (games[k].dir[0]) { sel = k; break; }
 #ifdef __ANDROID__
@@ -824,10 +1038,14 @@ int main(int argc, char **argv)
     while (!quit) {
         if (cur) {
             if (!setjmp(leave)) {
-                for (int i = 0; i < nscript; i++) if (script[i].frame == 0) { key_event(script[i].code); key_track(script[i].code); }
+                for (int i = 0; i < nscript; i++)
+                    if (script[i].frame == 0) {
+                        if (script[i].code == SCRIPT_MENU) toggle_settings();
+                        else game_key(script[i].code);
+                    }
                 while (pc_run_frame()) {}
             }
-            cur = NULL;                 /* F12, quit, or the game went back to DOS */
+            cur = NULL;                 /* back to the list from the settings, quit, or the game went back to DOS */
             continue;
         }
 #ifdef __ANDROID__
@@ -837,9 +1055,11 @@ int main(int argc, char **argv)
         present();
         handle_events();
     }
-    if (max_frames) printf("frames %ld, speaker changes %ld\n", frame, spk_total);
+    smenu_close();                      /* saves changed settings */
+    if (max_frames) printf("frames %ld, speaker changes %ld\n", frame, aud_changes);
     if (pad) SDL_GameControllerClose(pad);
-    if (audio) SDL_CloseAudioDevice(audio);
+    aud_close();
+    scr_close();
     SDL_Quit();
     return 0;
 }
