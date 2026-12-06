@@ -66,6 +66,7 @@ void mm1_explosion_start(uint16_t x, uint16_t y)
         mm1_blast(i)->y = (uint16_t)(y + at_y[i]);
     }
     mm1_sound_start(SND_EXPLODE);
+    sh_sound_at(SND_EXPLODE, x);
 }
 
 // @lift 40FC near plain=mm1_explosion_start
@@ -229,6 +230,7 @@ Mm1Fire mm1_weapon_fire(int k)
         break;
     }
     mm1_sound_start(SND_SHOT);
+    sh_sound_at(SND_SHOT, p->x);
     return f;
 }
 
@@ -564,6 +566,7 @@ void mm1_item_take(uint8_t n)
         if (*e > 0x20) *e = 0x20;
     }
     mm1_sound_start(SND_ITEM);
+    sh_sound_at(SND_ITEM, mm1_player()->x);
 }
 
 // @lift 441A near plain=mm1_item_take
@@ -610,6 +613,7 @@ static int player_touch(void)
     if (touch_kind & TOUCH_ITEM) { mm1_item_take(touch_kind); return TOUCH_TAKEN; }
     if (weapon == 2 && (mm1_shot(0)->flags & OBJ_ACTIVE)) return TOUCH_SHIELDED;
     mm1_sound_start(SND_HURT);
+    sh_sound_at(SND_HURT, p->x);
     p->state = STATE_JUMP;
     p->timer = 0;
     p->flags |= OBJ_HURT;
@@ -636,6 +640,7 @@ static int shot_touch(int k)
     if (!box_touches(obj_box(s))) return TOUCH_MISSED;
     if (!(k == 0 && weapon == 2 && !(touch_kind & TOUCH_THROUGH))) s->flags &= ~OBJ_ACTIVE;
     mm1_sound_start(SND_HIT_ENEMY);
+    sh_sound_at(SND_HIT_ENEMY, s->x);
     touch_damage++;                                 /* (counts the hits now) */
     if (k >= SHOT_COUNT) { touch_damage--; touch_damage |= 0x80; }
     return TOUCH_HURT;

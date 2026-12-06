@@ -747,6 +747,7 @@ static void sonic_spawners_frame(void)
         else if (o->flags & SPAWNED_NEW) {
             o->flags &= ~SPAWNED_NEW;
             ovl_sound(SND_SPAWNED);
+            sh_sound_at(SND_SPAWNED, o->x);
         }
         if (spw->flags & SPAWN_MOVES_X) o->x += o->vx;
         if (spw->flags & SPAWN_MOVES_Y) o->y += o->vy;

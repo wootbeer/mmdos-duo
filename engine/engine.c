@@ -1,6 +1,7 @@
 /* engine.c - loading and running a game, its display frames and its speaker (engine.h) */
 #include "engine.h"
 #include "../rig/pc.h"
+#include "../game/shared/sound.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -12,6 +13,8 @@ static const EngineHost *eng_host;
 static jmp_buf eng_jb;
 static EngContext eng_ctx;
 static FILE *eng_log;
+static FILE *eng_state;                 /* --state: the state trace */
+static unsigned long eng_state_frames;
 static char eng_log_last[200];
 
 const GameModule *eng_game(void) { return eng_cur; }
@@ -38,6 +41,39 @@ static void eng_speaker(double us, int on, uint16_t div)
         }
     }
     eng_audio_speaker(us, on, div, gain);
+    eng_seq_check_speaker(us, on, div);
+}
+
+/* the game's sound, tapped (game/shared/sound.h): the sequencer plays it too (engine/audio).
+   Only reads the game's memory */
+static void eng_sound_tap(int what, uint16_t n, const uint8_t *list, int x)
+{
+    const GameModule *g = eng_cur;
+    double us = eng_clock_us();
+    switch (what) {
+    case SH_TAP_START: {
+        static uint16_t notes[1024];
+        int len = 0;
+        const uint8_t *end = eng_image_mem() + 0x110000;
+        while (len < 1024 && list + 2 * len + 1 < end) {
+            notes[len] = (uint16_t)(list[2 * len] | list[2 * len + 1] << 8);
+            if (!notes[len++]) break;
+        }
+        int kind = g && n < g->nsounds ? g->sound_kinds[n] : ENG_KIND_OTHER;
+        int jingle = g && n < 16 && (g->jingles >> n & 1);
+        eng_seq_start(us, n, notes, len, kind, jingle);
+        break; }
+    case SH_TAP_TICK: eng_seq_tick(us); break;
+    case SH_TAP_STOP: eng_seq_stop(us); break;
+    case SH_TAP_AT:
+        if (g && g->context && g->context->screen_x) {
+            /* the source's place on the screen, 0..319: -1 at the left edge, 1 at the right */
+            int sx = g->context->screen_x(x);
+            eng_seq_at(us, n, (float)(sx - 160) / 160.0f * 0.8f);
+        }
+        break;
+    default: break;
+    }
 }
 
 static void eng_routine(const Lifted *l)
@@ -48,6 +84,9 @@ static void eng_routine(const Lifted *l)
 static void eng_game_frame(void)
 {
     if (eng_cur && eng_cur->context) eng_cur->context->game_frame();
+    if (eng_state && eng_cur && eng_cur->digest)
+        fprintf(eng_state, "%llu %lu %016llX\n", (unsigned long long)eng_clock_frame(), eng_state_frames++,
+                (unsigned long long)eng_cur->digest());
 }
 
 /* the end of a display frame: the screen shown (for the music), then the host */
@@ -101,6 +140,7 @@ int eng_start(const GameModule *g, const char *dir, const EngineHost *host)
     if (g->context) g->context->reset();
     if (g->frame_hook) *g->frame_hook = eng_game_frame;
     lift_enter_hook = eng_routine;
+    sh_sound_tap = eng_sound_tap;
     pc_speaker = eng_speaker;
     eng_clock_on_frame(eng_display_frame);
     eng_audio_reset(eng_clock_us());
@@ -122,6 +162,7 @@ int eng_run(void)
     if (eng_cur && eng_cur->frame_hook) *eng_cur->frame_hook = NULL;
     lift_enter_hook = NULL;
     vtap_hook = NULL;
+    sh_sound_tap = NULL;
     eng_cur = NULL;
     return r == 1;
 }
@@ -142,4 +183,19 @@ void eng_log_close(void)
 {
     if (eng_log) fclose(eng_log);
     eng_log = NULL;
+}
+
+int eng_state_log(const char *path)
+{
+    eng_state = fopen(path, "w");
+    if (!eng_state) { perror(path); return 0; }
+    eng_state_frames = 0;
+    fprintf(eng_state, "# state trace: display-frame game-frame digest\n");
+    return 1;
+}
+
+void eng_state_close(void)
+{
+    if (eng_state) fclose(eng_state);
+    eng_state = NULL;
 }

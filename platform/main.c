@@ -26,7 +26,10 @@
  * touch controls, --ini file uses that ini (and saves to it), --wav file.wav writes the sound,
  * --script file plays key presses as the rig does ("<frame> down|up|tap <key>", frames of the
  * game; the key "menu" opens the settings), --log-context file writes the screen the engine
- * sees (for custom music) and the track playing, at each change, by display frame.
+ * sees (for custom music) and the track playing, at each change, by display frame, --state
+ * file writes the state trace (as rig -S: display frame, game frame, digest at each game frame
+ * end), --seq-check file runs the sound sequencer's self-check (one square voice against the
+ * speaker, event for event) and writes its mismatches and counts.
  */
 #include <SDL.h>
 #include <stdio.h>
@@ -333,6 +336,14 @@ static void pad_open(void)
  *   music_duck = 100  the music's level while an effect sounds, percent (100: no ducking)
  *   music_mute_jingles = 0   1 = the game's jingles (death, boss beaten) silent under a track
  *   music_fade = 1000 the fade between tracks, ms
+ *   enhanced = 0      1 = the Enhanced sound path: the game's sounds played on voices
+ *   channels = 1      voices, 1 to 8: a new sound takes a free one instead of cutting the last
+ *   instruments = 0   1 = each kind of sound its instrument, with envelopes:
+ *   inst_shots = pulse25   square, pulse25, pulse12, triangle, soft (also inst_hits, ...;
+ *                     defaults: shots pulse25, hits square, blasts square, items triangle,
+ *                     menus pulse12, other soft)
+ *   chorus = 0        1 = a detuned second oscillator on each voice
+ *   positional = 0    1 = sounds panned by where their source is on the screen
  *   [music]           tracks for the screens (README, "Custom music"; engine/context.c)
  *   folder = music    where the tracks are (default: music/ next to the program, in the
  *                     current folder or in gamefiles/)
@@ -347,6 +358,9 @@ static int pad_back_free = 1;           /* Back opens the settings unless [pad] 
     .volume = 10, .speaker = 0, .soft = 0, .stereo = 0, .reverb = REVERB_OFF, .bass = 0, .bandlimit = 1, \
     .kind_volume = { 100, 100, 100, 100, 100, 100 }, \
     .music = 0, .music_volume = 70, .music_duck = 100, .music_mute_jingles = 0, .music_fade_ms = 1000, \
+    .enhanced = 0, .channels = 1, .instruments = 0, \
+    .inst = { ENG_INST_PULSE25, ENG_INST_SQUARE, ENG_INST_SQUARE, ENG_INST_TRIANGLE, ENG_INST_PULSE12, ENG_INST_SOFT }, \
+    .chorus = 0, .positional = 0, \
 }
 const ClientSettings cfg_defaults = CFG_DEFAULTS;
 ClientSettings cfg_now = CFG_DEFAULTS;
@@ -469,6 +483,16 @@ static void config_load(void)
             if (!SDL_strcasecmp(k, "music_duck")) s->music_duck = cfg_clamp(atoi(v), 0, 100);
             if (!SDL_strcasecmp(k, "music_mute_jingles")) s->music_mute_jingles = atoi(v) != 0;
             if (!SDL_strcasecmp(k, "music_fade")) s->music_fade_ms = cfg_clamp(atoi(v), 0, 10000);
+            if (!SDL_strcasecmp(k, "enhanced")) s->enhanced = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "channels")) s->channels = cfg_clamp(atoi(v), 1, ENG_MAX_CHANNELS);
+            if (!SDL_strcasecmp(k, "instruments")) s->instruments = atoi(v) != 0;
+            for (int i = 0; i < ENG_KINDS; i++) {
+                char name[32];
+                snprintf(name, sizeof name, "inst_%s", eng_kind_keys[i]);
+                if (!SDL_strcasecmp(k, name)) s->inst[i] = cfg_pick(v, eng_inst_keys, ENG_INST_COUNT, s->inst[i]);
+            }
+            if (!SDL_strcasecmp(k, "chorus")) s->chorus = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "positional")) s->positional = atoi(v) != 0;
         } else if (!SDL_strcasecmp(sect, "music")) {
             if (!SDL_strcasecmp(k, "folder")) snprintf(music_dir, sizeof music_dir, "%s", v);
             else if (n_music_lines < 256) {     /* mapped after music.ini (music_find) */
@@ -514,6 +538,16 @@ static int cfg_keys(CfgKey *k)
     CFG_PUT("sound", "music_duck", "%d", s->music_duck);
     CFG_PUT("sound", "music_mute_jingles", "%d", s->music_mute_jingles);
     CFG_PUT("sound", "music_fade", "%d", s->music_fade_ms);
+    CFG_PUT("sound", "enhanced", "%d", s->enhanced);
+    CFG_PUT("sound", "channels", "%d", s->channels);
+    CFG_PUT("sound", "instruments", "%d", s->instruments);
+    for (int i = 0; i < ENG_KINDS; i++) {
+        static char names[ENG_KINDS][24];
+        snprintf(names[i], sizeof names[i], "inst_%s", eng_kind_keys[i]);
+        CFG_PUT("sound", names[i], "%s", eng_inst_keys[cfg_clamp(s->inst[i], 0, ENG_INST_COUNT - 1)]);
+    }
+    CFG_PUT("sound", "chorus", "%d", s->chorus);
+    CFG_PUT("sound", "positional", "%d", s->positional);
 #undef CFG_PUT
     return n;
 }
@@ -523,7 +557,7 @@ static int cfg_keys(CfgKey *k)
    (comments, [keys], [pad], other settings) stays as it was */
 void cfg_save(void)
 {
-    CfgKey keys[48];
+    CfgKey keys[64];
     int nk = cfg_keys(keys);
     static char lines[512][256];
     int nl = 0;
@@ -1087,7 +1121,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return 1;
     }
-    const char *ini = NULL, *wav = NULL, *log_ctx = NULL;
+    const char *ini = NULL, *wav = NULL, *log_ctx = NULL, *state = NULL, *seq_check = NULL;
     for (int i = 1; i + 1 < argc; i++) {
         if (!strcmp(argv[i], "--frames")) max_frames = atol(argv[i + 1]);
         if (!strcmp(argv[i], "--shot")) shot = argv[i + 1];
@@ -1096,12 +1130,16 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--wav")) wav = argv[i + 1];
         if (!strcmp(argv[i], "--log-context")) log_ctx = argv[i + 1];
         if (!strcmp(argv[i], "--selfcheck-dump")) { selfcheck = 1; selfcheck_dump = argv[i + 1]; }
+        if (!strcmp(argv[i], "--state")) state = argv[i + 1];
+        if (!strcmp(argv[i], "--seq-check")) seq_check = argv[i + 1];
     }
     find_games(argc, argv);
     cfg_find(ini);
     config_load();
     music_find();
     if (log_ctx) eng_log_context(log_ctx);
+    if (state) eng_state_log(state);
+    if (seq_check) eng_seq_check_open(seq_check);
     Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
 #ifndef __ANDROID__
     if (cfg_now.fullscreen) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
@@ -1160,6 +1198,8 @@ int main(int argc, char **argv)
     if (pad) SDL_GameControllerClose(pad);
     aud_close();
     eng_log_close();
+    eng_state_close();
+    if (seq_check) eng_seq_check_close(NULL);
     scr_close();
     SDL_Quit();
     return 0;

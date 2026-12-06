@@ -262,6 +262,7 @@ void timer_restore(void)
     if (ax) {
         set_if(0);
         outb(KB_CTRL_PORT, inb(KB_CTRL_PORT) & (uint8_t)~SPEAKER_BITS);
+        sh_sound_stop();
         outb(PIT_MODE, PIT_CH0_SQUARE);
         outb(PIT_CH0, 0);
         outb(PIT_CH0, 0);

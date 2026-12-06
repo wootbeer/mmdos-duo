@@ -156,6 +156,11 @@ void spk_advance(double now_us, long long *first, long long *upto)
     spk_out = *upto;
 }
 
+double spk_time_us(long long n)
+{
+    return spk_base_us + (double)n * 1e6 / AUD_RATE;
+}
+
 void spk_take(long long n, float *wave, float *note)
 {
     long long i = n & (AUD_RING - 1);

@@ -304,7 +304,10 @@ static void flash_step(OvlFlash *v, uint16_t step)
     }
     si = step;
     ax = s->sound;
-    if (ax) ovl_sound(ax);
+    if (ax) {
+        ovl_sound(ax);
+        sh_sound_at(s->sound, (uint16_t)((s->col << 4) + 8));
+    }
 }
 
 void ovl_flash_tiles(uint16_t vars)

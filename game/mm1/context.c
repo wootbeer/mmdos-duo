@@ -108,8 +108,14 @@ static int mm1_ctx_sound_now(void)
     return best;
 }
 
+/* map x on the screen: from the camera as drawn (positional sound) */
+static int mm1_ctx_screen_x(int map_x)
+{
+    return (int16_t)(uint16_t)(map_x - scroll_x);
+}
+
 const EngContextHooks mm1_context_hooks = {
-    mm1_ctx_reset, mm1_ctx_routine, mm1_ctx_game_frame, mm1_ctx_frame, mm1_ctx_sound_now,
+    mm1_ctx_reset, mm1_ctx_routine, mm1_ctx_game_frame, mm1_ctx_frame, mm1_ctx_sound_now, mm1_ctx_screen_x,
 };
 
 /* ---- the map and the camera's limits, for the Enhanced picture's wide sides (engine/scene.h).

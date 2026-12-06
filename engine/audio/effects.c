@@ -43,7 +43,7 @@ static void biquad_set(AudBiquad *q, int kind, double f, double qv, double db)
     q->a1 = (float)(a1 / a0); q->a2 = (float)(a2 / a0);
 }
 
-static AudBiquad fx_spk_lp, fx_bass;
+static AudBiquad fx_spk_lp, fx_bass, fx_spk_lp_r, fx_bass_r;     /* (_r: the right side of a stereo input) */
 static float fx_soft1, fx_soft2, fx_soft_a;
 
 /* Stereo: a chorus line */
@@ -112,6 +112,8 @@ void fx_setup(void)
 {
     biquad_set(&fx_spk_lp, 0, 5000, 0.707, 0);
     biquad_set(&fx_bass, 2, 180, 0.707, 8);
+    fx_spk_lp_r = fx_spk_lp;
+    fx_bass_r = fx_bass;
     fx_soft1 = fx_soft2 = 0;
     fx_soft_a = 1;
     memset(fx_chorus, 0, sizeof fx_chorus);
@@ -179,6 +181,52 @@ void fx_run(float x, float f, float *l, float *r)
         L += reverb_side(0, y2, feedback[rv], 0.4f) * wet[rv];
         R += reverb_side(1, y2, feedback[rv], 0.4f) * wet[rv];
     }
+    *l = L;
+    *r = R;
+}
+
+/* the chorus line and the reverb, after the input's own filters: shared by both inputs */
+static void fx_space(float x, float *L, float *R)
+{
+    const EngAudioSettings *s = &aud_cfg;
+    if (s->stereo) {
+        fx_chorus[fx_chorus_pos] = x;
+        fx_lfo += 1.0 / AUD_RATE;
+        if (fx_lfo > 1000) fx_lfo -= 1000;
+        double d1 = (0.012 + 0.0025 * sin(2 * AUD_PI * 0.25 * fx_lfo)) * AUD_RATE;
+        double d2 = (0.016 + 0.0025 * cos(2 * AUD_PI * 0.31 * fx_lfo)) * AUD_RATE;
+        float c1 = chorus_tap(d1), c2 = chorus_tap(d2);
+        *L = 0.8f * *L + 0.45f * c1 - 0.15f * c2;
+        *R = 0.8f * *R + 0.45f * c2 - 0.15f * c1;
+        if (++fx_chorus_pos >= CHORUS_LEN) fx_chorus_pos = 0;
+    }
+    int rv = s->reverb;
+    if (rv > 0 && rv < ENG_REVERB_COUNT) {
+        static const float feedback[ENG_REVERB_COUNT] = { 0, 0.70f, 0.78f, 0.84f };
+        static const float wet[ENG_REVERB_COUNT] = { 0, 0.20f, 0.28f, 0.36f };
+        float in = (*L + *R) * 0.5f * 0.07f;
+        const float hp = 0.958f;
+        float y1 = hp * (fx_rev_hy + in - fx_rev_hx);
+        fx_rev_hx = in; fx_rev_hy = y1;
+        float y2 = hp * (fx_rev_hy2 + y1 - fx_rev_hx2);
+        fx_rev_hx2 = y1; fx_rev_hy2 = y2;
+        *L += reverb_side(0, y2, feedback[rv], 0.4f) * wet[rv];
+        *R += reverb_side(1, y2, feedback[rv], 0.4f) * wet[rv];
+    }
+}
+
+/* a stereo input (the Enhanced path's voices) to left and right: the volume, Speaker tone and
+   Bass boost on each side, then Stereo and Reverb as fx_run has them (the chorus taken from
+   the middle) */
+void fx_run_stereo(float xl, float xr, float *l, float *r)
+{
+    const EngAudioSettings *s = &aud_cfg;
+    float g = (s->volume < 0 ? 0 : s->volume > 100 ? 100 : s->volume) * 300.0f / 32767.0f;
+    xl *= g; xr *= g;
+    if (s->speaker) { xl = biquad_run(&fx_spk_lp, xl); xr = biquad_run(&fx_spk_lp_r, xr); }
+    if (s->bass) { xl = biquad_run(&fx_bass, xl) * 0.8f; xr = biquad_run(&fx_bass_r, xr) * 0.8f; }
+    float L = xl, R = xr;
+    fx_space((xl + xr) * 0.5f, &L, &R);
     *l = L;
     *r = R;
 }

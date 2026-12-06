@@ -23,4 +23,23 @@ int sh_sound_start(const ShSound *s, uint16_t n);
 /* a tick of the timer: the speaker's next divisor (or off at the sound's end); 1 every fourth
    tick, when the game goes on to the old handler */
 int sh_sound_tick(const ShSound *s);
+
+/* ---- the sound tap (docs/ENGINE.md, "Sound"): read-only, for the engine's sequencer ----
+   The engine sets sh_sound_tap to hear what the game does with its one voice: a sound started
+   (its number and where its divisors are, a pointer into the game's memory), each timer tick,
+   the speaker turned off for good (the timer restored), and where on the map a sound comes
+   from (sh_sound_at, called by the places that start a sound for an object). None of these
+   writes the game's memory or changes a register; the pointer is NULL in the rig. */
+enum { SH_TAP_START, SH_TAP_TICK, SH_TAP_STOP, SH_TAP_AT };
+extern void (*sh_sound_tap)(int what, uint16_t n, const uint8_t *list, int x);
+/* sound n, just started, comes from map x (pixels) */
+static inline void sh_sound_at(uint16_t n, uint16_t x)
+{
+    if (sh_sound_tap) sh_sound_tap(SH_TAP_AT, n, NULL, x);
+}
+/* the speaker is off for good (the timer restored) */
+static inline void sh_sound_stop(void)
+{
+    if (sh_sound_tap) sh_sound_tap(SH_TAP_STOP, 0, NULL, 0);
+}
 #endif

@@ -161,6 +161,7 @@ int beaten_frame(void)
         bx = y;                             /* (as the original leaves it) */
         sparkle_phase = 2;
         flow_sound(SOUND_DEATH);
+        sh_sound_at(SOUND_DEATH, x);
     }
     if (sequence_step < SPARKLE_FRAMES) {
         Mm3Obj *d = debris_obj(0);          /* draws them */

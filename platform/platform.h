@@ -35,6 +35,12 @@ typedef struct {
     int music_duck;     /* percent the music goes down to under the effects (100: not at all) */
     int music_mute_jingles; /* the game's jingles silent while a track plays */
     int music_fade_ms;  /* fade between tracks */
+    int enhanced;       /* the Enhanced sound path: the game's sounds on voices (engine/audio) */
+    int channels;       /* voices, 1 to ENG_MAX_CHANNELS */
+    int instruments;    /* each kind of sound its instrument (inst), with envelopes */
+    int inst[ENG_KINDS];            /* ENG_INST_* */
+    int chorus;         /* a detuned second oscillator on each voice */
+    int positional;     /* sounds panned by where their source is on the screen */
 } ClientSettings;
 
 extern ClientSettings cfg_now;
