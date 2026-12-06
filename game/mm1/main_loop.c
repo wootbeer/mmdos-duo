@@ -1,7 +1,7 @@
 /* main_loop.c - Mega Man (MM1): the program's entry point. The setup screen, the video driver,
  * the title, then stage after stage until the ending or F10, and back to DOS. It never returns,
  * so the verifier can't check it; it is checked by running it (rig -c) against the original's
- * screens, and what it calls is checked by the verifier through call_asm (see menus.h). */
+ * screens, and what it calls is checked by the verifier through its address (see menus.h). */
 #include "menus.h"
 
 /* the original main loop's own instructions in a frame of play (measured: the routines it
@@ -12,108 +12,111 @@
    relative to 5279h): the setup screen never picks the Tandy driver, and the Tandy tests patch
    that call into one to the Tandy init (tests/mm1_p1_tandy.txt). This keeps them working */
 #define CGA_INIT_CALL   0x5276
+#define DRV_FREE        0x13A0          /* the video driver's table: free its memory */
+#define ALL_BEATEN      (STAGE_MASTERS | STAGE_INTRO)   /* bosses_beaten before Wily's stage */
+#define MEGA_ROOM       0xA800          /* room for MEGA.FRM at 1540 */
+#define EXIT_PLAYER     'X'             /* exit_code: the player stopped, nothing to show */
 
-/* the video driver for the card chosen (al = vid_flags: 80h the EGA driver). cf on error */
-static void init_video(void)
+/* the video driver for the card chosen (vid_flags: VF_EGA_DRIVER the EGA driver, VF_ON_VGA
+   alone the Tandy one, else CGA); 1 if it is set up. al is the flags, as the original has it */
+static int init_video(uint8_t flags)
 {
-    if (al & 0x80) call_asm(A_EGA_INIT);
-    else if (al & 0x40) call_asm(0x2929);           /* Tandy: the setup screen never gives this */
-    else call_asm((uint16_t)(CGA_INIT_CALL + 3 + V16(CGA_INIT_CALL + 1)));
+    uint16_t init = (flags & VF_EGA_DRIVER) ? A_EGA_INIT
+                  : (flags & VF_ON_VGA) ? A_TANDY_INIT  /* the setup screen never gives this */
+                  : (uint16_t)(CGA_INIT_CALL + 3 + V16(CGA_INIT_CALL + 1));
+    al = flags;
+    return !mm1_call_cf(init);
 }
 
-/* one frame of a stage, after the slowdown and the animated tiles; returns 1 if the stage is
-   over: player_death or mm1_boss_beaten said so, al = the stage just played (or 1 for the
-   stage select after a game over). 0 to go on, skip_esc set when Esc isn't looked at */
-static int stage_frame(int *skip_esc)
+/* how a frame of a stage went */
+enum {
+    FRAME_ON,                   /* play goes on */
+    FRAME_BUSY,                 /* the death or the boss's end goes on: Esc is not looked at */
+    FRAME_OVER,                 /* the stage is over: *played says which (1 after a game over) */
+};
+
+/* one frame of a stage, after the slowdown and the animated tiles: the player (or his death),
+   the boss beaten, his shots and the explosion, the enemies, the end of the frame */
+static int stage_frame(uint8_t *played)
 {
-    *skip_esc = 0;
     if (player_energy == 0) {
-        call_asm(A_PLAYER_DEATH);
-        if (!get_cf()) { *skip_esc = 1; return 0; }
-        return 1;                                   /* game over, S: al = 1 */
+        if (!mm1_call_cf(A_PLAYER_DEATH)) return FRAME_BUSY;
+        *played = 1;                                /* game over, S */
+        return FRAME_OVER;
     }
     call_asm(A_UPDATE_PLAYER);
-    if (boss_state & 0x80) {
-        if (bosses_beaten != 0x47) {                /* not Wily: the weapon got, maybe the skull */
-            call_asm(A_BOSS_BEATEN);
-            if (!get_cf()) { *skip_esc = 1; return 0; }
-        }
-        al = stage_now;
-        bosses_beaten |= al;
-        return 1;
+    if (boss_state & BOSS_BEATEN) {
+        if (bosses_beaten != ALL_BEATEN && !mm1_call_cf(A_BOSS_BEATEN))   /* not Wily: the weapon got */
+            return FRAME_BUSY;
+        *played = stage_now;
+        bosses_beaten |= stage_now;
+        return FRAME_OVER;
     }
     call_asm(A_CHECK_FIRE);
     call_asm(A_UPDATE_SHOTS);
     call_asm(A_UPDATE_EXPLOSION);
-    ax = SEG_DATA0; ds = ax;                        /* ah stays the segment's: the overlay gets it */
-    al = screen_state;
-    bx = cam_tile_x;
-    cx = cam_tile_y;
-    call_far(M16(SEG_CODE0, STAGE_ENEMIES + 2), V16(STAGE_ENEMIES), 0);   /* the enemies, the boss */
-    if (get_cf()) {                                 /* the boss is beaten, here */
-        boss_state |= 0x80;
+    if (mm1_stage_enemies()) {                      /* the boss is beaten, here */
+        boss_state |= BOSS_BEATEN;
         boss_x = ax;
         boss_y = bx;
     }
     call_asm(A_FINISH_FRAME);
-    return 0;
+    return FRAME_ON;
 }
 
 /* the ending: the picture, until Space */
 static void ending(void)
 {
-    ds = SEG_CODE0; dx = 0x1349;                    /* the ending's .STA */
-    call_asm(A_LOAD_PICTURE);
-    ax = SEG_DATA0; ds = ax;
-    DATA16(0x8808) = 0;
-    DATA16(0x880E) = 0;
+    Mm1Screen *v = mm1_screen();
+    mm1_call_load_picture(FILE_ENDING_STA);
+    v->shown.fine_x = 0;
+    v->shown.fine_y = 0;
     call_asm(A_FINISH_FRAME);
     last_scancode = 0;
     input_bits = 0;
     mm1_wait_for_space();
 }
 
-/* the game proper: the title until Space, then stage after stage. Returns at the end of the
-   game: cf set on an error (or F10 on the stage select), clear after the ending or F10 */
-static void play(void)
+/* the game proper: the title until Space, then stage after stage. 0 after the ending or F10,
+   1 on an error (or F10 on the stage select) */
+static int play(void)
 {
-    ds = SEG_CODE0; dx = 0x135E;                    /* MEGA.FRM, Mega Man's frames */
-    es = SEG_CODE0; di = 0x077D;
-    ax = SEG_SPR_BUF; cx = 0xA800;
-    call_asm(A_LOAD_SPRITES);
-    if (get_cf()) return;
-    ds = SEG_CODE0; dx = 0x132B;                    /* the title picture */
-    call_asm(A_LOAD_PICTURE);
-    if (get_cf()) return;
+    if (!mm1_call_load_sprites(FILE_MEGA_FRM, FR_STAND, SEG_SPR_BUF, MEGA_ROOM)) return 1;
+    if (!mm1_call_load_picture(FILE_TITLE_STA)) return 1;
     call_asm(A_FINISH_FRAME);
     mm1_wait_for_space();
     last_scancode = 0;
-
-    /* al: the stage just played (80h: Wily's, so the ending). The first time, whatever the
-       title left in al */
+    /* the stage just played (STAGE_WILY: the ending). The first time, whatever the title left
+       in al, as in the original (never 80h) */
+    uint8_t played = al;
     for (;;) {
-        bx = SEG_CODE0; ds = bx;
         sprq_one_used = 0;
         boss_state = 0;
-        if (al == 0x80) { ending(); set_cf(0); return; }
-        mm1_stage_select();                         /* and the stage loaded */
-        if (get_cf()) return;
+        if (played == STAGE_WILY) { ending(); return 0; }
+        if (mm1_stage_choose()) return 1;           /* and the stage loaded */
         for (;;) {                                  /* a frame */
             if (slowdown) mm1_cpu_delay((uint32_t)slowdown * (0x2000 + 4));   /* F1/F2 */
             call_asm(VID_WAIT);                     /* the animated tiles */
-            int skip_esc;
-            if (stage_frame(&skip_esc)) break;
-            if (!skip_esc && last_scancode == KEY_ESC) call_asm(A_WEAPON_MENU);
+            int r = stage_frame(&played);
+            if (r == FRAME_OVER) break;
+            if (r == FRAME_ON && last_scancode == KEY_ESC) CHARGED(weapon_menu, mm1_weapon_choose());
             if (joystick_on) call_asm(A_JOYSTICK_POLL);
             if (last_scancode == KEY_F9) {          /* pause until F9 again */
                 last_scancode = 0;
                 while (last_scancode != KEY_F9) idle();
                 last_scancode = 0;
             }
-            if (last_scancode == KEY_F10_UP) { set_cf(0); return; }
+            if (last_scancode == KEY_F10_UP) return 0;
             spend(LOOP_INSNS);
         }
     }
+}
+
+/* the BIOS's video mode */
+static void bios_video_mode(uint8_t mode)
+{
+    ax = mode;
+    dos_int(0x10);
 }
 
 // @lift 5254 near nocheck
@@ -125,28 +128,22 @@ void mm1_main(void)
 {
     call_asm(A_KEYBOARD_INSTALL);
     ax = SEG_DATA0; ds = ax;
-    mm1_setup_screen();                             /* cf: Esc */
-    if (get_cf()) goto text_mode;
-    init_video();
-    if (get_cf()) { exit_code = 'A'; goto free_driver; }
-    if (joystick_on) call_asm(A_JOYSTICK_CENTER);
-    if (sound_on) call_asm(A_PIT_INSTALL);
-    play();
-    if (!get_cf()) exit_code = 'X';                 /* the player stopped */
-    if (sound_on) call_asm(A_PIT_RESTORE);
-free_driver:
-    call_asm(V16(0x13A0));                          /* the driver frees its memory */
-    if (get_cf()) exit_code = 'M';
-text_mode:
-    ax = 0x0003;
-    dos_int(0x10);                                  /* 80x25 text */
-    ax = load_detail;
-    bl = exit_code;
-    if (bl != 'X') {
-        ds = 0xB800;
-        SET8(0xB800, 0, bl);
-        SET8(0xB800, 2, ah);
-        SET8(0xB800, 4, al);
+    int flags = mm1_setup_run();
+    if (flags >= 0) {                               /* not Esc */
+        if (!init_video((uint8_t)flags)) exit_code = 'A';
+        else {
+            if (joystick_on) call_asm(A_JOYSTICK_CENTER);
+            if (sound_on) call_asm(A_PIT_INSTALL);
+            if (!play()) exit_code = EXIT_PLAYER;
+            if (sound_on) call_asm(A_PIT_RESTORE);
+        }
+        if (mm1_call_cf(V16(DRV_FREE))) exit_code = 'M';
+    }
+    bios_video_mode(3);                             /* 80x25 text */
+    if (exit_code != EXIT_PLAYER) {
+        SET8(0xB800, 0, exit_code);
+        SET8(0xB800, 2, (uint8_t)(load_detail >> 8));
+        SET8(0xB800, 4, (uint8_t)load_detail);
     }
     call_asm(A_KEYBOARD_RESTORE);
     ax = 0x4C00;

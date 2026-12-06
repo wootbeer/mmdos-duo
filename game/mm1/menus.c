@@ -1,12 +1,82 @@
 /* menus.c - Mega Man (MM1): the setup screen (text mode, before the game), the stage select,
  * and the wait for Space that several screens share. They wait for keys, so they are checked
  * by running them (rig -c) and comparing the screens with the original's; what they call is
- * checked by the verifier through call_asm (see menus.h). */
+ * checked by the verifier through its address (see menus.h).
+ *
+ * Plain C (docs/CONVERTING.md): mm1_setup_run and mm1_stage_choose do the work, with results;
+ * the @lift functions (nocheck) leave them in the registers as the original does. */
 #include "menus.h"
 
-#define MENU_SPRITE     0x1060          /* an object used just to draw a sprite at a place */
-#define SELECT_PIECES   0x0C6A          /* stage select: per piece the frame, x and y (6 bytes) */
-#define SELECT_CURSOR   0x0D2A          /* the cursor for each stage_cursor, the same way */
+#define SELECT_PIECES   0x0C6A          /* stage select: the pieces of the screen (Mm1Placed) */
+#define SELECT_SCREEN   29              /*   the screen, then a piece per robot master not beaten */
+#define SELECT_BOSS_BG  20              /*   the screen behind a boss chosen */
+#define SELECT_CURSOR   0x0D2A          /* the cursor for each stage_cursor (its byte offset here) */
+#define SELECT_MIDDLE   0x0BA4          /* the middle piece, under the cursor */
+#define CURSOR_STEP     6               /* stage_cursor: 0 Sonicman, 6 Voltman, 0Ch Dynaman */
+#define CURSOR_LAST     0x0C
+
+/* ---- register code, and checked routines through their address ---- */
+
+/* the joystick to input_bits (joystick_poll) */
+static void poll_joystick(void)
+{
+    call_asm(A_JOYSTICK_POLL);
+}
+
+/* play sound n (play_sound) */
+static void sound(uint16_t n)
+{
+    ax = n;
+    call_far(SEG_CODE0, A_PLAY_SOUND, 0);
+}
+
+/* queue frame `frame` at x, y (queue_sprite, through the menu's object at 1060h, list B) */
+void mm1_queue_sprite_at(uint16_t frame, uint16_t x, uint16_t y)
+{
+    Mm1Obj *o = mm1_cobj(MENU_SPRITE);
+    o->x = x;
+    o->y = y;
+    ds = SEG_CODE0; si = MENU_SPRITE;
+    di = frame;
+    al = 2;
+    call_far(SEG_CODE0, A_QUEUE_SPRITE, 0);
+}
+
+static void queue_placed(uint16_t off)
+{
+    const Mm1Placed *p = mm1_placed(off);
+    mm1_queue_sprite_at(p->frame, p->x, p->y);
+}
+
+/* draw the queued sprites (draw_queued_sprites) and show the page */
+static void show_page(void)
+{
+    call_asm(A_DRAW_QUEUED_SPRITES);
+    mm1_vid_present();
+}
+
+int mm1_call_load_sprites(uint16_t name, uint16_t frames, uint16_t to, uint16_t room)
+{
+    ds = SEG_CODE0; dx = name;
+    es = SEG_CODE0; di = frames;
+    ax = to; cx = room;
+    return !mm1_call_cf(A_LOAD_SPRITES);
+}
+
+int mm1_call_load_picture(uint16_t name)
+{
+    ds = SEG_CODE0; dx = name;
+    return !mm1_call_cf(A_LOAD_PICTURE);
+}
+
+/* the BIOS's video mode */
+static void bios_video_mode(uint8_t mode)
+{
+    ax = mode;
+    dos_int(0x10);
+}
+
+/* ---- the screens ---- */
 
 /* time passes as if the original's delay loop ran this many instructions (it is timed by the
    CPU); interrupts are taken meanwhile, in small steps so that none is skipped */
@@ -19,39 +89,13 @@ void mm1_cpu_delay(uint32_t instructions)
     }
 }
 
-/* queue frame `frame` at x, y (through the menu's object at 1060h, list B) */
-void mm1_queue_sprite_at(uint16_t frame, uint16_t x, uint16_t y)
-{
-    ds = SEG_CODE0;
-    si = MENU_SPRITE;
-    V16(si + O_X) = x;
-    V16(si + O_Y) = y;
-    di = frame;
-    al = 2;
-    call_far(SEG_CODE0, A_QUEUE_SPRITE, 0);
-}
-
-/* queue the stage select's pieces `first` to `last` (indexes into the table at 0C6Ah) */
-static void queue_select_pieces(int first, int last)
-{
-    for (int i = first; i < last; i++)
-        mm1_queue_sprite_at(V16(SELECT_PIECES + 6 * i), V16(SELECT_PIECES + 6 * i + 2), V16(SELECT_PIECES + 6 * i + 4));
-}
-
-/* draw the queued sprites and show the page */
-static void show_page(void)
-{
-    call_asm(A_DRAW_QUEUED_SPRITES);
-    call_asm(VID_FLIP);
-}
-
 /* wait for Space, or the first joystick button when the joystick is on. The joystick is read
    all the time (its reading is timed); the keyboard is left to its interrupt */
 void mm1_wait_for_space(void)
 {
     for (;;) {
         if (joystick_on) {
-            call_asm(A_JOYSTICK_POLL);
+            poll_joystick();
             if (input_bits & INPUT_FIRE) return;
         } else {
             if (last_scancode == KEY_SPACE_UP) return;
@@ -60,21 +104,23 @@ void mm1_wait_for_space(void)
     }
 }
 
-// @lift 4FBF near nocheck
-/* the setup screen (80-column text): up/down choose a line, left/right its choice, Enter on
-   the last line starts the game. Returns cf set on Esc, else cf clear and al = vid_flags as
-   chosen (80h EGA driver, 40h VGA, 8 invincible, 4 animation off, 1 masking off), and
-   sound_on / joystick_on set. N then D before starting makes the player invincible: N sets
-   bit 1 of sound_on and D flips bits 0-1, so sound_on is 1 at the end */
-void mm1_setup_screen(void)
+/* draw the setup screen (draw_setup_menu; bx as the original has it) */
+static void setup_draw(void)
 {
-    ds = SEG_DATA0;
-    ax = 0x0002;
-    dos_int(0x10);                                  /* 80x25 text */
-    exit_code = 'X';
-    bx = 0;
-    setup_cursor = 0;
+    bx = (uint16_t)(2 * setup_cursor);
     call_asm(A_DRAW_SETUP_MENU);
+}
+
+/* the setup screen (80-column text): up/down choose a line, left/right its choice, Enter on
+   the last line starts the game. Returns the vid_flags chosen (and sets them, and sound_on,
+   joystick_on), or -1 on Esc. N then D before starting makes the player invincible: N sets
+   bit 1 of sound_on and D flips bits 0-1, so sound_on is 1 at the end */
+int mm1_setup_run(void)
+{
+    bios_video_mode(2);                             /* 80x25 text */
+    exit_code = 'X';
+    setup_cursor = 0;
+    setup_draw();
     for (;;) {
         uint8_t line = setup_cursor;
         uint16_t choice = setup_choice_ptr(line);
@@ -86,7 +132,7 @@ void mm1_setup_screen(void)
             break;
         case KEY_DOWN_UP:
             last_scancode = 0;
-            if (line < 5) { setup_cursor++; redraw = 1; }
+            if (line < SETUP_LINES - 1) { setup_cursor++; redraw = 1; }
             break;
         case KEY_LEFT_UP:
             last_scancode = 0;
@@ -105,118 +151,125 @@ void mm1_setup_screen(void)
             sound_on ^= 3;
             break;
         case KEY_ESC:
-            al = KEY_RIGHT_UP;                      /* from the original's last compare */
-            set_cf(1);
-            return;
+            return -1;
         case KEY_ENTER_UP:
-            if (line == 5) goto chosen;
+            if (line == SETUP_LINES - 1) goto chosen;
             last_scancode = 0;
             break;
         default:
             idle();
         }
-        if (redraw) {
-            bx = 2 * setup_cursor;
-            call_asm(A_DRAW_SETUP_MENU);
-        }
+        if (redraw) setup_draw();
     }
 
 chosen: {
     uint8_t flags = 0;
-    if (sound_on == 1) flags |= 8;                  /* the N, D cheat */
-    if (setup_animation_off) flags |= 4;
-    if (setup_masking_off) flags |= 1;
+    if (sound_on == 1) flags |= VF_INVINCIBLE;      /* the N, D cheat */
+    if (setup_animation_off) flags |= VF_NO_ANIMATION;
+    if (setup_masking_off) flags |= VF_MASKING_OFF;
     sound_on = setup_sound_off ? 0 : 1;
     joystick_on = setup_joystick_off ? 0 : 1;
-    if (setup_card == 2) flags |= 0xC0;             /* VGA: the EGA driver on a VGA */
-    else if (setup_card == 1) flags |= 0x80;        /* EGA */
+    if (setup_card == CARD_VGA) flags |= VF_EGA_DRIVER | VF_ON_VGA;
+    else if (setup_card == CARD_EGA) flags |= VF_EGA_DRIVER;
     vid_flags = flags;                              /* CGA and Tandy: the CGA driver */
-    al = flags;
-    set_cf(0);
+    return flags;
     }
 }
 
-// @lift 4CE3 near nocheck
+// @lift 4FBF near nocheck plain=mm1_setup_run
+/* cf set on Esc (al from the original's last compare), else cf clear and al = vid_flags */
+void mm1_setup_screen(void)
+{
+    ds = SEG_DATA0;
+    int flags = mm1_setup_run();
+    if (flags < 0) { al = KEY_RIGHT_UP; set_cf(1); return; }
+    al = (uint8_t)flags;
+    set_cf(0);
+}
+
+/* the stage select's pieces first to last-1 */
+static void queue_select_pieces(int first, int last)
+{
+    for (int i = first; i < last; i++) queue_placed((uint16_t)(SELECT_PIECES + i * sizeof(Mm1Placed)));
+}
+
 /* the stage select: before the intro stage is beaten it is the intro stage, after the three
    robot masters it is Wily's; else the screen with the three, left/right (or the joystick)
    move the cursor, Enter (or the button) picks a boss not yet beaten, and his picture is
-   shown for a moment. Then the stage is loaded (load_stage). cf set on F10 or a load error */
-void mm1_stage_select(void)
+   shown for a moment. Then the stage is loaded (load_stage). 1 on F10 or a load error */
+int mm1_stage_choose(void)
 {
-    if (!(bosses_beaten & 0x40)) {
-        stage_now = 0x40;                           /* the intro stage */
-        call_asm(A_LOAD_STAGE);
-        return;
+    if (!(bosses_beaten & STAGE_INTRO)) {
+        stage_now = STAGE_INTRO;
+        return mm1_call_cf(A_LOAD_STAGE);
     }
-    if ((bosses_beaten & 7) == 7) {
-        stage_now = 0x80;                           /* Wily's */
-        call_asm(A_LOAD_STAGE);
-        return;
+    if ((bosses_beaten & STAGE_MASTERS) == STAGE_MASTERS) {
+        stage_now = STAGE_WILY;
+        return mm1_call_cf(A_LOAD_STAGE);
     }
-    ds = SEG_CODE0; dx = 0x1367;                    /* SELECT.FRM */
-    es = SEG_CODE0; di = 0x0B80;
-    ax = SEG_GFX_BUF; cx = 0xFF00;
-    call_asm(A_LOAD_SPRITES);
-    if (get_cf()) return;
-    cx = 1;
-    call_asm(VID_CLEAR);
-    queue_select_pieces(0, 29);                     /* the screen */
+    if (!mm1_call_load_sprites(FILE_SELECT_FRM, SELECT_FRAMES, SEG_GFX_BUF, GFX_ROOM)) return 1;
+    mm1_vid_clear(1);
+    queue_select_pieces(0, SELECT_SCREEN);
     for (int b = 0; b < 3; b++)                     /* the robot masters not beaten yet */
-        if (!(bosses_beaten & (1 << b))) queue_select_pieces(29 + b, 30 + b);
+        if (!(bosses_beaten & (1 << b))) queue_select_pieces(SELECT_SCREEN + b, SELECT_SCREEN + b + 1);
     show_page();
-    stage_cursor = 6;                               /* Voltman, in the middle */
-    stage_now = 2;
+    stage_cursor = CURSOR_STEP;                     /* Voltman, in the middle */
+    stage_now = STAGE_VOLT;
     last_scancode = 0;
     input_bits = 0;
 
     for (;;) {
         int moved = 0;
         if (joystick_on) {                          /* the stick's position is the choice */
-            call_asm(A_JOYSTICK_POLL);
-            uint8_t want = 2;
-            stage_cursor = 6;
+            poll_joystick();
+            uint8_t want = STAGE_VOLT;
+            stage_cursor = CURSOR_STEP;
             if (input_bits & (INPUT_LEFT | INPUT_RIGHT)) {
-                want = 1;
+                want = STAGE_SONIC;
                 stage_cursor = 0;
-                if (input_bits & INPUT_RIGHT) { want = 4; stage_cursor = 0x0C; }
+                if (input_bits & INPUT_RIGHT) { want = STAGE_DYNA; stage_cursor = CURSOR_LAST; }
             }
             if (want != stage_now) { stage_now = want; moved = 1; }
         } else if (last_scancode == KEY_RIGHT_UP) {
             last_scancode = 0;
-            if (stage_cursor != 0x0C) { stage_cursor += 6; stage_now <<= 1; moved = 1; }
+            if (stage_cursor != CURSOR_LAST) { stage_cursor += CURSOR_STEP; stage_now <<= 1; moved = 1; }
         } else if (last_scancode == KEY_LEFT_UP) {
             last_scancode = 0;
-            if (stage_cursor != 0) { stage_cursor -= 6; stage_now >>= 1; moved = 1; }
+            if (stage_cursor != 0) { stage_cursor -= CURSOR_STEP; stage_now >>= 1; moved = 1; }
         }
         if (moved) {
-            ax = SND_CURSOR;
-            call_far(SEG_CODE0, A_PLAY_SOUND, 0);
-            mm1_queue_sprite_at(0x0BA4, 0x84, 0x80);    /* the middle again */
-            uint16_t c = SELECT_CURSOR + stage_cursor;
-            mm1_queue_sprite_at(V16(c), V16(c + 2), V16(c + 4));
+            sound(SND_CURSOR);
+            mm1_queue_sprite_at(SELECT_MIDDLE, 0x84, 0x80);     /* the middle again */
+            queue_placed((uint16_t)(SELECT_CURSOR + stage_cursor));
             show_page();
         }
-        if (last_scancode == KEY_F10_UP) { set_cf(1); return; }
+        if (last_scancode == KEY_F10_UP) return 1;
         int chosen = joystick_on ? (input_bits & INPUT_FIRE) != 0 : last_scancode == KEY_ENTER_UP;
         if (!chosen) {
             if (!joystick_on && !moved) idle();
             continue;
         }
-        ax = SND_CHOSEN;
-        call_far(SEG_CODE0, A_PLAY_SOUND, 0);
+        sound(SND_CHOSEN);
         last_scancode = 0;
         input_bits = 0;
         if (!(stage_now & bosses_beaten)) break;    /* not one beaten already */
     }
 
     /* the boss chosen, big, for a moment */
-    cx = 1;
-    call_asm(VID_CLEAR);
-    queue_select_pieces(0, 20);
-    uint16_t picture = stage_cursor == 0 ? 0x0BEC : stage_cursor == 6 ? 0x0C22 : 0x0C58;
+    mm1_vid_clear(1);
+    queue_select_pieces(0, SELECT_BOSS_BG);
+    uint16_t picture = stage_cursor == 0 ? BOSS_PICTURE_SONIC
+                     : stage_cursor == CURSOR_STEP ? BOSS_PICTURE_VOLT : BOSS_PICTURE_DYNA;
     mm1_queue_sprite_at(picture, 0x74, 0x80);
-    mm1_queue_sprite_at(picture - 0x12, 0x74 + 0x18, 0x80 - 0x30);
+    mm1_queue_sprite_at((uint16_t)(picture - FRAME_SIZE), 0x74 + 0x18, 0x80 - 0x30);   /* his name */
     show_page();
     mm1_cpu_delay(12 * (0x10000 + 4));              /* 12 x 65536 loops */
-    call_asm(A_LOAD_STAGE);
+    return mm1_call_cf(A_LOAD_STAGE);
+}
+
+// @lift 4CE3 near nocheck plain=mm1_stage_choose
+/* cf set on F10 or a load error */
+void mm1_stage_select(void)
+{
+    set_cf(mm1_stage_choose());
 }
