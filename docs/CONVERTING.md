@@ -142,7 +142,8 @@ entry, so the verifier still checks it against the original, and the timing stay
 was. Done so far: MM3's player (`game/mm3/player_move.c`, `player_weapons.c`, with `object.h` and
 `player.h`), its objects' shared routines (`pickups.c`: boxes, damage, items, breakable blocks),
 the platforms and the object loop (`platform_contact.c`); MM1's player, shots and tiles
-(`game/mm1/player_update.c`, `weapons.c`, `tile_collision.c`, `sprite_queue.c`, with `object.h`),
+(`game/mm1/player_update.c`, `weapons.c`, `tile_collision.c`, `sprite_queue.c`, with `object.h`)
+and its three video drivers (`vdrv_ega.c`, `vdrv_cga.c`, `vdrv_tandy.c`, `vdrv_common.c`, `vdrv.h`),
 see [MM1](#mm1) below.
 
 ### A routine in two parts
@@ -302,6 +303,25 @@ queue_sprite 34DB, play_sound 3747 and collide_with_player 44B5 through far poin
 main loop and the screens call the others through `call_asm`. update_shots 4217 and
 collide_with_player run their loops in the wrapper, one plain call per turn, for the last turn's
 registers.
+
+MM1's video drivers (`vdrv.h`) are an `Mm1VideoDriver` each (`mm1_vdrv_ega`, `mm1_vdrv_cga`,
+`mm1_vdrv_tandy`): a plain function per operation (init, load a picture row, a sprite, a tile and
+its mask, draw a map tile, scroll, an energy bar, a sprite, show the frame, the animated tiles,
+a tile and a bar straight onto the screen, redraw, clear, present, free), over the `Mm1Screen`,
+with named ports and registers (`EGA_GC`, `GC_BIT_MASK`, ...). The game reaches every routine
+through its table at 137C (`drv_*`, filled in by the init from the driver's `entries`), so all
+the wrappers are exact. Inside a driver the plain functions call each other (scroll and redraw
+draw their tiles with the plain tile draw); the animated tiles (`vdrv_anim_view`) still draw
+through the table as the original's common routine 1901 does, which keeps the tile draws checked.
+Where the original leaves registers that depend on the data (the last byte a loop wrote, what
+rotating through the carry left in a register, the last animated tile's leftovers), the wrapper
+works them out again afterwards from memory with pure reads (`vdrv_anim_regs`, the `*_regs`
+helpers), or by redoing the rotates on the unchanged input. Two plain functions keep a register's
+effect in a parameter, because the original's result in memory depends on it: the Tandy tile
+loader rotates the incoming al through file_buf (`tandy_tile_load_spill`), and the CGA sprite
+draw reports `over` (the right edge test), whose high byte an unmasked blit leaves in ah.
+The timed routines keep their `spend()` calls in the same places relative to the writes, so
+`rig -c -H` gives the same screens frame by frame.
 
 ### Checking a converted part
 
