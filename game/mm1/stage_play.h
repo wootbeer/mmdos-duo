@@ -1,18 +1,11 @@
 /* stage_play.h - Mega Man (MM1): names for the second half of the code segment (0FFA:3274 to the
  * end): stage loading, the sprite queue, tile collision, the player, the weapons, death, the
  * boss-defeated sequence and the setup screen text. Names are ours, addresses the original's.
- * Variables in the code segment are V8/V16; those in the data segment (0000) are DATA8/DATA16. */
+ * Variables in the code segment are V8/V16; those in the data segment (0000) are DATA8/DATA16.
+ * The game's data as C types (objects, frames, the sprite queue, the map, the camera): object.h. */
 #ifndef MM1_STAGE_PLAY_H
 #define MM1_STAGE_PLAY_H
-#include "mm1.h"
-
-/* segments, as paragraphs (the program's segments relative to where it was loaded) */
-#define SEG_LOADED      ((uint16_t)(game_dseg - 0x0FFA))
-#define SEG_DATA0       SEG_LOADED                      /* 0000: the stage map, row table, scroll state */
-#define SEG_CODE0       game_dseg                       /* 0FFA: code, and the variables below */
-#define SEG_STAGE_BUF   ((uint16_t)(SEG_LOADED + 0x2FB0)) /* 2FB0: the stage overlay (.BIN) */
-#define SEG_GFX_BUF     ((uint16_t)(SEG_LOADED + 0x1FC0)) /* 1FC0: graphics (.FRM) */
-#define SEG_SPR_BUF     ((uint16_t)(SEG_LOADED + 0x1540)) /* 1540: Mega Man's frames (MEGA.FRM) */
+#include "object.h"
 
 /* memory through ds and es, and in the data segment, as lvalues */
 #define D8(o)       (cpu.memory[LIN(ds, (uint16_t)(o))])
@@ -29,16 +22,17 @@
 #define tile_attr       0x8CF4          /* per tile: low nibble 7+gravity, 80h conveyor (70h its speed) */
 #define tile_kind       0x89F4          /* per tile: 40h breakable, 20h/10h how many steps it breaks in */
 #define stage_map       0x8DF4          /* the tile map, row after row */
-#define vid_flags       DATA8(0x87F0)   /* setup choices: 8 = invincible (no damage) */
-#define scroll_x        DATA16(0x8804)  /* the camera, as drawn this frame */
-#define scroll_y        DATA16(0x880A)
-#define anim_tick       DATA8(0x8829)   /* counts frames */
-#define map_width       DATA16(0x882E)  /* in tiles */
-#define map_height      DATA16(0x8832)
-#define cam_x_next      DATA16(0x8816)  /* the camera for the next frame */
-#define cam_tile_x      DATA16(0x8818)
-#define cam_y_next      DATA16(0x881C)
-#define cam_tile_y      DATA16(0x881E)
+#define vid_flags       (mm1_screen()->vflags)  /* setup choices: VF_INVINCIBLE */
+#define VF_INVINCIBLE   0x08            /* the setup screen's N, D: no damage */
+#define scroll_x        (mm1_screen()->shown.x)  /* the camera, as drawn this frame */
+#define scroll_y        (mm1_screen()->shown.y)
+#define anim_tick       (mm1_screen()->tick)     /* counts frames */
+#define map_width       (mm1_screen()->width)    /* in tiles */
+#define map_height      (mm1_screen()->height)
+#define cam_x_next      (mm1_screen()->back.x)   /* the camera for the next frame */
+#define cam_tile_x      (mm1_screen()->back.col)
+#define cam_y_next      (mm1_screen()->back.y)
+#define cam_tile_y      (mm1_screen()->back.row)
 
 /* ---- code segment 0FFA ---- */
 #define sound_on        V8(0x114C)
@@ -72,13 +66,10 @@
 #define prev_x          V16(0x0B2D)     /* the player's position before this frame's move */
 #define prev_y          V16(0x0B2F)
 
-/* sprite queue (in the code segment): two lists of 20-byte entries and one single slot */
-#define sprq_a_end      V16(0x0764)     /* list from 0264 */
-#define sprq_b_end      V16(0x0766)     /* list from 04E4 */
-#define sprq_one_used   V8(0x077C)      /* the slot at 0768 */
-#define SPRQ_A          0x0264
-#define SPRQ_B          0x04E4
-#define SPRQ_ONE        0x0768
+/* sprite queue (in the code segment, Mm1SpriteQueue): two lists of 20-byte entries and one single slot */
+#define sprq_a_end      (mm1_sprq()->back_end)  /* list from SPRQ_A */
+#define sprq_b_end      (mm1_sprq()->front_end) /* list from SPRQ_B */
+#define sprq_one_used   (mm1_sprq()->one_used)  /* the slot at SPRQ_ONE */
 
 /* the video routines installed for the card chosen (near unless noted) */
 #define VID_READ_TILES  V16(0x1380)
@@ -101,18 +92,13 @@
 #define STAGE_SCROLL    0x13AE          /* screen transitions */
 #define STAGE_ENEMIES   0x13B2          /* runs the enemies and the boss; cf when the boss is beaten */
 
-/* objects: 1Ch bytes each, in the code segment */
-#define PLAYER          0x0A17
-#define SHOT0           0x0A33          /* three shots; the weapons other than the buster use the first */
-#define SHOT_LAST       0x0A6B
-#define BLAST0          0x0A87          /* five pieces of an explosion */
-#define BLAST_LAST      0x0AF7
-#define OBJ_SIZE        0x1C
+/* objects (Mm1Obj, object.h): the register-era names of their fields' offsets, for the
+   overlays and the screens not converted yet */
 enum {
     O_X = 0x00, O_Y = 0x02, O_FRAME = 0x04, O_ENERGY = 0x06, O_PHYS = 0x08, O_FLAGS = 0x09,
     O_TIMER = 0x12, O_ANIM = 0x13, O_COUNT = 0x14, O_FACE = 0x15, O_STATE = 0x16, O_VX = 0x18, O_VY = 0x1A,
 };
-/* a frame: hit box left, right, top, bottom (words), then the sprite's x/y offset, width, data pointer */
+/* a frame (Mm1Frame): hit box left, right, top, bottom (words), then the sprite's x/y offset, width, data pointer */
 enum { F_LEFT = 0, F_RIGHT = 2, F_TOP = 4, F_BOTTOM = 6 };
 
 /* input_bits: like Mega Man 3's, the high bit of a pair is "pressed", the low one "held" */
@@ -129,6 +115,122 @@ enum { F_LEFT = 0, F_RIGHT = 2, F_TOP = 4, F_BOTTOM = 6 };
 enum { SND_SHOT = 1, SND_LAND = 2, SND_HIT_ENEMY = 3, SND_HURT = 4, SND_ITEM = 5, SND_PAUSE = 6,
        SND_DEATH = 7, SND_EXPLODE = 9, SND_CURSOR = 10, SND_CHOSEN = 11, SND_WRONG = 12 };
 
+/* the player's frames (Mm1Frame, code segment); the firing frames follow those up to
+   FR_STAND_LAST and FR_LADDER_TOP, and each of the others has its own right after it */
+enum {
+    FR_STAND = 0x077D, FR_BLINK = 0x078F, FR_STAND_LAST = 0x07A1, FR_STAND_FIRE = 0x07B3,
+    FR_CLIMB = 0x07C5, FR_CLIMB2 = 0x07D7, FR_LADDER_TOP = 0x07E9, FR_CLIMB_FIRE = 0x07FB,
+    FR_JUMP = 0x0879, FR_HURT = 0x089D,
+};
+/* screen_state */
+#define SCREEN_HELD     0x01            /* the camera does not follow the player up and down */
+#define TOUCH_BLOWS_UP  0x20            /* the overlay's doors and items: a thing blows up */
+#define SCREEN_MOVES_PLAYER 0x40        /* the transition moves the player too */
+#define SCREEN_CHANGING 0x80            /* a screen transition is running */
+#define BOSS_BEATEN     0x80            /* boss_state */
+#define stage_scroll_fn V16(STAGE_SCROLL)   /* the overlay's transition to run */
+/* the energy bars: screen columns */
+#define BAR_ENERGY      0x0BD2
+#define BAR_WEAPON      0x0BD4
+#define sound_ptr       V16(0x0260)     /* next PC speaker divisor in the current sound (0 = silence) */
+#define SND_LAST        SND_WRONG
+
+/* ---- plain C (docs/CONVERTING.md) ---- */
+
+/* tile_collision.c: what a scan of the map found */
+typedef struct {
+    uint8_t flags;              /* the tiles' flags, ORed */
+    uint8_t damage;             /* the worst damage of them */
+    uint8_t last;               /* the last tile */
+    uint16_t end;               /* the map index after it */
+} Mm1Scan;
+/* what a move through the map did (and what the wrappers leave in the registers) */
+typedef struct {
+    int16_t move;               /* the move made (also in move_dx or move_dy) */
+    int16_t want;               /* the move it tried, after friction or gravity */
+    int8_t dir;                 /* the way it scanned the map: 1 right or down, -1 left or up, 0 not */
+    uint8_t stopped;            /* it stopped at a wall, landed or bumped its head */
+    uint8_t hit;                /* the wall, floor (and ladder top) or ceiling bits of the tiles met */
+    uint8_t attr;               /* move_x: the attributes of the ground under it */
+    uint8_t ladder;             /* move_x: on a ladder (the ground does not count) */
+    uint8_t slowed;             /* move_x: friction slowed it */
+    uint16_t edge;              /* the edge of its box that leads */
+    uint16_t frame;             /* its frame, and: move_x the box's top, move_y its left */
+    uint16_t box;
+    Mm1Scan scan;               /* the scan along the leading edge */
+} Mm1Move;
+uint16_t mm1_map_index(uint16_t x, uint16_t y);
+static inline uint8_t mm1_tile_at(uint16_t x, uint16_t y) { return map_cell(mm1_map_index(x, y)); }
+Mm1Scan mm1_scan_down(uint16_t x, uint16_t top, uint16_t bottom);
+Mm1Scan mm1_scan_across(uint16_t y, uint16_t left, uint16_t right);
+Mm1Move mm1_obj_move_x(uint16_t seg, Mm1Obj *o, int16_t step);
+Mm1Move mm1_obj_move_y(uint16_t seg, Mm1Obj *o, int16_t across, int16_t step, int8_t pull);
+void mm1_move_x_regs(const Mm1Move *m, uint8_t phys);  /* the registers the wrappers leave */
+void mm1_move_y_regs(const Mm1Move *m, uint8_t phys);
+
+/* sprite_queue.c: how queueing a sprite went */
+enum { QS_FULL, QS_RIGHT, QS_LEFT, QS_BELOW, QS_ABOVE, QS_QUEUED };  /* the list is full, it is off the screen that way, queued */
+typedef struct {
+    uint8_t got;                /* QS_* */
+    uint8_t mode, facing;
+    uint16_t slot, limit;       /* the queue entry, and its list's last */
+    uint16_t left, top, width, tall;    /* the sprite on the map (tall: rows, with the width's high byte) */
+    uint16_t sx, sy;            /* the screen's top left (to the tile) */
+    uint16_t line, skip;        /* queued: the screen row it starts at, rows cut off at the top */
+    uint8_t rows;               /* the rows left after those */
+    uint8_t one_was;            /* QUEUE_ONE: the slot's use count before */
+} Mm1Queued;
+void mm1_sprites_draw(void);
+Mm1Queued mm1_sprite_queue(uint16_t seg, const Mm1Obj *o, uint16_t frame, uint8_t mode);
+void mm1_queue_regs(const Mm1Queued *r);
+void mm1_frame_end(void);
+void mm1_player_to_start(int refill);
+int mm1_sound_start(uint16_t n);
+void mm1_sound_regs(uint16_t n);
+
+/* weapons.c */
+/* how a shot hit the map (shot_hits_block) */
+enum { BH_NONE, BH_BLOCKED, BH_REFUSED, BH_BROKE };  /* no block; an explosion is on; the weapon can't break it; broke it */
+typedef struct {
+    uint8_t how;                /* BH_* */
+    uint16_t col, row, index;   /* where it ended up: the block (BH_REFUSED: the column's top), or the tile under the column */
+    uint8_t tile, kind;         /* the tile there, and its kind */
+} Mm1BlockHit;
+/* firing (fire_weapon, check_fire) */
+enum { FIRE_SHOT, FIRE_SHIELD, FIRE_BUSY, FIRE_LOW, FIRE_EMPTY, FIRE_WAIT, FIRE_SET_OFF,
+       FIRE_NOT_PRESSED, FIRE_NO_SLOT };
+typedef struct { int16_t vx; uint16_t x, y; } Mm1ShotStart;
+typedef struct {
+    uint8_t how;                /* FIRE_* */
+    int8_t slot;                /* the shot slot */
+    Mm1ShotStart start;         /* FIRE_SHOT: where it started */
+    Mm1BlockHit hit;            /* FIRE_SET_OFF: the bomb's block check */
+    uint8_t exploded;           /* FIRE_SET_OFF: it blew up by itself */
+} Mm1Fire;
+/* a box on the map */
+typedef struct { uint16_t left, right, top, bottom; } Mm1Box;
+/* what touched the player (collide_with_player) */
+typedef struct {
+    uint8_t result;             /* 1 = the item is taken; else the shots that hit it (80h: an explosion piece) */
+    uint8_t player;             /* how the player's part went */
+    uint8_t shots;              /* shots could hit it */
+    uint8_t damage, kind;       /* its arguments */
+    Mm1Box box;
+} Mm1Touch;
+void mm1_explosion_start(uint16_t x, uint16_t y);
+Mm1BlockHit mm1_shot_hits_block(Mm1Obj *s, uint16_t x, uint16_t y);
+Mm1Fire mm1_weapon_fire(int k);
+Mm1Fire mm1_fire_button(void);
+void mm1_shots_frame(void);
+void mm1_item_take(uint8_t n);
+Mm1Touch mm1_collide(uint8_t damage, uint8_t kind, Mm1Box b);
+Mm1Touch mm1_explosion_frame(void);
+
+/* player_update.c: how the player's frame ended */
+enum { PLAYER_TOUCHED, PLAYER_CHANGING, PLAYER_BLEW_UP };   /* the overlay's doors and items ran; a transition runs; a thing blew up */
+int mm1_player_frame(void);
+
+/* ---- the routines (register wrappers), and the others' ---- */
 /* stage_files.c */
 void load_block_file(void);
 void load_stage_files(void);

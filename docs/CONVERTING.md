@@ -140,7 +140,9 @@ The second pass turns the register-style C into plain C: functions with paramete
 structs over the game's data, named constants. Each routine keeps its address and its `@lift`
 entry, so the verifier still checks it against the original, and the timing stays exactly as it
 was. Done so far: MM3's player (`game/mm3/player_move.c`, `player_weapons.c`, with `object.h` and
-`player.h`) and the box routine 8143 in `pickups.c`.
+`player.h`) and the box routine 8143 in `pickups.c`; MM1's player, shots and tiles
+(`game/mm1/player_update.c`, `weapons.c`, `tile_collision.c`, `sprite_queue.c`, with `object.h`),
+see [MM1](#mm1) below.
 
 ### A routine in two parts
 
@@ -255,6 +257,39 @@ The plain function's registers are whatever the register code it called left (se
   (`ANIM_JUMP`), sounds (`SOUND_HURT`). Raw `V8(0x1234)` and offsets into objects go.
 - MM3's `object.h` is the one object struct; `actors.h`, `level_objects.h` and `player_control.h`
   still have their own register-era names for the same fields, until their files are converted.
+
+### MM1
+
+MM1 keeps its data in several segments, so its views take a segment where MM3's take an offset:
+
+- **0FFA, the code segment** (`SEG_CODE0`, `game_dseg`): the variables, the player and his shots
+  and explosion pieces (`Mm1Obj`, 1Ch bytes: `mm1_player()`, `mm1_shot(i)`, `mm1_blast(i)`), the
+  player's frames (`Mm1Frame`, 12h bytes, at `FR_STAND`...) and the sprite queue
+  (`Mm1SpriteQueue`: `mm1_sprq()`). `V8`/`V16` read this segment.
+- **0000, the data segment** (`SEG_DATA0`): the row table, the screen and camera (`Mm1Screen` at
+  87F0: `mm1_screen()`, two `Mm1Page`s), the tile tables (`Mm1Tiles` at 89F4: kind, flags,
+  damage, attributes) and the map (8DF4, `map_cell(i)`).
+- **2FB0, the overlay**, and its objects: an overlay's enemies are `Mm1Obj`s in its own segment,
+  and each object's frames (`Mm1Frame`) are in the segment of the object. So the plain functions
+  that move, draw or collide an object take the segment and the object:
+  `mm1_obj_move_x(seg, o, step)`, `mm1_sprite_queue(seg, o, frame, mode)`; `mm1_obj(seg, off)` gives
+  the pointer, `mm1_obj_frame(seg, o)` its frame. The overlays still use the register-era `O_*`
+  offsets (`stage_play.h`) for the same fields until they are converted.
+
+The player's routines return small result structs that carry what callers use and what the
+wrapper needs to leave the original's registers (`Mm1Move`, `Mm1Queued`, `Mm1BlockHit`, `Mm1Fire`,
+`Mm1Touch`). For each one a `*_regs` helper sets those registers (`mm1_move_x_regs`,
+`mm1_queue_regs`, `mm1_sound_regs`, ...). Where register code (the overlay's STAGE_BREAK, the
+driver's map tile, bar and scroll vectors) runs in the middle, the registers set before it are
+what that code sees and may keep: the CGA and Tandy drivers keep more than the EGA one, so
+`update_player` sets them (`moves_regs`, `drawn_regs`) before calling the driver, and
+`-n 10000000` (every call checked) shows the ones the 100-call default misses.
+
+All of MM1's wrappers so far are exact: the stage overlays call move_x 388A, move_y 39A1,
+queue_sprite 34DB, play_sound 3747 and collide_with_player 44B5 through far pointers, and the
+main loop and the screens call the others through `call_asm`. update_shots 4217 and
+collide_with_player run their loops in the wrapper, one plain call per turn, for the last turn's
+registers.
 
 ### Checking a converted part
 
