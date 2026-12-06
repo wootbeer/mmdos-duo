@@ -7,6 +7,7 @@
  * The video driver and the overlay are still register code: the small vid_* and stage_* helpers
  * call them with their inputs in the registers. */
 #include "stage_play.h"
+#include "../digest.h"
 
 /* ---- the register code this file calls ---- */
 
@@ -211,6 +212,7 @@ void mm1_frame_end(void)
     v->shown.map_at = v->back.map_at;
     v->shown.mem = v->back.mem;                     /* the page drawn is shown */
     v->back.mem = page;
+    if (mm1_frame_hook) mm1_frame_hook();           /* the state digest (game/digest.h) */
 }
 
 // @lift 3601 near plain=mm1_frame_end

@@ -253,6 +253,47 @@ static void measure_report(const Lifted *t, int n)
     fclose(f);
 }
 
+/* ---- who wrote each byte (RIG_WRITERS=file, the original running) ----
+   Every write the interpreter (or DOS, for the game) makes is put down to the innermost converted
+   routine running then, as RIG_MEASURE finds it; the last writer of each byte is kept, and whether
+   more than one routine wrote it. The C writes the game's memory directly, not through wb(), so this
+   runs on the original (no -c, no -v): the routines are the same, by name. tools/writers.py sums up. */
+static uint16_t *wr_who;          /* 0: never written; idx + 1; WR_NONE outside any routine; | WR_DOS inside a BIOS/DOS call */
+static uint8_t *wr_multi;
+#define WR_NONE 0x0FFF
+#define WR_DOS  0x8000
+static void on_write(uint32_t a)
+{
+    uint16_t w = mn ? (uint16_t)(mst[mn - 1].idx + 1) : WR_NONE;
+    if (cpu.s[CS] == 0xF000) w |= WR_DOS;
+    if (wr_who[a] && wr_who[a] != w) wr_multi[a] = 1;
+    wr_who[a] = w;
+}
+
+static void writers_report(const Lifted *t, int n)
+{
+    FILE *f = fopen(getenv("RIG_WRITERS"), "w");
+    if (!f) { perror(getenv("RIG_WRITERS")); return; }
+    fprintf(f, "# RIG_WRITERS: the last writer of each byte written, in runs\n");
+    fprintf(f, "# load %04X code %04X data %04X ss %04X sp %04X frames %llu\n", pc_load_seg, code_seg, game_dseg, ss, sp,
+            (unsigned long long)pc_frame());
+    fprintf(f, "# linear rel(to load) bytes multi writer\n");
+    for (uint32_t a = 0; a < 0xA0000;) {
+        if (!wr_who[a]) { a++; continue; }
+        uint32_t b = a;
+        while (b < 0xA0000 && wr_who[b] == wr_who[a] && wr_multi[b] == wr_multi[a]) b++;
+        uint16_t w = wr_who[a];
+        int idx = (w & ~WR_DOS) == WR_NONE ? -1 : (w & ~WR_DOS) - 1;
+        char name[96];
+        snprintf(name, sizeof name, "%s%s%s%s", w & WR_DOS ? "dos:" : "", idx < 0 ? "-" : t[idx].name,
+                 idx >= 0 && t[idx].overlay ? "@" : "", idx >= 0 && t[idx].overlay ? t[idx].overlay : "");
+        long rel = (long)a - ((long)pc_load_seg << 4);
+        fprintf(f, "W %05X %c%05lX %u %d %s\n", a, rel < 0 ? '-' : '+', rel < 0 ? -rel : rel, b - a, wr_multi[a], name);
+        a = b;
+    }
+    fclose(f);
+}
+
 static int hook(void)
 {
     if (cov && cpu.s[CS] == code_seg) cov[cpu.ip] = 1;
@@ -374,12 +415,16 @@ void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, i
     if (getenv("RIG_COV") && !cov) cov = calloc(1, 65536);
     if (getenv("RIG_ASM") && !asm_ran) asm_ran = calloc(1 << 20, sizeof *asm_ran);
     timecheck = getenv("RIG_TIMECHECK") != NULL;
-    if (getenv("RIG_MEASURE") && !mode && !mstat) {
+    if ((getenv("RIG_MEASURE") || getenv("RIG_WRITERS")) && !mode && !mstat) {
         mstat = calloc(4096, sizeof *mstat);
         spin_h = calloc(1 << 20, sizeof *spin_h); spin_ic = calloc(1 << 20, sizeof *spin_ic); spin_irq = calloc(1 << 20, sizeof *spin_irq);
         spin_wr = calloc(1 << 20, sizeof *spin_wr);
         edge_key = calloc(EDGES, sizeof *edge_key); edge_n = calloc(EDGES, sizeof *edge_n);
         m_last_ic = cpu.icount;
+        if (getenv("RIG_WRITERS")) {
+            wr_who = calloc(1 << 20, sizeof *wr_who); wr_multi = calloc(1 << 20, 1);
+            cpu_write_hook = on_write;
+        }
     }
     pc_hook = mode || cov || mstat ? hook : NULL;
 }
@@ -407,7 +452,8 @@ void lift_report(const Lifted *t, int n)
             asm_ran[best] = 0;
         }
     }
-    if (mstat) measure_report(t, n);
+    if (mstat && getenv("RIG_MEASURE")) measure_report(t, n);
+    if (wr_who) writers_report(t, n);
     if (timecheck) {
         /* the time of each routine checked: the original's (with what it called) and the C's */
         for (int i = 0; i < n; i++) if (tc_calls[i])
