@@ -29,6 +29,10 @@ rig/rig gamefiles/mm1 gamefiles/mm1/MM.EXE -f 2100 -i tests/mm1_start.txt -s sho
 | `-v` | verify them: each call runs the original, then the C from the same state, and compares registers, CF/ZF, memory, EGA, timer, keyboard and DOS state. The run carries on from the original's result |
 | `-vf` | as `-v`, comparing all arithmetic flags |
 | `-n N` | checks per routine (default 100) |
+| `-H` | print a hash of the screen at every display frame end (`H frame hash`) |
+| `-S FILE` | the state trace (with `-g` and `-c` or `-v`): `display-frame game-frame digest` at the end of every game frame (`game/digest.h`; compare two with `tools/statediff.py`) |
+| `-Sraw FILE` | with `-S`: the state itself at every game frame, as changes (statediff names the differing fields from it) |
+| `-A FILE` | the speaker's events: `time-us on divisor` at each change of the gate or PIT 2's divisor |
 
 Environment: `RIG_TRACE=1` logs every DOS and video BIOS call, `RIG_PROF=1` prints where the time went.
 
@@ -44,3 +48,9 @@ Environment variables:
 - `RIG_STUB=1` with `-c` unpacks the EXE with LINK's stub on the interpreter, as without `-c`.
 - `RIG_UNPACK_CHECK=1` unpacks in C, then with the stub, and compares the machines and times at the entry.
 - `RIG_PROF=1` samples where the time goes.
+- `RIG_WRITERS=file` (with `-g`, the original running: no `-c` or `-v`) writes which converted routine
+  last wrote each byte of memory, in runs; `tools/writers.py` merges several runs into a map of
+  who writes what (game, driver, loader, DOS, interrupts). The C writes memory directly, not
+  through the bus, so this watches the original, whose routines have the same names.
+- `tools/reference.py record|check|pacing` keeps the `-c` results (state trace, screen hashes,
+  speaker events) of every script in `ref/` (local) and checks a build against them.

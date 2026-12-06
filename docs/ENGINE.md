@@ -301,6 +301,79 @@ Enhancements at a glance (all off by default, all view-only)
 | Widescreen: Wide (enemy range widened to the wider view) | 5 | changes play; labelled, off by default |
 | HUD placement | 5 | |
 
+Phase 0: tools, references, measurements
+---------------------------------------
+
+### State digest (P0.a, P0.b)
+
+`mm1_state_digest` / `mm3_state_digest` (`game/mm1/digest.c`, `game/mm3/digest.c`, `game/digest.h`)
+hash (FNV-1a, 64 bits) the regions below at the end of every game frame (`mm1_frame_end`, MM3's
+`frame_finish`, through a hook pointer that is NULL in the client). `rig -S file` writes
+`display-frame game-frame digest` per game frame; `-Sraw file` adds the regions' bytes (as changes
+from frame to frame); `tools/statediff.py a b [--raw ra rb]` gives the first differing game frame
+and names the differing bytes (struct field from the headers' `GAME_VIEW` structs, a `V8`/`V16`
+variable, or region and offset); `--dump raw N` lists the named state at game frame N.
+
+The regions come from `RIG_WRITERS` over every script (original running, EGA, CGA, Tandy;
+`tools/writers.py` merges the runs): every byte the game's logic or its loaders write is in; what
+only the drivers write is out, except variables the game reads (the camera and page fields of the
+screen structs, the driver table, which MM3's game code patches, the block segments).
+
+| Game | In the digest | Left out (who writes it) |
+|---|---|---|
+| MM1 | data 0000-018F map row table; 87F0 vflags; 87FE-8837 pages, camera, scroll copy, edges, tick, phase[4], map size; 89F4-D8F3 tile tables and map | 0190-87EF CGA tiles and masks, EGA tile masks (drivers); 87F1-87FD the sprite being drawn (drivers); 8838-89F3 never written |
+| | code 0000-1228 variables, `sound_ptr`, sprite queue, player, shots, explosion, frames; 12E9-13C7 loader variables, driver table, overlay entry points, buffer segments; 1668-545F (code; the setup and pokes touch a word) | 1229-12E8 file buffer (DOS reads); 13C8-1667 row and mirror tables (driver init) |
+| | overlay 2FB0:0000-3FFF (to the stack): its code, enemies, items, bosses | 1540, 1FC0 sprite files (loaded, converted and mirrored in place by the drivers); stack 33B0; DOS blocks (CGA/Tandy buffers) |
+| MM3 | ds 0000-53C3 code and variables, `sound_ptr`, ticks, sprite lists, player, shots, debris, objects, breakables; 55C4-593C sprite loader variables, block segments, old vectors, vflags; 594A-5988 views, scroll copy, edges, animation clock and phases, map size, `rand_seed`; 5B49-5D08 map row table; 5E09-78D6 driver table, variables, code | 53C4-55C3 decoded line/tile (LZW, drivers); 593D-5949 the sprite being drawn; 5989-5B48 row table, 5D09-5E08 bit table (driver init); 78D7-7A6C CGA sprite variables and screen row table; code after it with the LZW state at B1E3 |
+| | map 0D8A:0000-7BFF tile tables and cells | stack; the file read whole (`file_buf_seg`, DOS reads); LZW table; sprite and tile blocks (converted by the drivers) |
+
+Findings: script pokes run inside whatever routine is running at the frame end, so the rig turns
+`RIG_WRITERS` off while it pokes. `-c` against `-v` traces differ from the first game frame, in
+`tick_div` only at first: `-v` runs the original's own timing, `-c` the cost tables, so the timer
+ticks fall elsewhere (compare those with `--digest-only` only for runs that keep the same pacing).
+
+### Reference results (P0.c)
+
+`tools/reference.py record` runs all 99 scripts with `rig -c -H -S -A` (3 at a time) into `ref/`
+(gitignored: state trace, screen hash per display frame, speaker events `time-us on divisor`, the
+run's last line, a MANIFEST of SHA-256s); `check` runs them again and names the first difference
+in each file. Recorded and checked: 0 of 99 differ. The screen hashes equal those of the rig
+before Phase 0, and `-v` gives 0 differ on all 99 scripts. Two scripts quit before a game frame
+(`mm1_loop_setup_esc`, `mm3_loop_exit_setup`), so their state traces are empty.
+
+### Measurements (P0.d)
+
+Retraces (60 Hz display frames) per game frame, from the reference state traces
+(`tools/reference.py pacing`): 0 is a game frame that ended before the next retrace, 4-8 the
+games' own waits (READY, boss intros, deaths); gaps over 8 (menus, loads) are left out.
+
+| Game | Card | Game frames | Retraces per game frame | Mean |
+|---|---|---|---|---|
+| MM1 | EGA | 28766 | 1: 99.9%, 2: 0.1% | 1.001 |
+| MM1 | VGA (EGA driver) | 1163 | 1: 100% | 1.000 |
+| MM1 | CGA | 3499 | 0: 34.7%, 1: 65.3% | 0.654 |
+| MM1 | Tandy (patched in) | 1546 | 1: 73.3%, 2: 26.5%, 3: 0.2% | 1.269 |
+| MM3 | EGA | 62615 | 1: 94.5%, 2: 1.2%, 3: 0.1%, 4-8: 4.2% | 1.239 |
+| MM3 | CGA | 6019 | 0: 19.4%, 1: 76.8%, 3: 2.6%, 4-8: 1.2% | 0.893 |
+| MM3 | CGA, then Tandy patched in | 4483 | 0: 23.3%, 1: 60.2%, 2: 11.5%, 3: 3.6%, 4-8: 1.4% | 1.002 |
+
+- **EGA is locked to the retrace**: one game frame per retrace in play. MM1 takes two in 0.1% of
+  frames (all stages alike, 99.6-100% at one). MM3 in plain stage play (stages 1-6) is at one but
+  for its waits; boss fights take two in 5-8% of frames (sprayer 7.7%, twin, runner, rain kills
+  ~6%): the original slows down there. MM3's READY at a stage start is ~40 game frames of 6-7
+  retraces each (`DRV_WAIT_RETRACES`).
+- **CGA does not wait for the retrace** in either game: the game runs as
+  fast as the cost tables say, ~1.5 game frames per retrace in MM1 and ~1.1 in MM3. A Locked mode
+  would change CGA's speed noticeably; on EGA it changes almost nothing.
+- **Tandy** (only reachable by patching, see DRIVERS.md) copies whole pages: MM1 takes two
+  retraces in a quarter of its frames.
+- So "Locked 60 Hz" is safe to offer for EGA (it equals the original but for MM3's boss
+  slowdowns, which it would remove, so keep it optional), and is a different game speed for CGA.
+
+### Driver calls (P0.e)
+
+See [DRIVERS.md](DRIVERS.md).
+
 Main risks
 ----------
 
