@@ -1,498 +1,421 @@
-/* robot_masters.c - Mega Man 3: the eight boss handlers. The boss is object slot 0 (si =
- * 0x2805), its shots the next slots. Each frame: draw it (blinking after a hit) and its energy
- * bar, then unless the stage is frozen, move, attack and take the player's hits. When its energy
- * runs out the boss and its shots vanish and the stage goes to the boss-beaten state. di and cx
- * come back as they went in. */
-#include "actors.h"
+/* robot_masters.c - Mega Man 3: the eight boss handlers. The boss is in object slot 0, its
+ * shots in the slots after it. Each frame: draw it (blinking after a hit) and its energy bar,
+ * then unless the enemies are held, move, attack and take the player's hits. When its energy
+ * runs out the boss and its shots vanish and the stage goes to the boss-beaten state.
+ *
+ * Plain C (see enemy.h): a plain function per boss, and its routine for the object loop. */
+#include "enemy.h"
 
 #define BOSS_FRAMES     0x1107
-#define BOSS_BAR        0x0BF5          /* energy bar position */
+#define BOSS2_FRAMES    0x10D1          /* the runner's and the twin's */
+#define BOSS_HEALTH     0x20
+#define BOSS_BAR        0x0BF5          /* the energy bar's screen column */
+#define BOSS_SHOTS      8               /* the boss's slot and its shots' */
+#define RAIN_DROP_ANIM  0x1185          /* the rain's drops (not after the boss's frames) */
+/* damage tables */
+#define RAIN_DAMAGE     0x19E8
+#define JUMPER_A_DAMAGE 0x19EF
+#define JUMPER_B_DAMAGE 0x19FD
+#define JUMPER_C_DAMAGE 0x1A04
+#define JUMPER_D_DAMAGE 0x1A0B
+#define SPRAYER_DAMAGE  0x19F6
+#define RUNNER_DAMAGE   0x1A12
+#define TWIN_DAMAGE     0x1A19          /* the first round; the second: */
+#define TWIN2_DAMAGE    0x1A20
+#define SOUND_BOSS_BEATEN 9             /* also the rain falling, and the twin's second round */
 
 /* ---- shared steps ---- */
 
-static void place_at_home(void)
+/* the energy bar (register code: the video driver), in a style */
+static void boss_bar(const Mm3Obj *o, uint8_t style)
 {
-    ax = obj_home_x(si);
-    obj_x(si) = ax;
-    ax = obj_home_y(si) - frame_bottom(di);
-    obj_y(si) = ax;
-    obj_set_box();
+    di = BOSS_BAR; ch = o->health; cl = style;
+    call_vector(VID_DRAW_BAR);
 }
 
-static int blink_hidden(void)
+/* the box from frame anim and draw it, unless it blinks after a hit; then its energy bar */
+static void boss_draw(Mm3Obj *o, uint16_t anim, int hidden, uint8_t bar)
 {
-    if (obj_hurt(si) == 0) return 0;
-    obj_hurt(si)--;
-    return obj_hurt(si) & 1;
+    if (!hidden) {
+        obj_box(o, anim);
+        obj_draw(o, anim, 0);
+    }
+    boss_bar(o, bar);
 }
 
-static int frozen(void)
+/* the set-up shared by most of them (ax = its y, from obj_place_home) */
+static void boss_setup(Mm3Obj *o, uint16_t frames, uint8_t phys, uint8_t damage)
 {
-    logic_f(game_state & 0xC0);
-    return (game_state & 0xC0) != 0;
+    o->flags |= OBJ_ACTIVE;
+    o->phys = phys;
+    o->damage = damage;
+    o->health = BOSS_HEALTH;
+    o->step = 0;
+    o->count = 0;
+    o->state = 0;
+    o->timer = 0;
+    o->vx = 0;
+    o->vy = 0;
+    o->anim = frames;
 }
 
-static void face_player(void)
+/* the boss is beaten: it and its shots vanish, the scripted moves stop, and the stage goes to
+   the boss-beaten state (ax = 0, as the original leaves it) */
+static int boss_defeated(void)
 {
-    obj_facing(si) = 0;
-    ax = obj_x(si);
-    sub16_f(ax, player_x);
-    if (ax >= player_x) obj_facing(si) = 0xFF;
-}
-
-static void draw_bar(uint8_t style)
-{
-    di = BOSS_BAR;
-    ch = obj_hp(si);
-    cl = style;
-    call_asm(draw_bar_ptr);
-}
-
-static void shift_x(uint16_t d) { obj_left(si) += d; obj_x(si) += d; obj_right(si) = add16_f(obj_right(si), d); }
-static void shift_y(uint16_t d) { obj_top(si) += d; obj_y(si) += d; obj_bottom(si) = add16_f(obj_bottom(si), d); }
-
-/* facing-signed speed */
-static uint16_t ahead(int16_t v) { return obj_facing(si) & 0x80 ? -v : v; }
-
-/* the set-up shared by most of them */
-static void boss_setup(uint8_t kind, uint8_t touch, uint8_t timer)
-{
-    obj_flags(si) |= OBJ_ACTIVE;
-    obj_kind(si) = kind;
-    obj_touch_dmg(si) = touch;
-    obj_hp(si) = 0x20;
-    obj_anim(si) = 0;
-    obj_timer(si) = timer;
-    obj_state(si) = 0;
-    obj_hurt(si) = 0;
-    obj_vx(si) = 0;
-    obj_vy(si) = 0;
-    obj_frame(si) = di;
-}
-
-/* the boss is beaten: it and its shots vanish, scrolling stops, the stage goes to the
-   boss-beaten state */
-static void boss_defeated(void)
-{
-    for (int k = 0; k < 8; k++) obj_flags(OBJ_LIST + k * OBJ_SIZE) = 0;
-    door_state = 0x20;
+    for (int k = 0; k < BOSS_SHOTS; k++) stage_obj(k)->flags = 0;
+    door_state = DOOR_BOSS_BEATEN;
     ax = 0;
-    scroll_step_x = 0; scroll_step_y = 0;
-    walk_step_x = 0; walk_step_y = 0;
+    auto_scroll_x = 0; auto_scroll_y = 0;
+    auto_move_dx = 0; auto_move_dy = 0;
     boss_bar_skip = 0;
-    game_state = 0x81;
-    set_cf(0); set_zf(1);
+    player_status = STATUS_DOOR;
+    return ENDED(0, 1);
 }
 
-/* take the player's hits (damage table bx); beaten when its energy is gone */
-static void take_hits(uint16_t table)
+/* take the player's hits (damage table); beaten when its energy is gone */
+static int boss_hits(Mm3Obj *o, uint16_t table)
 {
-    ah = 0x80;
-    call_asm(ASM_CHECK_HITS);
-    if (!cl) { logic_f(0); return; }
-    bx = table;
-    obj_take_damage();
-    if (get_cf()) boss_defeated();
+    uint8_t hits = enemy_touched(o, TOUCH_SHOOTABLE);
+    if (!hits) return ENDED_TEST(0);
+    if (enemy_damage(o, table, hits)) return boss_defeated();
+    return ENDED_BY_STEP;
 }
 
-/* a random 0-3 from the top bits of a new random number, in ax */
-static uint16_t rand4(void)
+/* a random 0-3, from the top bits of a new random number (left in ax) */
+static uint16_t random4(void)
 {
-    call_asm(0x5F0A);
-    ax = ax >> 14;
+    ax = enemy_random() >> 14;
     return ax;
 }
 
-/* start a jump: up at 10-13, forward at 4-7 */
-static void jump_at_random(void)
+/* start a jump at random: up at 10-13, forward at 4-7 (ax = the x speed) */
+static void boss_jump_start(Mm3Obj *o)
 {
-    obj_state(si) = ST_AIR;
-    ax = -(rand4() + 10);
-    obj_vy(si) = ax;
-    ax = ahead(rand4() + 4);
-    obj_vx(si) = ax;
+    o->state = STATE_ENEMY_AIR;
+    o->vy = (int16_t)-(random4() + 10);
+    o->vx = ahead(o, (int16_t)(random4() + 4));
+    ax = (uint16_t)o->vx;
 }
 
 /* fly with the jump's speed, gravity pulls */
-static void jump_move(void)
+static void boss_jump_move(Mm3Obj *o)
 {
-    cx = obj_vx(si);
-    probe_x_lo = -10; probe_x_hi = 10;
-    call_asm(ASM_MOVE_X);                   /* ah as it is */
-    shift_x(cx);
-    bx = 0; cx = 0; ah = 1;
-    probe_y_lo = -12; probe_y_hi = 12;
-    call_asm(ASM_MOVE_Y);
-    shift_y(cx);
+    move_reach_x(-10, 10);
+    Mm3Move m = enemy_move_x(o, o->vx);
+    obj_step_x(o, m.move);
+    move_reach_y(-12, 12);
+    m = enemy_move_y(o, 0, 0, 1);
+    obj_step_y(o, m.move);
 }
 
-/* the next slot (its shot) is still busy */
-static int shot_busy(void) { return V8(si + OBJ_SIZE + 0x0D) & 0xC0; }
+/* its shot's slot (the next) is still busy */
+static int shot_busy(const Mm3Obj *o) { return (obj_after(o, SLOT(1))->flags & SHOT_FLAGS) != 0; }
 
-/* far enough off the middle of the screen to wind up an attack: true when x - camera
-   is outside lo..hi */
-static int outside_view(int16_t lo, int16_t hi)
+/* far enough off the middle of the view to wind up an attack: x - the view outside lo..hi
+   (ax = x - the view) */
+static int outside_view(const Mm3Obj *o, int16_t lo, int16_t hi)
 {
-    ax = obj_x(si) - camera_x;
+    ax = o->x - view_x;
     return (int16_t)ax < lo || (int16_t)ax > hi;
 }
 
-// @lift 8638 near
-/* object type 27: walks to and fro; on reaching a wall it turns, drops a row of five shots
-   from above and waits; a forward shot as the wait ends. Can't be hurt while waiting */
-void boss_rain_run(void)
+/* a new random number: 1 five times in eight (al = its low three bits, as the original) */
+static int random_five_in_eight(void)
 {
-    uint16_t save_di = di, save_cx = cx;
-    di = BOSS_FRAMES;
-    if (!(obj_flags(si) & OBJ_ACTIVE)) {
-        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
-        obj_flags(si) |= OBJ_ACTIVE;
-        obj_kind(si) |= 8;
-        obj_touch_dmg(si) = 6;
-        obj_hp(si) = 0x20;
-        obj_anim(si) = 0;
-        obj_timer(si) = 0x3C;
-        obj_hurt(si) = 0;
-        obj_vx(si) = 0; obj_vy(si) = 0;
-        obj_frame(si) = di;
-        place_at_home();
-        goto out;
-    }
-    if (!blink_hidden()) {
-        di = obj_frame(si);
-        if (obj_timer(si)) {                        /* waiting: two frames */
-            if (obj_timer(si) & 2) di += FRAME_SIZE;
-        } else {                                    /* walking: three */
-            di += 3 * FRAME_SIZE;
-            obj_anim(si)++;
-            if (!(obj_anim(si) & 2)) {
-                di -= FRAME_SIZE;
-                if (obj_anim(si) & 4) di += 2 * FRAME_SIZE;
-            }
-        }
-        obj_set_box();
-        al = 0; call_asm(ASM_DRAW_OBJECT);
-    }
-    draw_bar(3);
-    if (frozen()) goto out;
-    if (obj_timer(si)) {
-        if (--obj_timer(si) == 0) {
-            cx = ahead(12); dx = 0; bx = 0x2E; di = 0x5A;
-            call_asm(ASM_SHOT2_IF_FREE);
-        }
-    } else {
-        cx = ahead(6);
-        ah = 2;
-        probe_x_lo = -10; probe_x_hi = 10;
-        call_asm(ASM_MOVE_X);
-        shift_x(cx);
-        int wall = dl != 0;
-        if (!wall && (obj_flags(si) & OBJ_TOUCHED)) { obj_flags(si) &= ~OBJ_TOUCHED; wall = 1; }
-        if (wall) {
-            obj_facing(si) = ~obj_facing(si);
-            obj_timer(si) = 0x28;
-            ax = ahead(0x30);
-            dx = obj_y(si) - 0x80;
-            cx = obj_x(si) + ax;
-            bx = 0x5C; di = 0x1185;
-            call_asm(ASM_DROP_SHOT);
-            for (int k = 0; k < 4; k++) {
-                cx += ax; bx += OBJ_SIZE;
-                call_asm(ASM_DROP_SHOT);
-            }
-            ax = 9; call_asm(ASM_PLAY_SOUND);
-            goto out;
-        }
-    }
-    ah = 0x80;
-    call_asm(ASM_CHECK_HITS);
-    if (!cl) { logic_f(0); goto out; }
-    if (obj_timer(si)) { set_zf(0); set_cf(0); goto out; }
-    bx = 0x19E8;
-    obj_take_damage();
-    if (get_cf()) boss_defeated();
-out:
-    cx = save_cx; di = save_di;
+    enemy_random();
+    al &= 7;
+    return al < 5;
 }
 
-/* the four that jump about at random and, between jumps, sometimes wind up and fire:
-   wind_up = the wait before, fire_at = the timer value that fires, attack = how */
-enum { FIRE_LEVEL, FIRE_ONE, FIRE_THREE };
-static void boss_jumper(uint8_t wind_up, uint8_t fire_at, int attack, uint16_t table)
+/* ---- the bosses ---- */
+
+/* walks to and fro; on reaching a wall it turns, drops a row of five shots from above and
+   waits (count); a flashing shot ahead as the wait ends. Can't be hurt while waiting */
+static int rain_frame(Mm3Obj *o)
 {
-    uint16_t save_di = di, save_cx = cx;
-    di = BOSS_FRAMES;
-    if (!(obj_flags(si) & OBJ_ACTIVE)) {
-        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
-        boss_setup(0x0D, 2, 0);
-        place_at_home();
-        goto out;
+    if (!(o->flags & OBJ_ACTIVE)) {
+        if (!(o->flags & OBJ_PRESENT)) return ENDED_TEST(0);
+        o->flags |= OBJ_ACTIVE;
+        o->phys |= PHYS_PLATFORMS;
+        o->damage = 6;
+        o->health = BOSS_HEALTH;
+        o->step = 0;
+        o->count = 0x3C;
+        o->timer = 0;
+        o->vx = 0; o->vy = 0;
+        o->anim = BOSS_FRAMES;
+        obj_place_home(o, BOSS_FRAMES);
+        return ENDED_BY_STEP;
     }
-    if (!blink_hidden()) {
-        di = obj_frame(si) + FRAME_SIZE;            /* in the air */
-        if (!(obj_state(si) & ST_AIR)) {
-            di -= FRAME_SIZE;                       /* standing */
-            if (obj_timer(si)) {
-                di += 2 * FRAME_SIZE;               /* winding up */
-                if (obj_timer(si) < 10) di += FRAME_SIZE;   /* firing */
+    int hidden = enemy_blinks(o);
+    uint16_t anim = o->anim;
+    if (!hidden) {
+        if (o->count) {                             /* waiting: two frames */
+            if (o->count & 2) anim += FRAME_SIZE;
+        } else {                                    /* walking: three */
+            anim += 3 * FRAME_SIZE;
+            o->step++;
+            if (!(o->step & 2)) {
+                anim -= FRAME_SIZE;
+                if (o->step & 4) anim += 2 * FRAME_SIZE;
             }
         }
-        obj_set_box();
-        al = 0; call_asm(ASM_DRAW_OBJECT);
     }
-    draw_bar(3);
-    if (frozen()) goto out;
-    if (!(obj_state(si) & ST_AIR)) {
-        face_player();
-        if (obj_timer(si)) {
-            obj_timer(si)--;
-            if (obj_timer(si) > fire_at) { set_cf(0); set_zf(0); goto out; }
-            if (obj_timer(si) != fire_at) goto hits;
-            switch (attack) {
-            case FIRE_LEVEL:                        /* along the ground if the player is level */
-                di = 0x48; bx = 0x2E; cl = 0xC8;
-                call_asm(ASM_SHOT3_IF_LEVEL);
-                break;
-            case FIRE_ONE:
-                cx = ahead(12); dx = 0; bx = 0x2E; di = 0x48;
-                call_asm(ASM_SHOT2_IF_FREE);
-                break;
-            case FIRE_THREE: {                      /* a fan: level, then two slower ones */
-                cx = ahead(10); dx = 0; bx = 0x2E; di = 0x48;
-                call_asm(ASM_SHOT2_IF_FREE);
-                ax = (int16_t)cx >> 2;
-                cx -= ax;
-                uint16_t slower = ax;
-                dx = -1; bx += OBJ_SIZE; di = 0x48;
-                call_asm(ASM_SHOT2);
-                ax = slower;
-                cx -= ax;
-                dx = -2; bx += OBJ_SIZE; di = 0x48;
-                call_asm(ASM_SHOT2);
-                break;
+    boss_draw(o, anim, hidden, 3);
+    if (enemies_held()) return ENDED_HELD;
+    if (o->count) {
+        if (--o->count == 0) shot_put_flashing_if_free_charged(o, SLOT(1), ahead(o, 12), 0, SHOT_ANIM(5));
+    } else {
+        move_reach_x(-10, 10);
+        Mm3Move m = enemy_move_x(o, ahead(o, 6));
+        obj_step_x(o, m.move);
+        int wall = m.hit != 0;
+        if (!wall && (o->flags & OBJ_TOUCHED)) { o->flags &= ~OBJ_TOUCHED; wall = 1; }
+        if (wall) {
+            o->facing = ~o->facing;
+            o->count = 0x28;
+            int16_t apart = ahead(o, 0x30);
+            ax = (uint16_t)apart;                   /* (as the original has it) */
+            uint16_t x = o->x, y = o->y - 0x80;
+            for (int k = 0; k < 5; k++) {
+                x += apart;
+                shot_drop_charged(o, SLOT(k + 2), x, y, RAIN_DROP_ANIM);
             }
-            }
-            goto hits;
+            enemy_sound(SOUND_BOSS_BEATEN);
+            return ENDED_BY_STEP;
         }
-        if (!shot_busy()) {
-            call_asm(0x5F0A);
-            al &= 7;
-            if (al < 5) {
-                obj_timer(si) = wind_up;
-                if (!outside_view(0x1E, 0x122)) obj_timer(si) = 0;
-            }
-        }
-        obj_vx(si) = 0;
-        if ((++obj_anim(si) & 3) == 0) jump_at_random();
     }
-    jump_move();
-hits:
-    take_hits(table);
-out:
-    cx = save_cx; di = save_di;
+    uint8_t hits = enemy_touched(o, TOUCH_SHOOTABLE);
+    if (!hits) return ENDED_TEST(0);
+    if (o->count) return ENDED(0, 0);
+    if (enemy_damage(o, RAIN_DAMAGE, hits)) return boss_defeated();
+    return ENDED_BY_STEP;
+}
+
+// @lift 8638 near
+/* object type 27. si = the object; cx, di kept */
+void boss_rain_run(void) { ENEMY_RUN(rain_frame(obj_at(si))); }
+
+/* the four that jump about at random and, between jumps, sometimes wind up and fire:
+   wind_up = the wait before, fire_at = the count that fires, attack = how */
+enum { FIRE_LEVEL, FIRE_ONE, FIRE_THREE };
+static int jumper_frame(Mm3Obj *o, uint8_t wind_up, uint8_t fire_at, int attack, uint16_t table)
+{
+    if (!(o->flags & OBJ_ACTIVE)) {
+        if (!(o->flags & OBJ_PRESENT)) return ENDED_TEST(0);
+        boss_setup(o, BOSS_FRAMES, PHYS_PLATFORMS | PHYS_GRAVITY | PHYS_CONVEYORS, 2);
+        obj_place_home(o, BOSS_FRAMES);
+        return ENDED_BY_STEP;
+    }
+    int hidden = enemy_blinks(o);
+    uint16_t anim = o->anim + FRAME_SIZE;           /* in the air */
+    if (!(o->state & STATE_ENEMY_AIR)) {
+        anim -= FRAME_SIZE;                         /* standing */
+        if (o->count) {
+            anim += 2 * FRAME_SIZE;                 /* winding up */
+            if (o->count < 10) anim += FRAME_SIZE;  /* firing */
+        }
+    }
+    boss_draw(o, anim, hidden, 3);
+    if (enemies_held()) return ENDED_HELD;
+    if (!(o->state & STATE_ENEMY_AIR)) {
+        obj_face_player(o);
+        if (o->count) {
+            o->count--;
+            if (o->count > fire_at) return ENDED(0, 0);
+            if (o->count == fire_at) {
+                switch (attack) {
+                case FIRE_LEVEL:                    /* a flashing mine, if the player is level */
+                    mine_launch_charged(o, SLOT(1), SHOT_FLAGS | OBJ_FLASHING, SHOT_ANIM(4));
+                    break;
+                case FIRE_ONE:
+                    shot_put_flashing_if_free_charged(o, SLOT(1), ahead(o, 12), 0, SHOT_ANIM(4));
+                    break;
+                case FIRE_THREE: {                  /* a fan: level, then two slower ones */
+                    int16_t speed = ahead(o, 10);
+                    shot_put_flashing_if_free_charged(o, SLOT(1), speed, 0, SHOT_ANIM(4));
+                    int16_t slower = speed >> 2;
+                    speed -= slower;
+                    ax = (uint16_t)slower;
+                    shot_put_flashing_charged(o, SLOT(2), speed, -1, SHOT_ANIM(4));
+                    speed -= slower;
+                    ax = (uint16_t)slower;
+                    shot_put_flashing_charged(o, SLOT(3), speed, -2, SHOT_ANIM(4));
+                    break;
+                }
+                }
+            }
+            return boss_hits(o, table);
+        }
+        if (!shot_busy(o) && random_five_in_eight()) {
+            o->count = wind_up;
+            if (!outside_view(o, 0x1E, 0x122)) o->count = 0;
+        }
+        o->vx = 0;
+        if ((++o->step & 3) == 0) boss_jump_start(o);
+    }
+    boss_jump_move(o);
+    return boss_hits(o, table);
 }
 
 // @lift 87EA near
-/* object type 28: jumps about; fires along the ground when the player is level with it */
-void boss_jumper_a_run(void) { boss_jumper(0x0E, 10, FIRE_LEVEL, 0x19EF); }
+/* object type 28: jumps about; drops a mine when the player is level with it */
+void boss_jumper_a_run(void) { ENEMY_RUN(jumper_frame(obj_at(si), 0x0E, 10, FIRE_LEVEL, JUMPER_A_DAMAGE)); }
 
 // @lift 8BE6 near
 /* object type 30: jumps about; fires one shot ahead */
-void boss_jumper_b_run(void) { boss_jumper(0x0E, 10, FIRE_ONE, 0x19FD); }
+void boss_jumper_b_run(void) { ENEMY_RUN(jumper_frame(obj_at(si), 0x0E, 10, FIRE_ONE, JUMPER_B_DAMAGE)); }
 
 // @lift 8DCC near
 /* object type 31: jumps about; fires a fan of three shots */
-void boss_jumper_c_run(void) { boss_jumper(0x14, 0x10, FIRE_THREE, 0x1A04); }
+void boss_jumper_c_run(void) { ENEMY_RUN(jumper_frame(obj_at(si), 0x14, 0x10, FIRE_THREE, JUMPER_C_DAMAGE)); }
 
 // @lift 8FD7 near
 /* object type 32: as type 30 with another damage table */
-void boss_jumper_d_run(void) { boss_jumper(0x0E, 10, FIRE_ONE, 0x1A0B); }
+void boss_jumper_d_run(void) { ENEMY_RUN(jumper_frame(obj_at(si), 0x0E, 10, FIRE_ONE, JUMPER_D_DAMAGE)); }
 
-// @lift 89C4 near
-/* object type 29: jumps about; at the top of a jump it may stop in the air and throw a spray of
-   seven bouncing shots */
-void boss_sprayer_run(void)
+/* jumps about; at the top of a jump it may stop in the air and throw a spray of seven falling
+   shots */
+static int sprayer_frame(Mm3Obj *o)
 {
-    uint16_t save_di = di, save_cx = cx;
-    di = BOSS_FRAMES;
-    if (!(obj_flags(si) & OBJ_ACTIVE)) {
-        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
-        boss_setup(0x0D, 2, 0);
-        place_at_home();
-        goto out;
+    static const int16_t spray[7] = { 8, 5, 2, 1, -1, -2, -4 };
+    if (!(o->flags & OBJ_ACTIVE)) {
+        if (!(o->flags & OBJ_PRESENT)) return ENDED_TEST(0);
+        boss_setup(o, BOSS_FRAMES, PHYS_PLATFORMS | PHYS_GRAVITY | PHYS_CONVEYORS, 2);
+        obj_place_home(o, BOSS_FRAMES);
+        return ENDED_BY_STEP;
     }
-    if (!blink_hidden()) {
-        di = obj_frame(si) + 2 * FRAME_SIZE;        /* winding up */
-        if (obj_timer(si) < 10) {
-            di += FRAME_SIZE;                       /* throwing */
-            if (obj_timer(si) == 0) {
-                di -= 2 * FRAME_SIZE;               /* in the air */
-                if (!(obj_state(si) & ST_AIR)) di -= FRAME_SIZE;    /* standing */
-            }
+    int hidden = enemy_blinks(o);
+    uint16_t anim = o->anim + 2 * FRAME_SIZE;       /* winding up */
+    if (o->count < 10) {
+        anim += FRAME_SIZE;                         /* throwing */
+        if (o->count == 0) {
+            anim -= 2 * FRAME_SIZE;                 /* in the air */
+            if (!(o->state & STATE_ENEMY_AIR)) anim -= FRAME_SIZE;      /* standing */
         }
-        obj_set_box();
-        al = 0; call_asm(ASM_DRAW_OBJECT);
     }
-    draw_bar(3);
-    if (frozen()) goto out;
-    if (obj_timer(si)) {
-        obj_timer(si)--;
-        if (obj_timer(si) > 10) { set_cf(0); set_zf(0); goto out; }
-        if (obj_timer(si) == 10) {
-            static const int16_t spray[7] = { 8, 5, 2, 1, -1, -2, -4 };
-            cx = spray[0]; dx = -6; bx = 0x2E; di = 0x48;
-            call_asm(ASM_BOUNCER);
-            for (int k = 1; k < 7; k++) {
-                cx = spray[k]; bx += OBJ_SIZE; di = 0x48;
-                call_asm(ASM_BOUNCER);
-            }
-        }
-        goto hits;
+    boss_draw(o, anim, hidden, 3);
+    if (enemies_held()) return ENDED_HELD;
+    if (o->count) {
+        o->count--;
+        if (o->count > 10) return ENDED(0, 0);
+        if (o->count == 10)
+            for (int k = 0; k < 7; k++) bouncer_launch_charged(o, SLOT(k + 1), spray[k], -6, SHOT_ANIM(4));
+        return boss_hits(o, SPRAYER_DAMAGE);
     }
-    if (obj_state(si) & ST_AIR) {
-        if (obj_vy(si) == 0 && !shot_busy()) {      /* at the top of the jump */
-            call_asm(0x5F0A);
-            al &= 7;
-            if (al < 5 && !outside_view(0x28, 0x118)) {
-                obj_timer(si) = 0x0E;
-                goto hits;
-            }
+    if (o->state & STATE_ENEMY_AIR) {
+        if (o->vy == 0 && !shot_busy(o)                 /* at the top of the jump */
+            && random_five_in_eight() && !outside_view(o, 0x28, 0x118)) {
+            o->count = 0x0E;
+            return boss_hits(o, SPRAYER_DAMAGE);
         }
     } else {
-        face_player();
-        obj_vx(si) = 0;
-        if ((++obj_anim(si) & 3) == 0) jump_at_random();
+        obj_face_player(o);
+        o->vx = 0;
+        if ((++o->step & 3) == 0) boss_jump_start(o);
     }
-    jump_move();
-hits:
-    take_hits(0x19F6);
-out:
-    cx = save_cx; di = save_di;
+    boss_jump_move(o);
+    return boss_hits(o, SPRAYER_DAMAGE);
+}
+
+// @lift 89C4 near
+/* object type 29: jumps about and sprays */
+void boss_sprayer_run(void) { ENEMY_RUN(sprayer_frame(obj_at(si))); }
+
+/* runs at the player, turning when it gets past him or hits a wall, and now and then fires
+   three shots */
+static int runner_frame(Mm3Obj *o)
+{
+    if (!(o->flags & OBJ_ACTIVE)) {
+        if (!(o->flags & OBJ_PRESENT)) return ENDED_TEST(0);
+        boss_setup(o, BOSS2_FRAMES, PHYS_PLATFORMS, 8);
+        o->x = o->home_x;
+        o->y = o->home_y - 0x1F;
+        ax = o->y;
+        obj_box(o, BOSS2_FRAMES);
+        return ENDED_BY_STEP;
+    }
+    int hidden = enemy_blinks(o);
+    uint16_t anim = o->anim;
+    if (!hidden) anim += ((++o->step & 0x0C) >> 2) * FRAME_SIZE;    /* four running frames */
+    boss_draw(o, anim, hidden, 3);
+    if (enemies_held()) return ENDED_HELD;
+    int16_t to_player = (int16_t)(player_obj()->x - o->x);
+    ax = (uint16_t)to_player;                       /* (as the original leaves it) */
+    if (o->timer || to_player > 0x48 || to_player < -0x48)
+        o->facing = to_player < 0 ? 0xFF : 0;       /* turn to the player unless close */
+    if (!(o->step & 3)) {
+        if (o->count == 0 && !shot_busy(o)) o->count = 12;
+        move_reach_x(-10, 10);
+        Mm3Move m = enemy_move_x(o, ahead(o, 6));
+        obj_step_x(o, m.move);
+        if (m.hit) o->facing = ~o->facing;
+    }
+    if (o->count && --o->count == 8) {
+        enemy_sound(SOUND_BOSS_SHOT);
+        int16_t speed = ahead(o, 12);
+        shot_put_if_free_charged(o, SLOT(1), speed, 0, SHOT_ANIM(4));
+        int16_t slower = speed >> 2;
+        speed -= slower;
+        ax = (uint16_t)slower;
+        shot_put_charged(o, SLOT(2), speed, 2, SHOT_ANIM(4));
+        shot_put_charged(o, SLOT(3), speed, -2, SHOT_ANIM(4));
+    }
+    return boss_hits(o, RUNNER_DAMAGE);
 }
 
 // @lift 91BD near
-/* object type 33: runs at the player, turning when it gets past him or hits a wall, and now and
-   then fires three shots */
-void boss_runner_run(void)
+/* object type 33: a runner */
+void boss_runner_run(void) { ENEMY_RUN(runner_frame(obj_at(si))); }
+
+/* hovers, bobbing, and drops shots from four points in turn (each point's count, in slots 1-4);
+   beaten the first time, it comes back for a second round (count) with full energy */
+static int twin_frame(Mm3Obj *o)
 {
-    uint16_t save_di = di, save_cx = cx;
-    di = 0x10D1;
-    if (!(obj_flags(si) & OBJ_ACTIVE)) {
-        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
-        boss_setup(8, 8, 0);
-        ax = obj_home_x(si);
-        obj_x(si) = ax;
-        ax = obj_home_y(si) - 0x1F;
-        obj_y(si) = ax;
-        obj_set_box();
-        goto out;
+    static const int16_t drop_x[4] = { -0x70, 0x78, -0x40, 0x48 };
+    static const uint8_t drop_start[4] = { 0x3C, 0x0F, 0x1E, 0x2D };
+    if (!(o->flags & OBJ_ACTIVE)) {
+        if (!(o->flags & OBJ_PRESENT)) return ENDED_TEST(0);
+        boss_setup(o, BOSS2_FRAMES, PHYS_PLATFORMS, 8);
+        obj_place_home(o, BOSS2_FRAMES);
+        for (int k = 0; k < 4; k++) obj_after(o, SLOT(k + 1))->count = drop_start[k];   /* staggered */
+        return ENDED_BY_STEP;
     }
-    if (!blink_hidden()) {
-        di = obj_frame(si);                         /* four running frames */
-        al = ++obj_anim(si) & 0x0C;
-        if (al) {
-            di += FRAME_SIZE;
-            if (al != 4) {
-                di += FRAME_SIZE;
-                if (al != 8) di += FRAME_SIZE;
-            }
-        }
-        obj_set_box();
-        al = 0; call_asm(ASM_DRAW_OBJECT);
+    int hidden = enemy_blinks(o);
+    uint16_t anim = o->anim + 2 * FRAME_SIZE;       /* second round */
+    if (o->count == 0) {
+        anim -= FRAME_SIZE;
+        if (o->health >= 0x10) anim -= FRAME_SIZE;
     }
-    draw_bar(3);
-    if (frozen()) goto out;
-    ax = player_x - obj_x(si);
-    if (obj_hurt(si) || (int16_t)ax > 0x48 || (int16_t)ax < -0x48) {
-        cl = ah & 0x80 ? 0xFF : 0;                  /* turn to the player unless close */
-        obj_facing(si) = cl;
+    boss_draw(o, anim, hidden, o->count == 0 ? 1 : 3);
+    if (enemies_held()) return ENDED_HELD;
+    ax = player_obj()->x - o->x;                    /* (as the original leaves it) */
+    o->facing = ax & 0x8000 ? 0xFF : 0;
+    obj_step_y(o, ++o->step & 0x20 ? -1 : 1);       /* bob */
+    for (int k = 1; k <= 4; k++) obj_after(o, SLOT(k))->count--;
+    uint16_t r = random4();
+    int k;
+    uint16_t vx = 0;
+    for (k = 0; k < 4; k++) {                       /* the point whose turn it is */
+        vx = k & 1 ? 0xFFFA - r : 6 + r;
+        bx = SLOT(k + 1); cx = (uint16_t)drop_x[k]; dx = vx;    /* (as the original leaves them) */
+        if (obj_after(o, SLOT(k + 1))->count == 0) break;
     }
-    if (!(obj_anim(si) & 3)) {
-        if (obj_timer(si) == 0 && !shot_busy()) obj_timer(si) = 12;
-        cx = ahead(6);
-        probe_x_lo = -10; probe_x_hi = 10;
-        call_asm(ASM_MOVE_X);                       /* ah as it is */
-        shift_x(cx);
-        if (dl) obj_facing(si) = ~obj_facing(si);
+    if (k < 4) {
+        enemy_sound(SOUND_BOSS_SHOT);
+        lob_launch_charged(o, SLOT(k + 1), drop_x[k], (int16_t)vx, (uint8_t)(vx >> 8), SHOT_ANIM(4));
     }
-    if (obj_timer(si) && --obj_timer(si) == 8) {
-        ax = 10; call_asm(ASM_PLAY_SOUND);
-        cx = ahead(12); dx = 0; bx = 0x2E; di = 0x48;
-        call_asm(ASM_SHOT_IF_FREE);
-        ax = (int16_t)cx >> 2;
-        cx -= ax;
-        dx = 2; bx += OBJ_SIZE; di = 0x48;
-        call_asm(ASM_SHOT);
-        dx = -2; bx += OBJ_SIZE; di = 0x48;
-        call_asm(ASM_SHOT);
-    }
-    take_hits(0x1A12);
-out:
-    cx = save_cx; di = save_di;
+    uint8_t hits = enemy_touched(o, TOUCH_SHOOTABLE);
+    if (!hits) return ENDED_TEST(0);
+    if (!enemy_damage(o, o->count == 0 ? TWIN_DAMAGE : TWIN2_DAMAGE, hits)) return ENDED_BY_STEP;
+    enemy_sound(SOUND_BOSS_BEATEN);
+    o->health = BOSS_HEALTH;
+    o->count++;
+    if (o->count < 2) return ENDED(1, 0);
+    return boss_defeated();
 }
 
 // @lift 9364 near
-/* object type 34: hovers, bobbing, and drops shots from four points in turn; when beaten the
-   first time it comes back for a second round with full energy */
-void boss_twin_run(void)
-{
-    uint16_t save_di = di, save_cx = cx;
-    di = 0x10D1;
-    if (!(obj_flags(si) & OBJ_ACTIVE)) {
-        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
-        boss_setup(8, 8, 0);
-        place_at_home();
-        /* the four drop points start staggered */
-        obj_timer(OBJ_LIST + 1 * OBJ_SIZE) = 0x3C;
-        obj_timer(OBJ_LIST + 2 * OBJ_SIZE) = 0x0F;
-        obj_timer(OBJ_LIST + 3 * OBJ_SIZE) = 0x1E;
-        obj_timer(OBJ_LIST + 4 * OBJ_SIZE) = 0x2D;
-        goto out;
-    }
-    if (!blink_hidden()) {
-        di = obj_frame(si) + 2 * FRAME_SIZE;        /* second round */
-        if (obj_timer(si) == 0) {
-            di -= FRAME_SIZE;
-            if (obj_hp(si) >= 0x10) di -= FRAME_SIZE;
-        }
-        obj_set_box();
-        al = 0; call_asm(ASM_DRAW_OBJECT);
-    }
-    draw_bar(obj_timer(si) == 0 ? 1 : 3);
-    if (frozen()) goto out;
-    obj_facing(si) = 0;
-    ax = player_x - obj_x(si);
-    if (ax & 0x8000) obj_facing(si) = 0xFF;
-    cx = ++obj_anim(si) & 0x20 ? -1 : 1;            /* bob */
-    shift_y(cx);
-    for (int k = 1; k <= 4; k++) obj_timer(OBJ_LIST + k * OBJ_SIZE)--;
-    {
-        static const int16_t drop_x[4] = { -0x70, 0x78, -0x40, 0x48 };
-        uint16_t r = rand4();
-        int k;
-        for (k = 0; k < 4; k++) {
-            cx = drop_x[k];
-            dx = k & 1 ? 0xFFFA - r : 6 + r;
-            bx = (k + 1) * OBJ_SIZE;
-            if (V8(bx + si + 0x26) == 0) break;     /* this point's turn */
-        }
-        if (k < 4) {
-            ax = 10; call_asm(ASM_PLAY_SOUND);
-            di = 0x48;
-            call_asm(ASM_FALLER);
-        }
-    }
-    ah = 0x80;
-    call_asm(ASM_CHECK_HITS);
-    if (!cl) { logic_f(0); goto out; }
-    bx = obj_timer(si) == 0 ? 0x1A19 : 0x1A20;
-    obj_take_damage();
-    if (!get_cf()) goto out;
-    ax = 9; call_asm(ASM_PLAY_SOUND);
-    obj_hp(si) = 0x20;
-    obj_timer(si)++;
-    if (obj_timer(si) < 2) { set_cf(1); set_zf(0); goto out; }
-    boss_defeated();
-out:
-    cx = save_cx; di = save_di;
-}
+/* object type 34: the twin */
+void boss_twin_run(void) { ENEMY_RUN(twin_frame(obj_at(si))); }

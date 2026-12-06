@@ -156,6 +156,9 @@ Mm3Scan scan_down(uint16_t x, uint16_t top, uint16_t bottom);
 Mm3Scan scan_across(uint16_t y, uint16_t left, uint16_t right);
 Mm3Move obj_move_x(Mm3Obj *o, int16_t step);
 Mm3Move obj_move_y(Mm3Obj *o, int16_t across, int16_t step, int8_t pull);
+/* the same, leaving the registers and flags as move_x and move_y do */
+Mm3Move obj_move_x_regs(Mm3Obj *o, int16_t step);
+Mm3Move obj_move_y_regs(Mm3Obj *o, int16_t across, int16_t step, int8_t pull);
 void obj_set_anim(Mm3Obj *o, uint16_t anim);
 int player_hurt(Mm3Obj *p, uint8_t damage);
 void player_frame(void);

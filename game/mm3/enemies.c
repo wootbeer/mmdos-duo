@@ -1,618 +1,548 @@
 /* enemies.c - Mega Man 3: handlers of the ordinary stage enemies (turrets, walkers, falling
- * blocks, a lift). Each runs once a frame with si = its object: the first time it sets the
- * object up from where the stage placed it, after that it draws it, moves it, fires, and
- * takes the player's hits. di and cx come back as they went in. The list runs only objects
- * marked present, so the "not present" exits are never taken. */
-#include "actors.h"
+ * blocks, a lift). Each runs once a frame for its object: the first time it sets the object up
+ * from where the stage placed it, after that it draws it, moves it, fires, and takes the
+ * player's hits. The object loop runs only objects marked present, so the "not present" exits
+ * are never taken.
+ *
+ * Plain C (see enemy.h): a plain function per enemy, and its routine for the object loop. */
+#include "enemy.h"
 
-/* ---- shared steps ---- */
-
-/* position from where the stage placed it (feet on home_y) and the hit box from frame di;
-   ax = the y */
-static void place_at_home(void)
-{
-    ax = obj_home_x(si);
-    obj_x(si) = ax;
-    ax = obj_home_y(si) - frame_bottom(di);
-    obj_y(si) = ax;
-    obj_set_box();
-}
-
-/* after a hit it blinks: true on the frames it is not drawn */
-static int blink_hidden(void)
-{
-    if (obj_hurt(si) == 0) return 0;
-    obj_hurt(si)--;
-    return obj_hurt(si) & 1;
-}
-
-/* the stage is frozen (door, death, boss intro): flags as the test leaves them */
-static int frozen(void)
-{
-    logic_f(game_state & 0xC0);
-    return (game_state & 0xC0) != 0;
-}
-
-/* face the player; ax = own x */
-static void face_player(void)
-{
-    obj_facing(si) = 0;
-    ax = obj_x(si);
-    sub16_f(ax, player_x);
-    if (ax >= player_x) obj_facing(si) = 0xFF;
-}
-
-static void draw(uint8_t mode) { al = mode; call_asm(ASM_DRAW_OBJECT); }
-
-static void shift_x(uint16_t d) { obj_left(si) += d; obj_x(si) += d; obj_right(si) = add16_f(obj_right(si), d); }
-static void shift_y(uint16_t d) { obj_top(si) += d; obj_y(si) += d; obj_bottom(si) = add16_f(obj_bottom(si), d); }
-
-/* it took cl hits: damage from the table for the current weapon; true (cf) when destroyed */
-static int hit_by_player(uint16_t table)
-{
-    bx = table;
-    obj_take_damage();
-    return get_cf();
-}
+/* frames (the first of each enemy's animation frames; its shots' frames follow) */
+#define SHOOTER_FRAMES          0x1E31
+#define SPREAD_SHOOTER_FRAMES   0x1E67
+#define LAUNCHER_FRAMES         0x1E9D
+#define AIMING_TURRET_FRAMES    0x2101
+#define THROWER_FRAMES          0x1F2D
+#define TURNING_THROWER_FRAMES  0x1F75
+#define LIFT_FRAMES             0x1F1B
+#define FALLING_BLOCK_FRAMES    0x1B61
+#define BOUNCING_A_FRAMES       0x1BCD
+#define BOUNCING_B_FRAMES       0x1C39
+#define BOUNCING_C_FRAMES       0x1CA5
+#define SHOOTING_WALKER_FRAMES  0x2095
+#define WALKER_B_FRAMES         0x1DFB
+#define WALKER_A_FRAMES         0x1D11
+#define AMBUSHER_FRAMES         0x1B2B
+/* damage tables (what each weapon does to it, a byte per weapon) */
+#define SHOOTER_DAMAGE          0x1994
+#define SPREAD_SHOOTER_DAMAGE   0x199B
+#define THROWER_DAMAGE          0x19B0
+#define SHOOTING_WALKER_DAMAGE  0x19D3
+#define WALKER_B_DAMAGE         0x198D
+#define WALKER_A_DAMAGE         0x197F
+#define AMBUSHER_DAMAGE         0x1978
 
 /* ---- turrets ---- */
 
-#define SHOOTER_FRAMES        0x1E31
-#define SPREAD_SHOOTER_FRAMES 0x1E67
-
-/* a turret that opens to fire at the player when he is in front; the spread one fires
-   three shots. Only hurt while open. di = its frames */
-static void shooter(void)
+/* a turret that opens to fire at the player when he is in front; the spread one fires three
+   shots. Only hurt while open (count and step) */
+static int shooter_frame(Mm3Obj *o, uint16_t frames)
 {
-    uint16_t save_di = di, save_cx = cx;
-    if (!(obj_flags(si) & OBJ_ACTIVE)) {
-        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
-        obj_flags(si) |= OBJ_ACTIVE;
-        obj_touch_dmg(si) = 4;
-        obj_hp(si) = 15;
-        obj_hurt(si) = 0; obj_anim(si) = 0; obj_timer(si) = 0;
-        obj_vx(si) = 0;
-        obj_kind(si) = 0;
-        obj_frame(si) = di;
-        place_at_home();
-        goto out;
+    if (!(o->flags & OBJ_ACTIVE)) {
+        if (!(o->flags & OBJ_PRESENT)) return ENDED_TEST(0);
+        o->flags |= OBJ_ACTIVE;
+        o->damage = 4;
+        o->health = 15;
+        o->timer = 0; o->step = 0; o->count = 0;
+        o->vx = 0;
+        o->phys = 0;
+        o->anim = frames;
+        obj_place_home(o, frames);
+        return ENDED_BY_STEP;
     }
-    if (!blink_hidden()) {
-        di = obj_frame(si);
-        if (obj_timer(si) && obj_anim(si)) {        /* open */
-            obj_anim(si)--;
-            di += FRAME_SIZE;
+    if (!enemy_blinks(o)) {
+        uint16_t anim = o->anim;
+        if (o->count && o->step) {                  /* open */
+            o->step--;
+            anim += FRAME_SIZE;
         }
-        obj_set_box();
-        draw(0);
+        obj_box(o, anim);
+        obj_draw(o, anim, 0);
     }
-    if (frozen()) goto out;
-    if (obj_timer(si)) obj_timer(si)--;
-    else face_player();
-    ah = 0x80;
-    call_asm(ASM_CHECK_HITS);
-    if (cl && obj_timer(si) && obj_anim(si))
-        if (hit_by_player(obj_frame(si) == SHOOTER_FRAMES ? 0x1994 : 0x199B)) goto out;
-    bx = 0x2E; cx = 10; dx = 0; di = 0x24;
-    call_asm(ASM_SHOT_IF_FACING);
-    if (!get_cf()) goto out;
-    obj_anim(si) = 12;                              /* open for 12 frames */
-    obj_timer(si) = 20;
-    if (obj_frame(si) != SPREAD_SHOOTER_FRAMES) { sub16_f(obj_frame(si), SPREAD_SHOOTER_FRAMES); goto out; }
-    int16_t speed = obj_facing(si) & 0x80 ? -8 : 8; /* two more shots, up and down */
-    cx = speed; dx = -4; bx = 0x5C; di = 0x24;
-    call_asm(ASM_SHOT);
-    cx = speed; dx = 4; bx = 0x8A; di = 0x24;
-    call_asm(ASM_SHOT);
-out:
-    cx = save_cx; di = save_di;
+    if (enemies_held()) return ENDED_HELD;
+    if (o->count) o->count--;
+    else obj_face_player(o);
+    uint8_t hits = enemy_touched(o, TOUCH_SHOOTABLE);
+    if (hits && o->count && o->step
+        && enemy_damage(o, o->anim == SHOOTER_FRAMES ? SHOOTER_DAMAGE : SPREAD_SHOOTER_DAMAGE, hits))
+        return ENDED_BY_STEP;
+    if (!shot_ahead_charged(o, SLOT(1), 10, 0, SHOT_ANIM(2))) return ENDED_BY_STEP;
+    o->step = 12;                                   /* open for 12 frames */
+    o->count = 20;
+    if (o->anim != SPREAD_SHOOTER_FRAMES) return ENDED_CMP(o->anim, SPREAD_SHOOTER_FRAMES);
+    int16_t speed = ahead(o, 8);                    /* two more shots, up and down */
+    shot_put_charged(o, SLOT(2), speed, -4, SHOT_ANIM(2));
+    shot_put_charged(o, SLOT(3), speed, 4, SHOT_ANIM(2));
+    return ENDED_BY_STEP;
 }
 
 // @lift 8339 near
-/* object type 6: a turret firing three shots */
-void spread_shooter_run(void) { uint16_t d = di; di = SPREAD_SHOOTER_FRAMES; shooter(); di = d; }
+/* object type 6: a turret firing three shots. si = the object; cx, di kept */
+void spread_shooter_run(void) { ENEMY_RUN(shooter_frame(obj_at(si), SPREAD_SHOOTER_FRAMES)); }
 
 // @lift 8340 near
 /* object type 5: a turret firing one shot */
-void shooter_run(void) { uint16_t d = di; di = SHOOTER_FRAMES; shooter(); di = d; }
+void shooter_run(void) { ENEMY_RUN(shooter_frame(obj_at(si), SHOOTER_FRAMES)); }
+
+/* a launcher (can't be hurt) that sends a ricochet whenever its slot is free; it flashes after
+   a launch */
+static int launcher_frame(Mm3Obj *o)
+{
+    if (!(o->flags & OBJ_ACTIVE)) {
+        if (!(o->flags & OBJ_PRESENT)) return ENDED_TEST(0);
+        o->flags |= OBJ_ACTIVE;
+        o->damage = 0;
+        o->timer = 0; o->step = 0;
+        o->phys = 0;
+        o->anim = LAUNCHER_FRAMES;
+        obj_place_home(o, LAUNCHER_FRAMES);
+        return ENDED_BY_STEP;
+    }
+    uint16_t anim = o->anim;
+    if (o->step & 2) {
+        o->step--;
+        anim += FRAME_SIZE;
+    }
+    obj_draw(o, anim, 0);
+    if (enemies_held()) return ENDED_HELD;
+    ricochet_launch_charged(o, SLOT(1), 8, 8, SHOT_ANIM(2));
+    return ENDED_BY_STEP;
+}
 
 // @lift 844C near
-/* object type 7: a launcher (can't be hurt) that sends a homing shot whenever its slot is free */
-void homing_launcher_run(void)
+/* object type 7: a launcher */
+void homing_launcher_run(void) { ENEMY_RUN(launcher_frame(obj_at(si))); }
+
+/* a turret that turns through its three frames and fires in one of eight directions, towards
+   the player, whenever its slot is free */
+static int aiming_turret_frame(Mm3Obj *o)
 {
-    uint16_t save_di = di, save_cx = cx;
-    di = 0x1E9D;
-    if (!(obj_flags(si) & OBJ_ACTIVE)) {
-        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
-        obj_flags(si) |= OBJ_ACTIVE;
-        obj_touch_dmg(si) = 0;
-        obj_hurt(si) = 0; obj_anim(si) = 0;
-        obj_kind(si) = 0;
-        obj_frame(si) = di;
-        place_at_home();
-        goto out;
+    if (!(o->flags & OBJ_ACTIVE)) {
+        if (!(o->flags & OBJ_PRESENT)) return ENDED_TEST(0);
+        o->flags |= OBJ_ACTIVE;
+        o->damage = 0;
+        o->timer = 0; o->step = 2;
+        o->phys = 0;
+        o->anim = AIMING_TURRET_FRAMES;
+        obj_place_home(o, AIMING_TURRET_FRAMES);
+        return ENDED_BY_STEP;
     }
-    di = obj_frame(si);
-    if (obj_anim(si) & 2) {                         /* flash after a launch */
-        obj_anim(si)--;
-        di += FRAME_SIZE;
-    }
-    draw(0);
-    if (frozen()) goto out;
-    bx = 0x2E; cx = 8; dx = 8; di = 0x24;
-    call_asm(ASM_HOMING_IF_FREE);
-out:
-    cx = save_cx; di = save_di;
+    /* frames 2, 1, 0 in turn as step counts 1, 0, 2 */
+    uint16_t k = --o->step == 0 ? 1 : o->step == 1 ? 2 : (o->step = 2, 0);
+    obj_draw(o, o->anim + k * FRAME_SIZE, 0);
+    if (enemies_held()) return ENDED_HELD;
+    const Mm3Obj *p = player_obj();
+    int16_t step_x = 8, step_y = 8;
+    uint16_t dist_x = p->x - o->x, dist_y = p->y - o->y;
+    if (dist_x & 0x8000) { step_x = -8; dist_x = -dist_x; }
+    if (dist_y & 0x8000) { step_y = -8; dist_y = -dist_y; }
+    if ((dist_x >> 1) >= dist_y) step_y = 0;        /* mostly level */
+    else if ((dist_y >> 1) >= dist_x) step_x = 0;   /* mostly up or down */
+    ax = (uint16_t)step_y;                          /* (as the original leaves it if the slot is busy) */
+    shot_put_if_free_charged(o, SLOT(1), step_x, step_y, SHOT_ANIM(3));
+    return ENDED_BY_STEP;
 }
 
 // @lift 84B7 near
-/* object type 17: a turret that turns its three frames and fires in one of eight directions,
-   towards the player */
-void aiming_turret_run(void)
+/* object type 17: a turret aiming at the player */
+void aiming_turret_run(void) { ENEMY_RUN(aiming_turret_frame(obj_at(si))); }
+
+/* ---- throwers of falling shots ---- */
+
+/* throws a falling shot whenever its slot is free, and waits; the turning one faces the player */
+static int thrower_frame(Mm3Obj *o, uint16_t frames)
 {
-    uint16_t save_di = di, save_cx = cx;
-    di = 0x2101;
-    if (!(obj_flags(si) & OBJ_ACTIVE)) {
-        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
-        obj_flags(si) |= OBJ_ACTIVE;
-        obj_touch_dmg(si) = 0;
-        obj_hurt(si) = 0; obj_anim(si) = 2;
-        obj_kind(si) = 0;
-        obj_frame(si) = di;
-        place_at_home();
-        goto out;
+    if (!(o->flags & OBJ_ACTIVE)) {
+        if (!(o->flags & OBJ_PRESENT)) return ENDED_TEST(0);
+        o->flags |= OBJ_ACTIVE;
+        o->anim = frames;
+        o->damage = 2;
+        o->health = 1;
+        o->phys = 0;
+        o->count = 0; o->timer = 0;
+        obj_place_home(o, frames);
+        return ENDED_BY_STEP;
     }
-    /* frames 2, 1, 0 in turn as anim counts 2, 1, 0 */
-    di = FRAME_SIZE;
-    if (--obj_anim(si) != 0) {
-        di += FRAME_SIZE;
-        if (obj_anim(si) != 1) { obj_anim(si) = 2; di = 0; }
-    }
-    di += obj_frame(si);
-    draw(0);
-    if (frozen()) goto out;
-    {
-        int8_t step_x = 8, step_y = 8;
-        uint16_t dist_x = player_x - obj_x(si), dist_y = player_y - obj_y(si);
-        if (dist_x & 0x8000) { step_x = -8; dist_x = -dist_x; }
-        if (dist_y & 0x8000) { step_y = -8; dist_y = -dist_y; }
-        if ((dist_x >> 1) >= dist_y) step_y = 0;            /* mostly level */
-        else if ((dist_y >> 1) >= dist_x) step_x = 0;       /* mostly up or down */
-        cx = (int16_t)step_x;
-        ax = dx = (int16_t)step_y;
-    }
-    bx = 0x2E; di = 0x36;
-    call_asm(ASM_SHOT_IF_FREE);
-out:
-    cx = save_cx; di = save_di;
-}
-
-/* ---- throwers of bouncing shots ---- */
-
-#define THROWER_FRAMES        0x1F2D
-#define TURNING_THROWER_FRAMES 0x1F75
-
-/* throws a bouncing shot whenever the slot is free; the turning one faces the player. di = frames */
-static void thrower(void)
-{
-    uint16_t save_di = di, save_cx = cx;
-    if (!(obj_flags(si) & OBJ_ACTIVE)) {
-        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
-        obj_flags(si) |= OBJ_ACTIVE;
-        obj_frame(si) = di;
-        obj_touch_dmg(si) = 2;
-        obj_hp(si) = 1;
-        obj_kind(si) = 0;
-        obj_timer(si) = 0; obj_hurt(si) = 0;
-        place_at_home();
-        goto out;
-    }
-    if (!blink_hidden()) {
-        di = obj_frame(si) + 2 * FRAME_SIZE;        /* throwing */
-        if (obj_timer(si) == 0) {                   /* or idle, two frames */
-            di -= FRAME_SIZE;
-            if (++obj_anim(si) & 4) di -= FRAME_SIZE;
+    if (!enemy_blinks(o)) {
+        uint16_t anim = o->anim + 2 * FRAME_SIZE;   /* throwing */
+        if (o->count == 0) {                        /* or idle, two frames */
+            anim -= FRAME_SIZE;
+            if (++o->step & 4) anim -= FRAME_SIZE;
         }
-        draw(0);
+        obj_draw(o, anim, 0);
     }
-    if (frozen()) goto out;
-    if (obj_timer(si)) obj_timer(si)--;
-    else if (obj_frame(si) == TURNING_THROWER_FRAMES) {
-        ax = player_x - obj_x(si);
-        obj_facing(si) = ah;
+    if (enemies_held()) return ENDED_HELD;
+    if (o->count) o->count--;
+    else if (o->anim == TURNING_THROWER_FRAMES) {
+        ax = player_obj()->x - o->x;                /* (left in ax, as the original) */
+        o->facing = ah;
     }
-    ah = 0x80;
-    call_asm(ASM_CHECK_HITS);
-    if (cl && hit_by_player(0x19B0)) goto out;
-    if (obj_frame(si) == THROWER_FRAMES) { cx = 10; dx = -4; }
-    else { cx = 3; dx = -10; }
-    bx = 0x2E; di = 0x36;
-    call_asm(ASM_BOUNCER_IF_FREE);
-    if (get_cf()) obj_timer(si) = 10;
-out:
-    cx = save_cx; di = save_di;
+    uint8_t hits = enemy_touched(o, TOUCH_SHOOTABLE);
+    if (hits && enemy_damage(o, THROWER_DAMAGE, hits)) return ENDED_BY_STEP;
+    int far = o->anim == THROWER_FRAMES;            /* straight ahead, or high */
+    if (bouncer_launch_if_free_charged(o, SLOT(1), far ? 10 : 3, far ? -4 : -10, SHOT_ANIM(3))) o->count = 10;
+    return ENDED_BY_STEP;
 }
 
 // @lift 8565 near
-/* object type 10: throws bouncing shots straight ahead */
-void thrower_run(void) { uint16_t d = di; di = THROWER_FRAMES; thrower(); di = d; }
+/* object type 10: throws falling shots straight ahead */
+void thrower_run(void) { ENEMY_RUN(thrower_frame(obj_at(si), THROWER_FRAMES)); }
 
 // @lift 856C near
-/* object type 11: throws bouncing shots high, facing the player */
-void turning_thrower_run(void) { uint16_t d = di; di = TURNING_THROWER_FRAMES; thrower(); di = d; }
+/* object type 11: throws falling shots high, facing the player */
+void turning_thrower_run(void) { ENEMY_RUN(thrower_frame(obj_at(si), TURNING_THROWER_FRAMES)); }
+
+/* a platform going up and down between the top and bottom of its area */
+static int lift_frame(Mm3Obj *o)
+{
+    if (!(o->flags & OBJ_ACTIVE)) {
+        if (!(o->flags & OBJ_PRESENT)) return ENDED_TEST(0);
+        o->flags |= OBJ_ACTIVE | OBJ_SOLID;
+        o->vy = -2;
+        o->damage = 4;
+        o->anim = LIFT_FRAMES;
+        obj_place_home(o, LIFT_FRAMES);
+        if (o->y <= o->area_top) o->vy = -o->vy;
+        return ENDED_BY_STEP;
+    }
+    obj_draw(o, o->anim, 0x80);
+    if (enemies_held()) return ENDED_HELD;
+    obj_step_y(o, o->vy);
+    ax = o->bottom;                                 /* (as the original leaves it) */
+    if (o->bottom > o->area_top && o->bottom < o->area_bottom) return ENDED(1, 0);
+    o->vy = -o->vy;                                 /* turn at either end */
+    return ENDED(o->vy != 0, o->vy == 0);
+}
 
 // @lift 951F near
-/* object type 24: a platform going up and down between the top and bottom of its area */
-void vertical_lift_run(void)
-{
-    uint16_t save_di = di, save_cx = cx;
-    di = 0x1F1B;
-    if (!(obj_flags(si) & OBJ_ACTIVE)) {
-        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
-        obj_flags(si) |= OBJ_ACTIVE | OBJ_SOLID;
-        obj_vy(si) = -2;
-        obj_touch_dmg(si) = 4;
-        obj_frame(si) = di;
-        ax = obj_home_x(si);
-        obj_x(si) = ax;
-        ax = obj_home_y(si) - frame_bottom(di);
-        obj_y(si) = ax;
-        if (ax <= obj_area_top(si)) obj_vy(si) = -obj_vy(si);
-        obj_set_box();
-        goto out;
-    }
-    di = obj_frame(si);
-    draw(0x80);
-    if (frozen()) goto out;
-    ax = obj_vy(si);
-    shift_y(ax);
-    ax = obj_bottom(si);
-    if (ax > obj_area_top(si) && ax < obj_area_bottom(si)) { set_cf(1); set_zf(0); goto out; }
-    obj_vy(si) = -obj_vy(si);                       /* turn at either end */
-    set_cf(obj_vy(si) != 0); set_zf(obj_vy(si) == 0);
-out:
-    cx = save_cx; di = save_di;
-}
+/* object type 24: a lift */
+void vertical_lift_run(void) { ENEMY_RUN(lift_frame(obj_at(si))); }
 
 /* ---- blocks that fall when the player is near ---- */
 
-/* a block placed on a map tile goes away if the tile changed (it was broken); false then */
-static int tile_still_there(void)
+/* a block placed on a map tile goes away if the tile changed (it was broken): 0 then */
+static int tile_still_there(Mm3Obj *o)
 {
-    if (!(obj_flags(si) & OBJ_TOUCHED)) return 1;
-    bx = obj_map_pos(si);
-    al = M8(es, bx + 0x400);
-    if (al == obj_tile(si)) return 1;
-    obj_flags(si) &= 0x3F;
-    logic_f(obj_flags(si));
+    if (!(o->flags & OBJ_TOUCHED)) return 1;
+    uint8_t t = map_cell(o->home_cell);
+    bx = o->home_cell; al = t;                      /* (as the original leaves them) */
+    if (t == o->home_tile) return 1;
+    o->flags &= ~(OBJ_ACTIVE | OBJ_PRESENT);
     return 0;
 }
 
-// @lift 97E9 near
-/* table 799h, type 0: a block that shakes for a few frames, then falls until it lands on
-   solid ground (thudding if on screen) and crumbles away */
-void falling_block_run(void)
+#define BLOCK_GOES_ON   (-1)
+/* a block's step (was) when it is not falling: it shakes (0-3) or crumbles (5 on), a frame on
+   every second step; shown until it is gone after the last. BLOCK_GOES_ON for a crumbling step
+   before gone_at that goes on (to hurt the player) */
+static int block_step(Mm3Obj *o, uint8_t was, uint8_t shakes_to, uint8_t gone_at)
 {
-    uint16_t save_di = di, save_cx = cx;
-    if (!(obj_flags(si) & OBJ_ACTIVE)) {
-        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
-        if (!tile_still_there()) goto out;
-        obj_flags(si) |= OBJ_ACTIVE;
-        obj_anim(si) = 0;
-        obj_vx(si) = 0; obj_vy(si) = 0;
-        obj_kind(si) = 7;
-        obj_touch_dmg(si) = 0;
-        di = 0x1B61;
-        obj_frame(si) = di;
-        ax = obj_home_x(si);
-        obj_x(si) = ax;
-        ax = obj_home_y(si) - 8;
-        obj_y(si) = ax;
-        obj_set_box();
-        goto out;
-    }
-    di = obj_frame(si);
-    draw(0);
-    dx = cpu.flags | 0xF002;                        /* dl bit 0: it is on screen */
-    if (frozen()) goto out;
-    al = obj_anim(si);
-    if (al != 4) {                                  /* shaking (0-3), crumbling (5 on) */
-        obj_anim(si)++;
-        if (!(al & 1)) { logic_f(0); goto out; }
-        obj_frame(si) += FRAME_SIZE;
-        di = obj_frame(si);
-        obj_set_box();
-        if (al < 0x0B) { set_cf(1); set_zf(0); goto out; }
-        obj_flags(si) &= 0x7F;                      /* last frame shown: gone */
-        logic_f(obj_flags(si));
-        goto out;
-    }
-    uint16_t on_screen = dx;
-    cx = 0; ah = 0xFF;
-    probe_x_lo = -4; probe_x_hi = 4;
-    call_asm(ASM_MOVE_X);
-    shift_x(cx);
-    bx = cx; cx = 0; ah = 0xFF;
-    probe_y_lo = -15; probe_y_hi = 15;
-    call_asm(ASM_MOVE_Y);
-    uint8_t landed = dl;
-    dx = on_screen;
-    int stop = landed != 0;
-    if (!stop) {                                    /* or the tile at its feet is a stopper */
-        bx = obj_x(si); di = obj_y(si);
-        call_asm(ASM_MAP_AT);
-        ah = M8(es, bx + 0x300) & 0x0F;
-        stop = ah != 0x0F;
-    }
-    if (stop) {
-        obj_anim(si)++;
-        if (dl & 1) { ax = 0x0B; call_asm(ASM_PLAY_SOUND); }
-    }
-    shift_y(cx);
-out:
-    cx = save_cx; di = save_di;
+    o->step++;
+    al = was;                                       /* (as the original leaves it) */
+    if (!(was & 1)) return ENDED_TEST(0);
+    o->anim += FRAME_SIZE;
+    obj_box(o, o->anim);
+    if (was < shakes_to) return ENDED(1, 0);
+    if (was < gone_at) return BLOCK_GOES_ON;
+    o->flags &= ~OBJ_ACTIVE;
+    return ENDED_TEST(o->flags);
 }
 
-/* a block that drops when the player comes near, bounces once and crumbles. di = frames */
-static void bouncing_block(void)
+/* the flags as spr_queue leaves them, kept by the original in dx (pushf, pop dx): bit 0 the
+   block is on the screen */
+static uint16_t drawn_flags(void)
 {
-    uint16_t save_di = di, save_cx = cx;
-    if (!(obj_flags(si) & OBJ_ACTIVE)) {
-        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
-        if (!tile_still_there()) goto out;
-        obj_flags(si) |= OBJ_ACTIVE;
-        obj_anim(si) = 0;
-        obj_timer(si) = 1;                          /* the first landing bounces */
-        obj_vy(si) = 0;
-        obj_kind(si) = 4;
-        obj_touch_dmg(si) = 1;
-        obj_frame(si) = di;
-        ax = obj_home_y(si) - 8;
-        obj_y(si) = ax;
-        ax = obj_home_x(si);
-        obj_x(si) = ax;
-        obj_set_box();
-        goto out;
+    dx = cpu.flags | 0xF002;
+    return dx;
+}
+
+/* a block that shakes for a few frames, then falls until it lands on solid ground (thudding if
+   it is on the screen) and crumbles away */
+static int falling_block_frame(Mm3Obj *o)
+{
+    if (!(o->flags & OBJ_ACTIVE)) {
+        if (!(o->flags & OBJ_PRESENT)) return ENDED_TEST(0);
+        if (!tile_still_there(o)) return ENDED_TEST(o->flags);
+        o->flags |= OBJ_ACTIVE;
+        o->step = 0;
+        o->vx = 0; o->vy = 0;
+        o->phys = PHYS_CONVEYORS | PHYS_FRICTION | PHYS_GRAVITY;
+        o->damage = 0;
+        o->anim = FALLING_BLOCK_FRAMES;
+        o->x = o->home_x;
+        o->y = o->home_y - 8;
+        ax = o->y;
+        obj_box(o, FALLING_BLOCK_FRAMES);
+        return ENDED_BY_STEP;
     }
-    di = obj_frame(si);
-    draw(0);
-    dx = cpu.flags | 0xF002;                        /* dl bit 0: it is on screen */
-    if (frozen()) goto out;
-    al = obj_anim(si);
-    if (al != 4) {
-        obj_anim(si)++;
-        if (!(al & 1)) { logic_f(0); goto out; }
-        obj_frame(si) += FRAME_SIZE;
-        di = obj_frame(si);
-        obj_set_box();
-        if (al < 4) { set_cf(1); set_zf(0); goto out; }
-        if (al >= 0x0B) {
-            obj_flags(si) &= 0x7F;
-            logic_f(obj_flags(si));
-            goto out;
-        }
+    obj_draw(o, o->anim, 0);
+    uint16_t seen = drawn_flags();
+    if (enemies_held()) return ENDED_HELD;
+    if (o->step != 4) return block_step(o, o->step, 0x0B, 0x0B);
+    move_reach_x(-4, 4);
+    Mm3Move m = enemy_move_x(o, 0);
+    obj_step_x(o, m.move);
+    move_reach_y(-15, 15);
+    m = enemy_move_y(o, m.move, 0, -1);
+    dx = seen;
+    int stop = m.hit != 0;
+    if (!stop) {                                    /* or the tile at its feet is a stopper */
+        uint16_t i = enemy_map_index(o->x, o->y);
+        ah = mm3_map()->kind[map_cell(i)] & 0x0F;   /* (as the original leaves it) */
+        stop = ah != KIND_LOW_CEILING;
+    }
+    if (stop) {
+        o->step++;
+        if (seen & 1) enemy_sound(SOUND_THUD);
+    }
+    obj_step_y(o, m.move);
+    return ENDED_BY_STEP;
+}
+
+// @lift 97E9 near
+/* table 799h, type 0: a falling block */
+void falling_block_run(void) { ENEMY_RUN(falling_block_frame(obj_at(si))); }
+
+/* a block that drops when the player comes near, bounces once and crumbles */
+static int bouncing_block_frame(Mm3Obj *o, uint16_t frames)
+{
+    if (!(o->flags & OBJ_ACTIVE)) {
+        if (!(o->flags & OBJ_PRESENT)) return ENDED_TEST(0);
+        if (!tile_still_there(o)) return ENDED_TEST(o->flags);
+        o->flags |= OBJ_ACTIVE;
+        o->step = 0;
+        o->count = 1;                               /* the first landing bounces */
+        o->vy = 0;
+        o->phys = PHYS_GRAVITY;
+        o->damage = 1;
+        o->anim = frames;
+        o->y = o->home_y - 8;
+        o->x = o->home_x;
+        ax = o->x;
+        obj_box(o, frames);
+        return ENDED_BY_STEP;
+    }
+    obj_draw(o, o->anim, 0);
+    uint16_t seen = drawn_flags();
+    if (enemies_held()) return ENDED_HELD;
+    if (o->step != 4) {
+        int ended = block_step(o, o->step, 4, 0x0B);
+        if (ended != BLOCK_GOES_ON) return ended;
     } else {
-        uint16_t on_screen = dx;
-        bx = 0; cx = 0; ah = 1;
-        probe_y_lo = -15; probe_y_hi = 15;
-        call_asm(ASM_MOVE_Y);
-        uint8_t landed = dl;
-        dx = on_screen;
-        if (!landed) obj_timer(si) = 0;
+        move_reach_y(-15, 15);
+        Mm3Move m = enemy_move_y(o, 0, 0, 1);
+        dx = seen;
+        int16_t by = m.speed;                       /* the original moves it by bx: the speed, */
+        if (!m.hit) o->count = 0;
         else {
-            obj_vy(si) = bx;
-            if (!(obj_timer(si) & 1)) {
-                bx = cx;
-                obj_vy(si) = 0;
-                obj_anim(si)++;
-                if (dl & 1) { ax = 0x0B; call_asm(ASM_PLAY_SOUND); }
+            o->vy = m.speed;
+            if (!(o->count & 1)) {                  /* or where it landed */
+                by = m.move;
+                bx = (uint16_t)by;
+                o->vy = 0;
+                o->step++;
+                if (seen & 1) enemy_sound(SOUND_THUD);
             }
         }
-        shift_y(bx);
+        obj_step_y(o, by);
     }
-    ah = 0;
-    call_asm(ASM_CHECK_HITS);                       /* hurts the player on touch */
-out:
-    cx = save_cx; di = save_di;
+    enemy_touched(o, 0);                            /* it hurts the player on touch */
+    return ENDED_BY_STEP;
 }
 
 // @lift 98E5 near
 /* table 799h, type 1: a dropping block */
-void bouncing_block_a_run(void) { uint16_t d = di; di = 0x1BCD; bouncing_block(); di = d; }
+void bouncing_block_a_run(void) { ENEMY_RUN(bouncing_block_frame(obj_at(si), BOUNCING_A_FRAMES)); }
 
 // @lift 98EC near
 /* table 799h, type 2: a dropping block */
-void bouncing_block_b_run(void) { uint16_t d = di; di = 0x1C39; bouncing_block(); di = d; }
+void bouncing_block_b_run(void) { ENEMY_RUN(bouncing_block_frame(obj_at(si), BOUNCING_B_FRAMES)); }
 
 // @lift 98F3 near
 /* table 799h, type 3: a dropping block */
-void bouncing_block_c_run(void) { uint16_t d = di; di = 0x1CA5; bouncing_block(); di = d; }
+void bouncing_block_c_run(void) { ENEMY_RUN(bouncing_block_frame(obj_at(si), BOUNCING_C_FRAMES)); }
 
 /* ---- walkers ---- */
 
-#define SHOOTING_WALKER_FRAMES 0x2095
-#define WALKER_B_FRAMES        0x1DFB
-#define WALKER_A_FRAMES        0x1D11
-
-/* map attributes of the tile at map index i (es = map) */
-static uint8_t tile_attr(uint16_t i)
+/* the solid bits of the map tile at index i (bx = the tile, as the original leaves it) */
+static uint8_t solid_of(uint16_t i)
 {
-    bl = M8(es, i + 0x400);
-    return M8(es, bx + 0x100);
+    bx = map_cell(i);
+    return mm3_map()->solid[bx];
+}
+
+/* what a walker does on the ground: walk on, jump up a step, or turn (at a wall or an edge) */
+enum { LOOK_WALK, LOOK_JUMP, LOOK_TURN, LOOK_WAIT };
+#define WALL_SIDES      (TILE_WALL_LEFT | TILE_WALL_RIGHT)
+
+/* look at the ground ahead: the tile in front of its feet, and three further */
+static int walker_look(Mm3Obj *o)
+{
+    uint16_t dir = (uint16_t)ahead(o, 1), w = map_stride;
+    ax = dir;                                       /* (as the original leaves it) */
+    uint16_t i = enemy_map_index(o->x, o->bottom) + dir;
+    if (solid_of(i) & TILE_FLOOR) {                 /* a wall right in front: a step to jump? */
+        i -= w;
+        if (solid_of(i) & WALL_SIDES) return LOOK_WALK;
+        i += dir;
+        if (!(solid_of(i) & WALL_SIDES)) return LOOK_WALK;
+        i -= w;
+        if (solid_of(i) & WALL_SIDES) return LOOK_WALK;
+        i += dir;
+        if (solid_of(i) & WALL_SIDES) return LOOK_WALK;
+        return LOOK_JUMP;
+    }
+    i += 3 * dir;
+    if (solid_of(i) & TILE_FLOOR) {                 /* a wall further on: jump if it is a step */
+        i -= w;
+        return solid_of(i) & WALL_SIDES ? LOOK_TURN : LOOK_JUMP;
+    }
+    i -= 3 * dir;
+    i += w;
+    return solid_of(i) & TILE_FLOOR ? LOOK_WALK : LOOK_TURN;      /* ground under the next step, or an edge */
 }
 
 /* walks along, turns at walls and edges it can't climb, hops up single steps. The shooting one
-   also fires along the ground. di = frames, al = touch damage, bl = hit points */
-static void walker(void)
+   also fires along the ground. damage, health: what it is set up with. (The name is shared with
+   enemy_walkers.c's walkers, for tools/c_calls.py: see there) */
+static int walker_frame(Mm3Obj *o, uint16_t frames, uint8_t damage, uint8_t health)
 {
-    uint16_t save_di = di, save_cx = cx;
-    if (!(obj_flags(si) & OBJ_ACTIVE)) {
-        if (!(obj_flags(si) & OBJ_PRESENT)) goto fire;
-        obj_flags(si) |= OBJ_ACTIVE;
-        obj_touch_dmg(si) = al;
-        obj_hp(si) = bl;
-        obj_kind(si) = 4;
-        obj_anim(si) = 0; obj_timer(si) = 0; obj_hurt(si) = 0;
-        obj_state(si) = 0; obj_vx(si) = 0; obj_vy(si) = 0;
-        obj_frame(si) = di;
-        place_at_home();
-        goto out;
-    }
-    if (!blink_hidden()) {
-        di = obj_frame(si) + 3 * FRAME_SIZE;        /* firing */
-        if (obj_timer(si) == 0) {
-            di -= FRAME_SIZE;                       /* in the air */
-            if (!(obj_state(si) & ST_AIR)) {        /* walking: three frames */
-                obj_anim(si)++;
-                di -= FRAME_SIZE;
-                if (!(obj_anim(si) & 2)) {
-                    di -= FRAME_SIZE;
-                    if (obj_anim(si) & 4) di += 2 * FRAME_SIZE;
+    if (!(o->flags & OBJ_ACTIVE)) {
+        if (o->flags & OBJ_PRESENT) {
+            o->flags |= OBJ_ACTIVE;
+            o->damage = damage;
+            o->health = health;
+            o->phys = PHYS_GRAVITY;
+            o->step = 0; o->count = 0; o->timer = 0;
+            o->state = 0; o->vx = 0; o->vy = 0;
+            o->anim = frames;
+            obj_place_home(o, frames);
+            return ENDED_BY_STEP;
+        }
+    } else {
+        if (!enemy_blinks(o)) {
+            uint16_t anim = o->anim + 3 * FRAME_SIZE;   /* firing */
+            if (o->count == 0) {
+                anim -= FRAME_SIZE;                     /* in the air */
+                if (!(o->state & STATE_ENEMY_AIR)) {    /* walking: three frames */
+                    o->step++;
+                    anim -= FRAME_SIZE;
+                    if (!(o->step & 2)) {
+                        anim -= FRAME_SIZE;
+                        if (o->step & 4) anim += 2 * FRAME_SIZE;
+                    }
                 }
             }
+            obj_draw(o, anim, 0);
         }
-        draw(0);
-    }
-    if (frozen()) goto fire;
-    if (obj_timer(si)) { obj_timer(si)--; goto hits; }
-    if (obj_state(si) & ST_AIR) goto move;
-    {
-        /* look at the ground ahead: the tile in front of its feet and three further */
-        ax = obj_facing(si) & 0x80 ? -1 : 1;
-        bx = obj_x(si); di = obj_bottom(si);
-        call_asm(ASM_MAP_AT);
-        di += ax;
-        if (tile_attr(di) & 4) goto step_up;        /* a wall right in front */
-        di += 3 * ax;
-        if (tile_attr(di) & 4) {                    /* a wall further on: jump if it is a step */
-            di -= map_width;
-            if (!(tile_attr(di) & 0x30)) goto jump;
-            goto turn;
+        if (!enemies_held()) {
+            int look = LOOK_WALK;                       /* in the air it moves on */
+            if (o->count) {                             /* firing: it waits */
+                o->count--;
+                look = LOOK_WAIT;
+            } else if (!(o->state & STATE_ENEMY_AIR))
+                look = walker_look(o);
+            if (look == LOOK_JUMP) {
+                o->state |= STATE_ENEMY_AIR;
+                o->vy = -15;
+            } else if (look == LOOK_TURN) {
+                o->facing = ~o->facing;
+            } else if (look == LOOK_WALK) {
+                move_reach_x(-6, 6);
+                Mm3Move m = enemy_move_x(o, ahead(o, 4));
+                obj_step_x(o, m.move);
+                if (m.hit) o->facing = ~o->facing;
+                move_reach_y(-15, 15);
+                m = enemy_move_y(o, m.move, 0, 2);
+                obj_step_y(o, m.move);
+                if (m.hit) o->state = 0;                /* landed */
+            }
+            uint8_t hits = enemy_touched(o, TOUCH_SHOOTABLE);
+            if (hits) {
+                obj_face_player(o);
+                uint16_t table = o->anim == SHOOTING_WALKER_FRAMES ? SHOOTING_WALKER_DAMAGE
+                               : o->anim == WALKER_B_FRAMES ? WALKER_B_DAMAGE : WALKER_A_DAMAGE;
+                if (enemy_damage(o, table, hits)) return ENDED_BY_STEP;
+            }
         }
-        di -= 3 * ax;
-        di += map_width;
-        if (tile_attr(di) & 4) goto move;           /* ground under the next step */
-        goto turn;                                  /* an edge */
-step_up:
-        di -= map_width;
-        if (tile_attr(di) & 0x30) goto move;
-        di += ax;
-        if (!(tile_attr(di) & 0x30)) goto move;
-        di -= map_width;
-        if (tile_attr(di) & 0x30) goto move;
-        di += ax;
-        if (tile_attr(di) & 0x30) goto move;
-jump:
-        obj_state(si) |= ST_AIR;
-        obj_vy(si) = -15;
-        goto hits;
-turn:
-        obj_facing(si) = ~obj_facing(si);
-        goto hits;
     }
-move:
-    cx = obj_facing(si) & 0x80 ? -4 : 4;
-    ah = 2;
-    probe_x_lo = -6; probe_x_hi = 6;
-    call_asm(ASM_MOVE_X);
-    shift_x(cx);
-    if (dl) obj_facing(si) = ~obj_facing(si);
-    bx = cx; cx = 0; ah = 2;
-    probe_y_lo = -15; probe_y_hi = 15;
-    call_asm(ASM_MOVE_Y);
-    shift_y(cx);
-    if (dl) obj_state(si) = 0;                      /* landed */
-hits:
-    ah = 0x80;
-    call_asm(ASM_CHECK_HITS);
-    if (cl) {
-        face_player();
-        uint16_t table = obj_frame(si) == SHOOTING_WALKER_FRAMES ? 0x19D3
-                       : obj_frame(si) == WALKER_B_FRAMES ? 0x198D : 0x197F;
-        if (hit_by_player(table)) goto out;
-    }
-fire:
-    if (obj_frame(si) != SHOOTING_WALKER_FRAMES) { sub16_f(obj_frame(si), SHOOTING_WALKER_FRAMES); goto out; }
-    if (obj_state(si) & ST_AIR) { logic_f(1); goto out; }
-    bx = 0x2E; cx = 8; dx = 0; di = 0x48;
-    call_asm(ASM_SHOT_IF_LEVEL);
-    if (get_cf()) obj_timer(si) = 10;
-out:
-    cx = save_cx; di = save_di;
+    /* the shooting one fires along the ground when the player is level with it */
+    if (o->anim != SHOOTING_WALKER_FRAMES) return ENDED_CMP(o->anim, SHOOTING_WALKER_FRAMES);
+    if (o->state & STATE_ENEMY_AIR) return ENDED_TEST(1);
+    if (shot_ahead_near_charged(o, SLOT(1), 8, 0, SHOT_ANIM(4))) o->count = 10;
+    return ENDED_BY_STEP;
+}
+
+/* the walkers' routines: al = the damage and bl = the health they are set up with, as the
+   original has them (they stay there until something else is called) */
+static int walker_run(uint16_t frames, uint8_t damage, uint8_t health)
+{
+    al = damage; bl = health;
+    return walker_frame(obj_at(si), frames, damage, health);
 }
 
 // @lift 99DA near
 /* object type 16: a walker that fires along the ground when the player is level with it */
-void shooting_walker_run(void) { uint16_t d = di; di = SHOOTING_WALKER_FRAMES; al = 8; bl = 10; walker(); di = d; }
+void shooting_walker_run(void) { ENEMY_RUN(walker_run(SHOOTING_WALKER_FRAMES, 8, 10)); }
 
 // @lift 99E5 near
 /* object type 4: a walker */
-void walker_b_run(void) { uint16_t d = di; di = WALKER_B_FRAMES; al = 6; bl = 3; walker(); di = d; }
+void walker_b_run(void) { ENEMY_RUN(walker_run(WALKER_B_FRAMES, 6, 3)); }
 
 // @lift 99F0 near
 /* object type 1: a walker (the code at 9B11 is the inside of this one, not a routine) */
-void walker_a_run(void) { uint16_t d = di; di = WALKER_A_FRAMES; al = 6; bl = 5; walker(); di = d; }
+void walker_a_run(void) { ENEMY_RUN(walker_run(WALKER_A_FRAMES, 6, 5)); }
+
+/* sits still until the player enters its area, then leaps at him; leaps again while falling if
+   he is above it. Only hurt in the air */
+static int ambusher_frame(Mm3Obj *o)
+{
+    if (!(o->flags & OBJ_ACTIVE)) {
+        if (!(o->flags & OBJ_PRESENT)) return ENDED_TEST(0);
+        o->flags |= OBJ_ACTIVE;
+        o->anim = AMBUSHER_FRAMES;
+        o->damage = 2;
+        o->health = 10;
+        o->step = 0;
+        o->vx = 0; o->vy = 0;
+        o->phys = PHYS_FRICTION | PHYS_GRAVITY;
+        o->state = 0;
+        o->count = 0; o->timer = 0;
+        obj_place_home(o, AMBUSHER_FRAMES);
+        return ENDED_BY_STEP;
+    }
+    if (!enemy_blinks(o)) {
+        uint16_t anim = o->anim;
+        if (o->state & STATE_ENEMY_AIR) {           /* rising, then falling */
+            anim += FRAME_SIZE;
+            if (o->vy <= 0) anim += FRAME_SIZE;
+        }
+        obj_draw(o, anim, 0x80);
+    }
+    if (enemies_held()) return ENDED_HELD;
+    const Mm3Obj *p = player_obj();
+    int16_t across = 0, leap = 0;
+    if (p->x > o->area_left && p->x < o->area_right && p->y > o->area_top && p->y < o->area_bottom
+        && (!(o->state & STATE_ENEMY_AIR) || (p->y < o->top && o->vy >= 3))) {
+        o->state = STATE_ENEMY_AIR;
+        leap = -9;
+        across = 4;
+        o->facing = 0;
+        if (p->x < o->x) { across = -4; o->facing = 0xFF; }
+    }
+    move_reach_x(-4, 4);
+    Mm3Move m = enemy_move_x(o, across);
+    obj_step_x(o, m.move);
+    move_reach_y(-9, 3);
+    m = enemy_move_y(o, m.move, leap, 1);
+    obj_step_y(o, m.move);
+    uint8_t hits = enemy_touched(o, TOUCH_SHOOTABLE);
+    if (!hits || !(o->state & STATE_ENEMY_AIR)) return ENDED_TEST(0);
+    obj_face_player(o);
+    enemy_damage(o, AMBUSHER_DAMAGE, hits);
+    return ENDED_BY_STEP;
+}
 
 // @lift 9C12 near
-/* object type 0: sits still until the player enters its area, then leaps at him; leaps
-   again while falling if he is above it */
-void ambusher_run(void)
-{
-    uint16_t save_di = di, save_cx = cx;
-    di = 0x1B2B;
-    if (!(obj_flags(si) & OBJ_ACTIVE)) {
-        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
-        obj_flags(si) |= OBJ_ACTIVE;
-        obj_frame(si) = di;
-        obj_touch_dmg(si) = 2;
-        obj_hp(si) = 10;
-        obj_anim(si) = 0;
-        obj_vx(si) = 0; obj_vy(si) = 0;
-        obj_kind(si) = 6;
-        obj_state(si) = 0;
-        obj_timer(si) = 0; obj_hurt(si) = 0;
-        place_at_home();
-        goto out;
-    }
-    if (!blink_hidden()) {
-        di = obj_frame(si);
-        if (obj_state(si) & ST_AIR) {               /* rising, then falling */
-            di += FRAME_SIZE;
-            if ((int16_t)obj_vy(si) <= 0) di += FRAME_SIZE;
-        }
-        draw(0x80);
-    }
-    if (frozen()) goto out;
-    cx = 0; dx = 0;
-    ax = player_x;
-    if (ax > obj_area_left(si) && ax < obj_area_right(si)) {
-        bx = player_y;
-        if (bx > obj_area_top(si) && bx < obj_area_bottom(si)
-            && (!(obj_state(si) & ST_AIR) || (bx < obj_top(si) && (int16_t)obj_vy(si) >= 3))) {
-            obj_state(si) = ST_AIR;                 /* leap */
-            dx = -9;
-            cx = 4;
-            obj_facing(si) = 0;
-            if (ax < obj_x(si)) { cx = -4; obj_facing(si) = 0xFF; }
-        }
-    }
-    {
-        uint16_t leap = dx;
-        ah = 1;
-        probe_x_lo = -4; probe_x_hi = 4;
-        call_asm(ASM_MOVE_X);
-        shift_x(cx);
-        bx = cx; cx = leap; ah = 1;
-        probe_y_lo = -9; probe_y_hi = 3;
-        call_asm(ASM_MOVE_Y);
-        shift_y(cx);
-    }
-    ah = 0x80;
-    call_asm(ASM_CHECK_HITS);
-    if (!cl) { logic_f(0); goto out; }
-    if (!(obj_state(si) & ST_AIR)) { logic_f(0); goto out; }      /* only hurt in the air */
-    face_player();
-    hit_by_player(0x1978);
-out:
-    cx = save_cx; di = save_di;
-}
+/* object type 0: an ambusher */
+void ambusher_run(void) { ENEMY_RUN(ambusher_frame(obj_at(si))); }
