@@ -12,6 +12,7 @@
 #ifndef MM1_VDRV_H
 #define MM1_VDRV_H
 #include "object.h"
+#include "../shared/screen.h"
 
 /* the data segment, at the load segment */
 #define DATA_SEG        SEG_DATA0
@@ -72,7 +73,8 @@
 extern const uint16_t vdrv_slots[VDRV_ENTRIES];         /* drv_load_row ... drv_free */
 #define buf_seg(i)      V16(0x13B6 + 2 * (i))  /* Tandy and CGA: the memory they allocated */
 #define vid_row(r)      V16((uint16_t)(0x13C8 + 2 * (r)))   /* offset of screen row r (208 rows) in a page */
-#define vid_flip(b)     V8(0x1568 + (uint8_t)(b))           /* a byte's pixels mirrored */
+#define VID_FLIP        0x1568
+#define vid_flip(b)     V8(VID_FLIP + (uint8_t)(b))         /* a byte's pixels mirrored */
 #define ega_palette     0x115D
 #define tandy_palette   0x114D
 
@@ -142,10 +144,20 @@ typedef struct {
 VdrvAnim vdrv_anim_tile(uint8_t tile, uint8_t kind);
 void vdrv_anim_view(uint16_t seg, uint16_t at, uint16_t step, uint16_t row_skip);
 void vdrv_anim_regs(uint16_t ax0, uint16_t dx0, uint16_t (*draw_ax)(uint8_t tile), int dx_count, uint16_t dx_fixed);
-void vdrv_mirror(uint16_t seg, uint16_t base, uint16_t units, uint16_t rows, int unit,
-                 int t_init, int t_row, int t_part, int t_swap);
-void vdrv_scroll_track(int16_t right, int16_t down, uint16_t col_bytes, uint16_t row_bytes);
-int scroll_track_insns(uint8_t dirs);
+/* the shared helpers (game/shared/screen.c), as MM1's drivers call them: the data of all of a
+   sprite's frames mirrored in place at seg:base (through vid_flip), timed with the original's
+   loop's costs; the scroll's bookkeeping on the back page (the caller spends the original's
+   instructions, scroll_track_insns among them) */
+static inline void vdrv_mirror(uint16_t seg, uint16_t base, uint16_t units, uint16_t rows, int unit,
+                               int t_init, int t_row, int t_part, int t_swap)
+{
+    sh_mirror(seg, base, units, rows, unit, VID_FLIP, t_init, t_row, t_part, t_swap);
+}
+static inline void vdrv_scroll_track(int16_t right, int16_t down, uint16_t col_bytes, uint16_t row_bytes)
+{
+    sh_scroll_track(mm1_sh_screen(), right, down, col_bytes, row_bytes);
+}
+static inline int scroll_track_insns(uint8_t dirs) { return sh_scroll_insns(dirs); }
 void vdrv_install(const uint16_t *entries);
 /* what drawing a sprite did, for the wrappers */
 typedef struct {
@@ -156,8 +168,9 @@ typedef struct {
     uint16_t cut;               /* not drawn: the bytes off the left edge */
     uint16_t over;              /* drawn: its right end past the screen's (cols + column - row bytes) */
 } VdrvSprite;
-int vdrv_dos_free(uint16_t seg);
-int vdrv_dos_alloc(uint16_t paras, uint16_t *seg);
+/* DOS memory: 0 if refused, 0 if there is not that much */
+static inline int vdrv_dos_free(uint16_t seg) { return !sh_dos_free(seg); }
+static inline int vdrv_dos_alloc(uint16_t paras, uint16_t *seg) { return sh_dos_alloc(paras, seg); }
 
 /* --- a driver --- */
 typedef struct Mm1VideoDriver {

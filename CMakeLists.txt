@@ -8,7 +8,7 @@ project(mmdos-duo C)
 set(CMAKE_C_STANDARD 11)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-file(GLOB GAME_SRC CONFIGURE_DEPENDS game/mm1/*.c game/mm3/*.c)
+file(GLOB GAME_SRC CONFIGURE_DEPENDS game/mm1/*.c game/mm3/*.c game/shared/*.c)
 list(FILTER GAME_SRC EXCLUDE REGEX "lifted\\.c$")
 set(LIFTED ${CMAKE_CURRENT_SOURCE_DIR}/game/mm1/lifted.c ${CMAKE_CURRENT_SOURCE_DIR}/game/mm3/lifted.c)
 add_custom_command(

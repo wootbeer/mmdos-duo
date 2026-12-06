@@ -5,7 +5,8 @@
  * result; the @lift function after it is the routine for register code. All of these are
  * reached by register code (the overlays, the screens, the main loop), so the wrappers are exact.
  * The video driver and the overlay are still register code: the small vid_* and stage_* helpers
- * call them with their inputs in the registers. */
+ * call them with their inputs in the registers. The queue, the frame end and starting a sound
+ * are the same as Mega Man 3's: their work is in game/shared/ (sprites.c, screen.c, sound.c). */
 #include "stage_play.h"
 
 /* ---- the register code this file calls ---- */
@@ -27,18 +28,25 @@ static uint16_t vid_present(void)
 
 /* ---- the queue ---- */
 
+_Static_assert(offsetof(Mm1Sprite, size) == offsetof(ShSprite, shift) && offsetof(Mm1Frame, data_seg) - offsetof(Mm1Frame, spr_x) == offsetof(ShFrameSprite, image_seg)
+               && offsetof(Mm1SpriteData, size) == offsetof(ShSpriteImage, shift), "ShSprite");
+
+/* MM1's queue (the shared code, game/shared/sprites.c): 32 entries in each list, the player's
+   slot as the top sprite, a view of 208 rows, no clip */
+static const ShSpriteQueue mm1_queue = {
+    .back = SPRQ_A, .front = SPRQ_B, .back_last = SPRQ_A_LAST, .front_last = SPRQ_B_LAST,
+    .ends = SPRQ + offsetof(Mm1SpriteQueue, back_end),
+    .top = SPRQ_ONE, .top_used = SPRQ + offsetof(Mm1SpriteQueue, one_used),
+    .view_rows = 0xD0,
+    .screen = { PARA_DATA0, SCREEN_AT },
+};
+
 /* draw every queued sprite (list A, the single slot, list B) and empty the queue. The driver
    is register code: ds, es, si, di are kept around it, as the original pushes them */
 void mm1_sprites_draw(void)
 {
     uint16_t sds = ds, ses = es, ssi = si, sdi = di;
-    Mm1SpriteQueue *q = mm1_sprq();
-    for (uint16_t off = SPRQ_A; off < q->back_end; off += SPRQ_SIZE) vid_draw_sprite(off);
-    q->back_end = SPRQ_A;
-    if (q->one_used) vid_draw_sprite(SPRQ_ONE);
-    q->one_used = 0;
-    for (uint16_t off = SPRQ_B; off < q->front_end; off += SPRQ_SIZE) vid_draw_sprite(off);
-    q->front_end = SPRQ_B;
+    sh_sprites_flush(&mm1_queue, vid_draw_sprite);
     ds = sds; es = ses; si = ssi; di = sdi;
 }
 
@@ -57,57 +65,8 @@ void draw_queued_sprites(void)
    there is room. The result says how far it got (got), and the values the wrapper leaves */
 Mm1Queued mm1_sprite_queue(uint16_t seg, const Mm1Obj *o, uint16_t frame, uint8_t mode)
 {
-    Mm1Queued r = { 0 };
-    Mm1SpriteQueue *q = mm1_sprq();
-    const Mm1Frame *f = mm1_frame(seg, frame);
-    const Mm1SpriteData *d = (const Mm1SpriteData *)&cpu.memory[LIN(f->data_seg, f->data)];
-    r.mode = mode; r.facing = o->facing;
-    r.width = f->width;
-    uint16_t x = (uint16_t)f->spr_x;
-    if (o->facing & 0x80) x = (uint16_t)-(x + r.width);    /* facing left: mirrored */
-    r.left = (uint16_t)(x + o->x);
-    r.top = (uint16_t)(f->spr_y + o->y);
-    if (mode & QUEUE_ONE) r.slot = SPRQ_ONE;
-    else {
-        r.slot = (mode & QUEUE_BACK) ? q->back_end : q->front_end;
-        r.limit = (mode & QUEUE_BACK) ? SPRQ_A_LAST : SPRQ_B_LAST;
-        if (r.slot > r.limit) return r;             /* the list is full */
-    }
-    Mm1Sprite *s = mm1_sprite_at(r.slot);
-    s->mode = mode; s->facing = o->facing;
-    r.sx = scroll_x & 0xFFF0; r.sy = scroll_y & 0xFFF0;
-    /* the original adds the rows with the width's high byte (bh) above them */
-    r.tall = (uint16_t)((r.width & 0xFF00) | d->rows);
-    r.got = QS_RIGHT;  if (r.left > r.sx + 0x14F) return r;          /* off the screen */
-    r.got = QS_LEFT;   if ((uint16_t)(r.left + r.width) <= r.sx) return r;
-    r.got = QS_BELOW;  if (r.top > r.sy + 0xCF) return r;
-    r.got = QS_ABOVE;  if ((uint16_t)(r.top + r.tall) <= r.sy) return r;
-    r.got = QS_QUEUED;
-    s->units = d->units; s->all_units = d->units;
-    s->rows = d->rows; s->all_rows = d->rows;
-    s->size = d->size;
-    uint16_t line = (uint16_t)(r.top - r.sy);
-    if (line & 0x8000) {                            /* starts above the screen: rows cut off */
-        r.skip = (uint16_t)-line;
-        s->rows -= (uint8_t)r.skip;
-        line = 0;
-    }
-    r.line = line;
-    r.rows = s->rows;
-    if ((int16_t)(s->rows + line) > 0xD0) s->rows -= (uint8_t)(s->rows + line - 0xD0);   /* runs off the bottom */
-    s->x = r.left;
-    s->line = (uint16_t)(line << 1);
-    s->skip = r.skip;
-    s->data = (uint16_t)(f->data + sizeof(Mm1SpriteData));
-    s->data_seg = f->data_seg;
-    if (s->mode & QUEUE_ONE) {
-        s->mode &= 0x3F;
-        r.one_was = q->one_used++;
-    } else if (s->mode & QUEUE_BACK) {
-        s->mode &= 0x7F;
-        q->back_end = (uint16_t)(r.slot + SPRQ_SIZE);
-    } else q->front_end = (uint16_t)(r.slot + SPRQ_SIZE);
-    return r;
+    const ShFrameSprite *f = (const ShFrameSprite *)((const uint8_t *)mm1_frame(seg, frame) + offsetof(Mm1Frame, spr_x));
+    return sh_sprite_queue(&mm1_queue, f, o->facing, o->x, o->y, mode);
 }
 
 /* the arithmetic flags of a word cmp/sub or add, as the x86 sets them: some callers keep
@@ -172,10 +131,10 @@ void mm1_queue_regs(const Mm1Queued *r)
         qs_cmp(dx, ax);
         break;
     default:
-        ax = (uint16_t)(r->rows + r->line - 0xD0);
+        ax = r->over;
         bx = (uint16_t)(r->line << 1);
         dx = r->skip;
-        if (r->mode & QUEUE_ONE) qs_inc8(r->one_was);
+        if (r->mode & QUEUE_ONE) qs_inc8(r->top_was);
         else qs_add(r->slot, SPRQ_SIZE);
         set_cf(1);
         return;
@@ -197,20 +156,7 @@ void queue_sprite(void)
    make the next frame's camera the current one */
 void mm1_frame_end(void)
 {
-    Mm1Screen *v = mm1_screen();
-    mm1_sprites_draw();
-    v->tick++;
-    /* four counters, each counting 2,1,0 and stepping the next one when it wraps */
-    for (int i = 0; i < 4; i++) {
-        if (!(--v->phase[i] & 0x80)) break;
-        v->phase[i] = 2;
-    }
-    uint16_t page = vid_present();
-    v->shown.x = v->back.x; v->shown.fine_x = v->back.fine_x; v->shown.col = v->back.col;
-    v->shown.y = v->back.y; v->shown.fine_y = v->back.fine_y; v->shown.row = v->back.row;
-    v->shown.map_at = v->back.map_at;
-    v->shown.mem = v->back.mem;                     /* the page drawn is shown */
-    v->back.mem = page;
+    sh_frame_end(mm1_sh_screen(), mm1_sprites_draw, vid_present);
 }
 
 // @lift 3601 near plain=mm1_frame_end
@@ -287,11 +233,7 @@ void place_player_at_start(void)
    (up to SND_LAST). 1 if it started */
 int mm1_sound_start(uint16_t n)
 {
-    if (!sound_on || n > SND_LAST) return 0;
-    sound_ptr = sound_list(n);                      /* the timer interrupt plays them */
-    outb(0x61, inb(0x61) | 3);                      /* speaker on, driven by the timer */
-    set_if(1);
-    return 1;
+    return sh_sound_start(&mm1_sound, n);
 }
 
 /* the registers play_sound leaves for sound n: ax = n, or if it started, ah = the high byte

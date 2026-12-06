@@ -1,18 +1,13 @@
 /* input_timer.c - Mega Man: keyboard, joystick, timer and PC speaker.
- * The keyboard and timer handlers are nearly those of Mega Man 3 (game/mm3/system.c);
- * the joystick is read differently, with one fixed 255-round loop.
+ * The keyboard and timer handlers are nearly those of Mega Man 3 (game/mm3/system.c): their work
+ * on the keys and the speaker is shared (game/shared/keyboard.c, sound.c), the handlers keep their
+ * own registers. The joystick is read differently, with one fixed 255-round loop.
  *
  * Plain C (docs/CONVERTING.md): the routines the screens call are plain functions (mm1_*) with
  * a wrapper each for register code (the main loop and the screens reach them by address). The
  * two interrupt handlers are reached through the interrupt vectors and stay exact routines. */
 #include "input_timer.h"
-
-/* scancodes (make codes; a key's release adds 80h) */
-enum {
-    SC_CTRL = 0x1D, SC_J = 0x24, SC_ALT = 0x38, SC_SPACE = 0x39, SC_F1 = 0x3B, SC_F2 = 0x3C,
-    SC_UP = 0x48, SC_LEFT = 0x4B, SC_RIGHT = 0x4D, SC_DOWN = 0x50, SC_DEL = 0x53,
-};
-#define SC_RELEASE      0x80
+#include "../shared/keyboard.h"
 
 /* ---- DOS ---- */
 
@@ -34,29 +29,8 @@ static void dos_vector_set(uint8_t n, uint16_t seg, uint16_t off)
 
 /* ---- the keyboard ---- */
 
-/* a byte from the keyboard: the arrows, Space and J to input_bits, F1/F2 the slowdown.
-   1 for Ctrl, Alt and Del, which the BIOS must see (so Ctrl+Alt+Del still works) */
-static int key_event(uint8_t code)
-{
-    uint8_t bits = 0;
-    last_scancode = code;
-    switch (code & ~SC_RELEASE) {
-    case SC_SPACE: bits = INPUT_FIRE_PAIR; break;
-    case SC_J:     bits = INPUT_JUMP_PAIR; break;
-    case SC_UP:    bits = INPUT_UP; break;
-    case SC_DOWN:  bits = INPUT_DOWN; break;
-    case SC_LEFT:  bits = INPUT_LEFT; break;
-    case SC_RIGHT: bits = INPUT_RIGHT; break;
-    case SC_F1:    if (slowdown != 0) slowdown--; break;
-    case SC_F2:    if (slowdown < SLOWDOWN_MAX) slowdown++; break;
-    case SC_CTRL: case SC_ALT: case SC_DEL: return 1;
-    }
-    if (bits) {
-        if (code & SC_RELEASE) input_bits &= ~bits;
-        else if (!(input_bits & bits)) input_bits |= bits;
-    }
-    return 0;
-}
+/* the keys (game/shared/keyboard.c): the same as Mega Man 3's, with the variables here */
+static const ShKeys mm1_keys = { .input_loc = 0x1204, .scancode_loc = 0x1205, .slowdown_loc = 0x1206 };   /* input_bits, last_scancode, slowdown */
 
 // @lift 1668 iret
 /* keyboard interrupt (IRQ 1): the key to input_bits, the shift locks off, the keyboard
@@ -64,19 +38,13 @@ static int key_event(uint8_t code)
 void keyboard_isr(void)
 {
     uint16_t sax = ax, sbx = bx, sds = ds;
-    if (key_event(inb(KBD_DATA))) {
+    if (sh_key(&mm1_keys, inb(KBD_DATA))) {
         ds = game_dseg;
         call_far(old_int9_seg, old_int9_off, 1);
         ax = sax; bx = sbx; ds = sds;
         return;
     }
-    SET8(0x40, BIOS_KB_FLAGS, M8(0x40, BIOS_KB_FLAGS) & 0x0F);     /* no shift locks */
-    SET8(0x40, BIOS_KB_FLAGS2, M8(0x40, BIOS_KB_FLAGS2) & 0x0F);
-    uint8_t p = inb(PORT_B);                                        /* acknowledge the keyboard */
-    outb(PORT_B, p | 0x80);
-    outb(PORT_B, p);
-    set_if(0);
-    outb(PIC_CMD, PIC_EOI);
+    sh_key_done();
     ax = sax; bx = sbx; ds = sds;
 }
 
@@ -205,24 +173,20 @@ void joystick_center(void)
 
 /* ---- the timer and the speaker ---- */
 
+/* MM1's sound effects (game/shared/sound.c): started with interrupts on, no count of ticks */
+const ShSound mm1_sound = {
+    .lists_loc = SOUND_LISTS, .last = SOUND_LAST, .on_loc = SOUND_ON, .ptr_loc = SOUND_PTR, .tick_div_loc = TICK_DIV,
+};
+
 // @lift 17F4 iret
 /* timer interrupt (IRQ 0), 72.8 a second. Plays the current sound on the PC speaker, one
    divisor per tick, and every fourth tick goes on to the old handler */
 void pit_isr(void)
 {
     uint16_t sax = ax, sbx = bx;
-    uint16_t note = V16(sound_ptr);
-    if (note == 0) {
-        outb(PORT_B, inb(PORT_B) & ~SPEAKER_ON);
-    } else {
-        sound_ptr += 2;
-        outb(PIT_CTRL, PIT_CH2_SQUARE);
-        outb(PIT_CH2, note & 0xFF);
-        outb(PIT_CH2, note >> 8);
-    }
+    int bios = sh_sound_tick(&mm1_sound);
     ax = sax; bx = sbx;
-    if (--tick_div == 0) {
-        tick_div = 4;
+    if (bios) {
         jmp_far(old_int8_seg, old_int8_off);
         return;
     }

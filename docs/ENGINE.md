@@ -263,6 +263,25 @@ and the state traces (once Phase 0 has them) must stay identical. Code that only
 differs in behaviour (players, weapons, enemies, loaders) stays per game. Shared code lives in
 `game/shared/` until `engine/prims` exists.
 
+*Done so far* (`game/shared/`, `sh_` names, a rules struct per game with the differences; places in
+memory as a `ShAddr`, a paragraph from `game_dseg` and an offset, since MM1 keeps the map and the
+screen state in segment 0000 and MM3 the map in a segment of its own):
+
+| Shared | MM1 calls it from | MM3 calls it from | Parameters |
+|---|---|---|---|
+| `tiles.c`: map index, column and row scans, friction, conveyor, gravity | `tile_collision.c` | `player_move.c` | `ShTileRules`: the tables, the remembered bit (door / restart tile), friction table, limits (fixed 8/15 or MM3's variables), the conveyor's shift (3 or 4) |
+| `sprites.c`: the sprite queue and its flush | `sprite_queue.c` | `sprite_list.c` | `ShSpriteQueue`: lists and their lengths, view height (208/224), MM3's top-sprite clip |
+| `screen.c`: frame end, scroll bookkeeping, mirroring in place, DOS memory, driver table | `sprite_queue.c`, `vdrv.h`, `vdrv_common.c` | `sprite_list.c`, `video_ega.c` | the screen state (`ShScreen`, the same layout up to the width), the flip table, the table's slots |
+| `sound.c`: starting a sound, the timer tick's speaker work | `sprite_queue.c`, `input_timer.c` | `player_move.c`, `system.c` | `ShSound`: where the lists and variables are, MM3's tick count and cli |
+| `keyboard.c`: a key to input_bits and the slowdown, the handler's acknowledge | `input_timer.c` | `system.c` | `ShKeys`: where the variables are |
+
+Not shared, because the behaviour differs: the moves through the map (`mm1_obj_move_x/y` and
+`obj_move_x/y`: MM3 has platforms, slides and other landing rules), the animated tiles (MM1 has a
+start phase in the tile's bits, other bit meanings, and MM3's are timed), the joystick (one fixed loop
+against four averaged reads), the timer install and restore (MM3 checks the old vector and starts with
+another sound pointer), the slowdown delay (spent differently), and the register leftovers of every
+wrapper. The wrappers, the plain functions' names and `tools/c_calls.py`'s view stay as they were.
+
 Enhancements at a glance (all off by default, all view-only)
 ------------------------------------------------------------
 

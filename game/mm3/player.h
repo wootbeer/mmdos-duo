@@ -4,18 +4,23 @@
 #ifndef MM3_PLAYER_H
 #define MM3_PLAYER_H
 #include "object.h"
+#include "../shared/tiles.h"
 
 /* ---- the move of the object being moved (the player, or an enemy through move_x/move_y) ---- */
-#define move_dx         VS16(0x5394)    /* this frame's move */
+#define MOVE_DX         0x5394          /* this frame's move, its min and max, the same for y: */
+#define MOVE_DY         0x539A
+#define move_dx         VS16(MOVE_DX)   /* this frame's move */
 #define move_dx_min     VS16(0x5396)    /* and its limits */
 #define move_dx_max     VS16(0x5398)
-#define move_dy         VS16(0x539A)
+#define move_dy         VS16(MOVE_DY)
 #define move_dy_min     VS16(0x539C)
 #define move_dy_max     VS16(0x539E)
-#define hit_map_index   V16(0x53A0)     /* the last map index a scan found with TILE_MARK */
+#define HIT_MAP_INDEX   0x53A0
+#define hit_map_index   V16(HIT_MAP_INDEX)     /* the last map index a scan found with TILE_MARK */
 #define scroll_y_left   V16(0x5392)     /* a screen-high vertical scroll in progress (counts up to 0) */
 #define camera_y        V16(0x5968)
-#define frame_count     V8(0x5975)
+#define FRAME_COUNT     0x5975          /* Mm3Screen.anim_clock */
+#define frame_count     V8(FRAME_COUNT)
 #define player_prev_x   V16(0x4E0B)
 #define player_prev_y   V16(0x4E0D)
 

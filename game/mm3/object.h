@@ -99,7 +99,8 @@ typedef struct GAME_VIEW Mm3Map {
 GAME_VIEW_END
 static inline uint16_t map_seg(void) { return game_dseg + MAP_PARA; }
 static inline Mm3Map *mm3_map(void) { return (Mm3Map *)&cpu.memory[LIN(map_seg(), 0)]; }
-#define map_stride      V16(0x597A)                     /* cells a row */
+#define MAP_STRIDE      0x597A
+#define map_stride      V16(MAP_STRIDE)                 /* cells a row */
 #define MAP_ROW_STARTS  0x5B49                          /* a word a row: */
 #define map_row_start(row) V16(MAP_ROW_STARTS + 2 * (row))  /* the index of a row's first cell */
 

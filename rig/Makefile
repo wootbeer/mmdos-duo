@@ -1,7 +1,7 @@
 CC ?= cc
 CFLAGS ?= -O2 -Wall
 PYTHON ?= python3
-GAMESRC = $(filter-out %/lifted.c,$(wildcard ../game/mm1/*.c) $(wildcard ../game/mm3/*.c))
+GAMESRC = $(filter-out %/lifted.c,$(wildcard ../game/mm1/*.c) $(wildcard ../game/mm3/*.c)) $(wildcard ../game/shared/*.c)
 OUT ?= rig
 
 $(OUT): main.c cpu.c machine.c exepack.c pc.c lift.c cpu.h pc.h ../game/x86.h $(GAMESRC) $(wildcard ../game/*/*.h) ../tools/gen_lifted.py $(wildcard ../game/*/costs.txt)

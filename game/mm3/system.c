@@ -3,10 +3,12 @@
  *
  * The keyboard and timer handlers are reached through the interrupt vectors, so they stay
  * exact routines (registers kept, the original's order of port accesses, chaining to the
- * old handler); the work they do on the game's variables is in plain functions. The joystick
+ * old handler); the work they do on the game's variables is in plain functions, the same as
+ * Mega Man 1's (game/shared/keyboard.c, sound.c). The joystick
  * read is timed (the one-shots on port 201h are measured by counting loop rounds), so its
  * spend() calls stay where the original's instructions were. */
 #include "main_loop.h"
+#include "../shared/keyboard.h"
 
 /* ---- random numbers ---- */
 
@@ -33,48 +35,19 @@ void rand_next(void)
 /* ---- the keyboard ---- */
 
 #define KB_PORT         0x60
-#define KB_CTRL_PORT    0x61            /* bit 7 high then low: acknowledge */
+#define KB_CTRL_PORT    0x61            /* the speaker's bits too */
 #define PIC_PORT        0x20
 #define PIC_EOI         0x20
-#define BIOS_SEG        0x40
-#define BIOS_KB_FLAGS   0x17            /* and 18h: the shift locks and the keys held */
-#define SC_CTRL         0x1D
-#define SC_ALT          0x38
-#define SC_DEL          0x53
-#define SC_F1           0x3B
-#define SC_F2           0x3C
-#define SC_J            0x24
-#define SLOWDOWN_MAX    0x40
 
-/* the input_bits a key sets while held: 0 for the others */
-static uint8_t sys_key_bits(uint8_t key)
-{
-    switch (key) {
-    case SC_SPACE: return INPUT_FIRE;
-    case SC_J: return INPUT_JUMP;
-    case SC_UP: return INPUT_UP;
-    case SC_DOWN: return INPUT_DOWN;
-    case SC_LEFT: return INPUT_LEFT;
-    case SC_RIGHT: return INPUT_RIGHT;
-    default: return 0;
-    }
-}
+/* the keys (game/shared/keyboard.c): the same as Mega Man 1's, with the variables here */
+static const ShKeys mm3_keys = { .input_loc = 0x538E, .scancode_loc = 0x538F, .slowdown_loc = 0x5390 };   /* input_bits, last_scancode, slowdown */
 
 /* a byte from the keyboard (a key pressed, or let go with bit 7): last_scancode, the held and
    pressed input_bits, F1/F2 the slowdown. 1 for Ctrl, Alt and Del, which go on to the BIOS
    (so Ctrl+Alt+Del still works) */
 static int sys_key(uint8_t code)
 {
-    uint8_t key = code & 0x7F, bits = sys_key_bits(key);
-    last_scancode = code;
-    if (bits) {
-        if (code & 0x80) input_bits &= (uint8_t)~bits;
-        else if (!(input_bits & bits)) input_bits |= bits;
-        return 0;
-    }
-    if (key == SC_F1 && slowdown != 0) slowdown--;
-    if (key == SC_F2 && slowdown < SLOWDOWN_MAX) slowdown++;
-    return key == SC_CTRL || key == SC_ALT || key == SC_DEL;
+    return sh_key(&mm3_keys, code);
 }
 
 // @lift 5F1A iret plain=sys_key
@@ -85,13 +58,7 @@ void kb_isr(void)
         call_far(old_int9_seg, old_int9_off, 1);
         return;
     }
-    SET8(BIOS_SEG, BIOS_KB_FLAGS, M8(BIOS_SEG, BIOS_KB_FLAGS) & 0x0F);         /* no shift locks */
-    SET8(BIOS_SEG, BIOS_KB_FLAGS + 1, M8(BIOS_SEG, BIOS_KB_FLAGS + 1) & 0x0F);
-    uint8_t p = inb(KB_CTRL_PORT);                                              /* acknowledge */
-    outb(KB_CTRL_PORT, p | 0x80);
-    outb(KB_CTRL_PORT, p);
-    set_if(0);
-    outb(PIC_PORT, PIC_EOI);
+    sh_key_done();
 }
 
 #define KB_ISR          0x5F1A
@@ -238,30 +205,22 @@ void joy_calibrate(void)
 /* ---- the timer and the PC speaker ---- */
 
 #define PIT_CH0         0x40
-#define PIT_CH2         0x42            /* the speaker's tone */
 #define PIT_MODE        0x43
 #define PIT_CH0_SQUARE  0x36
-#define PIT_CH2_SQUARE  0xB6
 #define SPEAKER_BITS    0x03            /* port 61h: the speaker driven by channel 2 */
 #define TICKS_PER_GAME_TICK 4           /* 72.8 Hz, 4 to the BIOS's 18.2 */
+
+/* MM3's sound effects (game/shared/sound.c): started with interrupts off, game ticks counted */
+const ShSound mm3_sound = {
+    .lists_loc = SOUND_LISTS, .last = SOUND_LAST, .on_loc = SOUND_ON, .ptr_loc = SOUND_PTR, .tick_div_loc = TICK_DIV,
+    .ticks_loc = GAME_TICKS, .cli = 1,
+};
 
 /* a tick of the timer: the speaker's next divisor (or off at the sound's end); 1 every
    fourth tick, which counts a game tick and goes on to the old handler */
 static int sys_tick(void)
 {
-    uint16_t note = V16(sound_ptr);
-    if (note == 0) {
-        outb(KB_CTRL_PORT, inb(KB_CTRL_PORT) & (uint8_t)~SPEAKER_BITS);
-    } else {
-        sound_ptr += 2;
-        outb(PIT_MODE, PIT_CH2_SQUARE);
-        outb(PIT_CH2, note & 0xFF);
-        outb(PIT_CH2, note >> 8);
-    }
-    if (--tick_div != 0) return 0;
-    tick_div = TICKS_PER_GAME_TICK;
-    game_ticks++;
-    return 1;
+    return sh_sound_tick(&mm3_sound);
 }
 
 // @lift 60D8 iret plain=sys_tick

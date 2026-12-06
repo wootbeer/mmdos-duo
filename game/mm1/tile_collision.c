@@ -7,16 +7,31 @@
  * those two wrappers are exact; the others only plain C calls, and they keep to their comment. */
 #include "stage_play.h"
 
-/* the friction of a kind of ground (attr bits 4-6); 80h + n: 1, on the frames where tick & n is 0 */
-#define friction_of(attr) V16(0x0B13 + (((attr) & 0x70) >> 3))
+#define FRICTION_TABLE  0x0B13          /* the friction of a kind of ground (attr bits 4-6), 8 words */
 
-/* the original's clamp to -8..8 */
-static int16_t clamp8(int16_t v) { return v < -8 ? -8 : v > 8 ? 8 : v; }
+/* what moving through the map is in MM1 (the shared code, game/shared/tiles.c): the map and
+   its tables and the screen state in segment 0000, the rest in the code segment; door tiles
+   remembered; speeds within 8 and 15; a conveyor pushes an eighth of its speed bits */
+static const ShTileRules mm1_tile_rules = {
+    .cells_loc = { PARA_DATA0, MAP_AT },
+    .solid_loc = { PARA_DATA0, TILES_AT + offsetof(Mm1Tiles, flags) },
+    .harm_loc = { PARA_DATA0, TILES_AT + offsetof(Mm1Tiles, damage) },
+    .kind_loc = { PARA_DATA0, TILES_AT + offsetof(Mm1Tiles, attr) },
+    .row_start_loc = { PARA_DATA0, 0 },
+    .stride_loc = { PARA_DATA0, SCREEN_AT + offsetof(Mm1Screen, width) },
+    .tick_loc = { PARA_DATA0, SCREEN_AT + offsetof(Mm1Screen, tick) },
+    .mark_loc = { 0, DOOR_TILE }, .mark_bit = TILE_DOOR,
+    .conv_bit = ATTR_CONVEYOR, .conv_shift = 3,
+    .move_dx_loc = { 0, MOVE_DX }, .move_dy_loc = { 0, MOVE_DY },
+    .friction_loc = { 0, FRICTION_TABLE },
+    .dx_limit = 8, .dy_limit = 15,
+};
+#define TILE_RULES (&mm1_tile_rules)
 
 /* the map index of the tile at pixel (x, y) */
 uint16_t mm1_map_index(uint16_t x, uint16_t y)
 {
-    return (uint16_t)((x >> 4) + map_row_start(y >> 4));
+    return sh_map_index(TILE_RULES, x, y);
 }
 
 // @lift 376C near plain=mm1_map_index
@@ -36,26 +51,9 @@ void tile_under(void)
    *slowed = 1 if friction slowed it */
 static int mm1_obj_friction(Mm1Obj *o, uint8_t attr, uint8_t *slowed)
 {
-    int16_t want = (int16_t)move_dx, speed = o->vx;
-    if (speed == 0) { o->vx = want; return 0; }
-    int push = want != 0;
-    if (push && (speed ^ want) >= 0) {             /* the same way: faster */
-        o->vx = clamp8((int16_t)(want + speed));
-        move_dx = (uint16_t)o->vx;
-        return 1;
-    }
-    if (attr & ATTR_CONVEYOR) { o->vx = want; return push; }
-    *slowed = 1;
-    uint16_t slow = friction_of(attr);
-    if (slow & 0x80) {                              /* only on some frames */
-        slow = !(anim_tick & (slow & 0x7F));
-        if (!slow) push = 0;
-    }
-    slow += push;
-    if (speed >= 0) { speed = (int16_t)(speed - slow); if (speed < 0) speed = 0; }
-    else { speed = (int16_t)(speed + slow); if (speed >= 0) speed = 0; }
-    o->vx = speed;
-    move_dx = (uint16_t)speed;
+    int16_t v = o->vx;
+    int push = sh_friction(TILE_RULES, &v, attr, slowed);
+    o->vx = v;
     return push;
 }
 
@@ -74,10 +72,7 @@ void mm1_apply_friction(void)
    Not reached by the tests */
 static void mm1_obj_conveyor(uint8_t attr)
 {
-    if (!(attr & ATTR_CONVEYOR)) return;
-    int16_t push = (int16_t)((attr & 0x70) - 0x40);
-    if (push >= 0) push += 0x10;
-    move_dx = (uint16_t)clamp8((int16_t)((push >> 3) + (int16_t)move_dx));
+    sh_conveyor(TILE_RULES, attr);
 }
 
 // @lift 3807 near plain=mm1_obj_conveyor
@@ -87,24 +82,8 @@ void apply_conveyor(void)
     mm1_obj_conveyor(ah);
 }
 
-/* n tiles from map index i, step apart: their flags, the worst damage, the last tile. A door
-   (TILE_DOOR) goes to door_tile */
-static Mm1Scan mm1_scan_tiles(uint16_t i, uint16_t n, uint16_t step)
-{
-    Mm1Tiles *t = mm1_tiles();
-    Mm1Scan s = { 0, 0, 0, 0 };
-    do {
-        uint8_t tile = map_cell(i);
-        uint8_t harm = t->damage[tile] & 0x7F;
-        if (harm > s.damage) s.damage = harm;
-        s.flags |= t->flags[tile];
-        if (t->flags[tile] & TILE_DOOR) door_tile = i;
-        s.last = tile;
-        i += step;
-    } while (--n);
-    s.end = i;
-    return s;
-}
+/* a shared scan as MM1 names it */
+static Mm1Scan mm1_scan(ShScan s) { return (Mm1Scan){ s.bits, s.damage, s.last, s.end }; }
 
 /* the registers a scan leaves (down a column: cf from the last step's add) */
 static void scan_regs(Mm1Scan s, int column)
@@ -117,8 +96,7 @@ static void scan_regs(Mm1Scan s, int column)
 /* the tiles down the column at x, from the row of top to that of bottom - 1 */
 Mm1Scan mm1_scan_down(uint16_t x, uint16_t top, uint16_t bottom)
 {
-    uint16_t rows = (uint16_t)(bottom - 1 - (top & 0xFFF0)) >> 4;
-    return mm1_scan_tiles((uint16_t)((x >> 4) + map_row_start(top >> 4)), rows + 1, map_width);
+    return mm1_scan(sh_scan_down(TILE_RULES, x, top, bottom));
 }
 
 // @lift 383A near plain=mm1_scan_down
@@ -132,8 +110,7 @@ void scan_tiles_down_column(void)
 /* the tiles along the row of y, from the column of left to that of right */
 Mm1Scan mm1_scan_across(uint16_t y, uint16_t left, uint16_t right)
 {
-    uint16_t cols = (uint16_t)(right - (left & 0xFFF0)) >> 4;
-    return mm1_scan_tiles((uint16_t)((left >> 4) + map_row_start(y >> 4)), cols + 1, 1);
+    return mm1_scan(sh_scan_across(TILE_RULES, y, left, right));
 }
 
 // @lift 3953 near plain=mm1_scan_across
@@ -210,9 +187,7 @@ void move_object_x(void)
    way; move_dy gets it too */
 static void mm1_obj_gravity(Mm1Obj *o, int8_t pull)
 {
-    int16_t v = (int16_t)(o->vy + pull + (int16_t)move_dy);
-    o->vy = v < -15 ? -15 : v > 15 ? 15 : v;
-    move_dy = (uint16_t)o->vy;
+    o->vy = sh_gravity(TILE_RULES, o->vy, pull);
 }
 
 // @lift 3929 near plain=mm1_obj_gravity
