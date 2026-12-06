@@ -5,6 +5,7 @@
  * back, the right half on; tap outside the panel to close. Changes are saved to mmdos-duo.ini
  * when it closes. Drawn in the overlay over the paused picture (render.c). */
 #include "platform.h"
+#include "../engine/upscale.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -84,6 +85,12 @@ static void smenu_build(void)
         smenu_choice("Widescreen", &cfg_now.wide, smenu_wide, 2);
         smenu_number("Sides", &cfg_now.side_dim, 0, 10, 11, "%");
         smenu_choice("Colors", &cfg_now.card_colors, smenu_colors, 2);
+        smenu_choice("Interpolation", &cfg_now.interp, smenu_onoff, 2);
+        smenu_number("Upscale", &cfg_now.upscale, 1, 1, 4, "x");
+        smenu_choice("Sprites", &cfg_now.up_sprites, cfg_upscale_names, ENG_UPSCALE_COUNT);
+        smenu_choice("Tiles", &cfg_now.up_tiles, cfg_upscale_names, ENG_UPSCALE_COUNT);
+        smenu_choice("Replacement packs", &cfg_now.packs, smenu_onoff, 2);
+        smenu_choice("Dump images", &cfg_now.pack_dump, smenu_onoff, 2);
         smenu_action("Back", DO_PAGE_MAIN);
         return;
     }

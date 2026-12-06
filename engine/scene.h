@@ -21,6 +21,10 @@ typedef struct EngSceneView {
     int wide;           /* pixels drawn beyond the original view on each side (0: 320 across) */
     int dim;            /* the sides' brightness, percent (100: as the middle) */
     int look;           /* -1: the card's own colours; VT_CARD_EGA ...: that card's */
+    int scale;          /* output pixels a pixel, 1 to 4 (0 counts as 1): the sharper layers */
+    int filter_sprites, filter_tiles;   /* how each layer is scaled: ENG_UPSCALE_* (upscale.h) */
+    double behind;      /* the high-refresh interpolation: 0 the frame now, toward 1 the one before
+                           (the camera and the sprites between the two; eng_scene_latch) */
 } EngSceneView;
 
 /* the game's map and camera limits, for the widescreen sides (GameModule.video, read only) */
@@ -35,10 +39,16 @@ extern const EngVideoOps mm1_video_ops, mm3_video_ops;   /* game/mm1/context.c, 
 
 void eng_scene_reset(const EngVideoOps *ops);
 void eng_scene_tap(const VtEvent *e);
+/* at each display frame, before drawing: if a new frame was shown since the last call, the one
+   before it becomes the frame EngSceneView.behind draws toward (else both are this one) */
+void eng_scene_latch(void);
+/* testing: the scaled path (scale 1) for every picture, the self-check included */
+extern int eng_scene_force_hd;
 /* 1 if the frame on the screen can be rebuilt */
 int eng_scene_ready(void);
-/* the frame on the screen, rebuilt: rgb is (320 + 2 * v->wide) x 200, 3 bytes a pixel.
-   0 (nothing drawn) if it cannot be rebuilt */
+/* the frame on the screen, rebuilt: rgb is (320 + 2 * v->wide) * scale x 200 * scale, 3 bytes a
+   pixel. 0 (nothing drawn) if it cannot be rebuilt. With a pack folder set (packs.h) its images
+   replace the tiles and sprites they are made for */
 int eng_scene_picture(uint8_t *rgb, const EngSceneView *v);
 int eng_scene_card(void);               /* VT_CARD_* of the driver running, -1 before one */
 

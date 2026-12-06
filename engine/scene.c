@@ -14,6 +14,9 @@
  * the page at the sides (from the game's map, EngVideoOps), and the sprites the queue left out
  * there (VT_CULLED). */
 #include "scene.h"
+#include "upscale.h"
+#include "packs.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +37,8 @@ typedef struct {
     uint32_t key;
     int16_t tile;
     uint8_t units, colour;
+    uint32_t src;                               /* sprites: the object that queued it (0: not known) */
+    int16_t objx, objy;                         /* its position on the map then */
 } Ov;
 typedef struct {
     int used;
@@ -54,7 +59,11 @@ typedef struct {
     int camx, camy, sx, sy;                     /* map pixels: the camera, the page's top left */
 } Shown;
 
-typedef struct { uint32_t key; int16_t w, h; uint8_t *pix; } Spr;
+typedef struct {
+    uint32_t key; int16_t w, h; uint8_t *pix;
+    uint64_t hash;                              /* for the packs (packs.h) */
+    uint8_t *sc; int8_t sc_n, sc_f;             /* scaled (upscale.h): by sc_n with filter sc_f */
+} Spr;
 #define SC_SPRS     16384                       /* open addressing, a power of 2 */
 
 static struct {
@@ -71,7 +80,20 @@ static struct {
     int nspr;
     int pan;                                    /* the pixel panning now */
     EngSceneStats st;
+    /* the high-refresh interpolation: the sprite source the tap named last (VT_SOURCE) */
+    int pend;
+    uint32_t pend_src;
+    int16_t pend_x, pend_y;
+    unsigned show_seq, cut_seq;                 /* frames shown; redraws, mode changes, foreign drawing */
+    /* the sharper layers: hashes and scaled tiles */
+    uint64_t tile_hash[256];
+    uint8_t *tile_sc[256];
+    int8_t tile_sc_n[256], tile_sc_f[256];
 } S;
+
+/* the frame shown before the one shown now, as eng_scene_latch kept it */
+typedef struct { int ok; Shown sh; int pan; unsigned cut; } Held;
+static struct { Held from, now; unsigned seq; int any; } L;
 
 static Page *page_find(uint16_t id, int make)
 {
@@ -113,8 +135,10 @@ static Spr *spr_find(uint32_t key, int make)
 
 void eng_scene_reset(const EngVideoOps *ops)
 {
-    for (int i = 0; i < SC_SPRS; i++) free(S.spr[i].pix);
+    for (int i = 0; i < SC_SPRS; i++) { free(S.spr[i].pix); free(S.spr[i].sc); }
+    for (int i = 0; i < 256; i++) free(S.tile_sc[i]);
     memset(&S, 0, sizeof S);
+    memset(&L, 0, sizeof L);
     S.ops = ops;
     S.card = -1;
     S.st.first_mismatch = -1;
@@ -178,6 +202,7 @@ void eng_scene_tap(const VtEvent *e)
         for (int i = 0; i < 6; i++) S.pages[i].used = 0;
         S.shown.valid = 0;
         S.pan = 0;
+        S.cut_seq++;
         break;
     case VT_PAN:
         S.pan = e->x;
@@ -189,6 +214,8 @@ void eng_scene_tap(const VtEvent *e)
         if (e->tile < 0 || e->tile > 255) break;
         memcpy(S.tile[e->tile], e->pix, 256);
         S.tile_ok[e->tile] = 1;
+        S.tile_hash[e->tile] = eng_pack_hash(e->pix, 16, 16);
+        S.tile_sc_n[e->tile] = 0;
         break;
     case VT_TILE_MASK:
         if (e->tile < 0 || e->tile > 255) break;
@@ -199,10 +226,13 @@ void eng_scene_tap(const VtEvent *e)
         Spr *s = spr_find(e->key, 1);
         if (!s) break;
         free(s->pix);
+        free(s->sc);
+        s->sc = NULL; s->sc_n = 0;
         s->pix = (uint8_t *)malloc((size_t)(e->w * e->h > 0 ? e->w * e->h : 1));
         if (!s->pix) { s->w = s->h = 0; break; }
         memcpy(s->pix, e->pix, (size_t)(e->w * e->h));
         s->w = (int16_t)e->w; s->h = (int16_t)e->h;
+        s->hash = eng_pack_hash(s->pix, s->w, s->h);
         break; }
     case VT_TILE: {
         int col, row;
@@ -242,6 +272,7 @@ void eng_scene_tap(const VtEvent *e)
         Ov o = { 0 };
         o.kind = OV_SPRITE; o.flags = (uint8_t)e->flags; o.x = (int16_t)e->x; o.y = (int16_t)e->y;
         o.skip = (int16_t)e->skip; o.rows = (int16_t)e->rows; o.key = e->key; o.mx = (int16_t)e->mx; o.sx = (int16_t)e->sx;
+        if (S.pend) { o.src = S.pend_src; o.objx = S.pend_x; o.objy = S.pend_y; S.pend = 0; }
         Spr *s = spr_find(e->key, 0);
         stain(p, e->x, e->y, e->x + (s ? s->w : 16 * SC_COLS), e->y + e->rows);
         ov_add(p, &o);
@@ -250,6 +281,7 @@ void eng_scene_tap(const VtEvent *e)
         if (!(p = page_find(e->page, 1))) break;
         Ov o = { 0 };
         o.kind = OV_CULLED; o.flags = (uint8_t)e->flags; o.key = e->key; o.mx = (int16_t)e->mx; o.my = (int16_t)e->my;
+        o.src = e->at; o.objx = (int16_t)e->sx; o.objy = (int16_t)e->sy;
         ov_add(p, &o);
         break; }
     case VT_BAR: {
@@ -263,13 +295,22 @@ void eng_scene_tap(const VtEvent *e)
     case VT_ROWS:
         S.shown.lines_done = e->rows;
         break;
+    case VT_SOURCE:
+        S.pend = 1; S.pend_src = e->key; S.pend_x = (int16_t)e->mx; S.pend_y = (int16_t)e->my;
+        break;
+    case VT_MAP:
+        S.cut_seq++;
+        break;
     case VT_FOREIGN:
+        S.cut_seq++;
         touched(e->page);
         for (int i = 0; i < 6; i++)
             if (S.pages[i].used && (e->page == VT_ALL || S.pages[i].id == e->page)) page_unknown(&S.pages[i]);
         if (e->page != VT_ALL && !page_find(e->page, 0) && (p = page_find(e->page, 1))) page_unknown(p);
         break;
     case VT_SHOW:
+        S.show_seq++;
+        S.pend = 0;
         if (e->flags & VT_F_LINES) {
             S.prev = S.shown;
             if (S.prev.lines_done < S.lines) S.prev.valid = 0;
@@ -453,14 +494,327 @@ static void draw(const Shown *sh, const EngSceneView *v)
         }
 }
 
+
+/* ---- the sharper layers, the packs, the high-refresh interpolation ----
+ *
+ * The same scene drawn at n output pixels a pixel (EngSceneView.scale), straight to RGB: the
+ * view's tiles as one image (with a margin) scaled with the tiles' filter, each sprite image and
+ * each late tile scaled on its own with its layer's filter (upscale.h), replacement images from
+ * a pack in place of any of them (packs.h), and the camera and sprites between the frame shown
+ * before and this one (EngSceneView.behind, eng_scene_latch). At n = 1 with nothing between
+ * frames it gives exactly what draw() does (eng_scene_force_hd makes the self-check use it). */
+
+int eng_scene_force_hd;
+
+void eng_scene_latch(void)
+{
+    if (L.any && L.seq == S.show_seq) { L.from = L.now; return; }      /* nothing new: hold */
+    L.from = L.now;
+    L.now.ok = eng_scene_ready() && S.shown.lines_done >= S.lines;
+    L.now.sh = S.shown;
+    L.now.pan = S.pan;
+    L.now.cut = S.cut_seq;
+    L.seq = S.show_seq;
+    L.any = 1;
+}
+
+/* where the camera is, on the map: the page's map pixel at the screen's top left */
+static void cam_of(const Shown *sh, int pan, int smooth, int *x, int *y)
+{
+    *x = sh->sx + (smooth ? sh->camx - sh->sx : sh->ox + pan);
+    *y = sh->sy + sh->oy;
+}
+
+#define HD_SNAP_CAMERA  32              /* a camera move bigger than this between two frames: no interpolation */
+#define HD_SNAP_SPRITE  24              /* an object's move bigger than this: it is drawn where it is now */
+
+/* the move of the object behind overlay i of page b since page a (the frame before), in map
+   pixels; 0 if it was not there, is something else now, or jumped */
+static int ov_moved(const Page *b, int i, const Page *a, int *dx, int *dy)
+{
+    const Ov *o = &b->ov[i];
+    if (!o->src) return 0;
+    int k = 0;                          /* an object can queue more than one sprite: the k-th of them */
+    for (int j = 0; j < i; j++)
+        if ((b->ov[j].kind == OV_SPRITE || b->ov[j].kind == OV_CULLED) && b->ov[j].src == o->src) k++;
+    for (int j = 0; j < a->nov; j++) {
+        const Ov *q = &a->ov[j];
+        if ((q->kind != OV_SPRITE && q->kind != OV_CULLED) || q->src != o->src || k--) continue;
+        if ((q->key >> 16) != (o->key >> 16)) return 0;
+        int ddx = (int16_t)(q->objx - o->objx), ddy = (int16_t)(q->objy - o->objy);
+        if (abs(ddx) > HD_SNAP_SPRITE || abs(ddy) > HD_SNAP_SPRITE) return 0;
+        *dx = ddx; *dy = ddy;
+        return 1;
+    }
+    return 0;
+}
+
+static void *hd_grow(uint8_t **p, size_t *cap, size_t n)
+{
+    if (n > *cap) {
+        uint8_t *q = (uint8_t *)realloc(*p, n);
+        if (!q) return NULL;
+        *p = q; *cap = n;
+    }
+    return *p;
+}
+
+static const uint8_t *spr_scaled(Spr *s, int n, int f)
+{
+    if (n == 1) return s->pix;
+    if (s->sc && s->sc_n == n && s->sc_f == f) return s->sc;
+    free(s->sc);
+    s->sc = (uint8_t *)malloc((size_t)s->w * s->h * n * n);
+    if (!s->sc) return NULL;
+    eng_upscale(s->pix, s->w, s->h, s->w, n, f, s->sc);
+    s->sc_n = (int8_t)n; s->sc_f = (int8_t)f;
+    return s->sc;
+}
+
+static const uint8_t *tile_scaled(int t, int n, int f)
+{
+    if (n == 1) return S.tile[t];
+    if (S.tile_sc[t] && S.tile_sc_n[t] == n && S.tile_sc_f[t] == f) return S.tile_sc[t];
+    if (!S.tile_sc[t] && !(S.tile_sc[t] = (uint8_t *)malloc(256 * ENG_UPSCALE_MAX * ENG_UPSCALE_MAX))) return NULL;
+    eng_upscale(S.tile[t], 16, 16, 16, n, f, S.tile_sc[t]);
+    S.tile_sc_n[t] = (int8_t)n; S.tile_sc_f[t] = (int8_t)f;
+    return S.tile_sc[t];
+}
+
+/* the output the drawing goes to */
+typedef struct {
+    uint8_t *rgb, *mask;
+    int ow, ln, n;                      /* width, the lines drawn (the game's lines times n), n */
+    uint8_t lut[16][3];
+} Hd;
+
+/* a w x h image (scaled by n already: wn x hn) at output (x0, y0), its rows from skip on (output
+   rows); colour numbers or a pack's RGBA; clipped to [cx0, cx1) and the lines drawn. mask: only
+   where the mask lets sprites show; set_mask: the mask under it becomes m */
+static void hd_image(Hd *o, const uint8_t *idx, const EngPackImage *rep, int wn, int hn, int mirror, int x0, int y0,
+                     int skip, int rows, int cx0, int cx1, int masked, const uint8_t *set_mask)
+{
+    if (cx0 < 0) cx0 = 0;
+    if (cx1 > o->ow) cx1 = o->ow;
+    for (int r = 0; r < rows; r++) {
+        int iy = skip + r, y = y0 + r;
+        if (iy < 0 || iy >= hn || y < 0 || y >= o->ln) continue;
+        uint8_t *dst = o->rgb + ((size_t)y * o->ow) * 3, *mk = o->mask + (size_t)y * o->ow;
+        int xa = x0 > cx0 ? x0 : cx0, xb = x0 + wn < cx1 ? x0 + wn : cx1;
+        for (int x = xa; x < xb; x++) {
+            int ix = mirror ? wn - 1 - (x - x0) : x - x0;
+            if (masked && !mk[x]) continue;
+            if (rep) {
+                const uint8_t *px = rep->rgba + 4 * ((size_t)(iy * rep->h / hn) * rep->w + (size_t)(ix * rep->w / wn));
+                if (px[3] < 128) continue;
+                memcpy(dst + 3 * x, px, 3);
+            } else {
+                uint8_t v = idx[(size_t)iy * wn + ix];
+                if (v == VT_CLEAR) continue;
+                memcpy(dst + 3 * x, o->lut[v & 15], 3);
+            }
+            if (set_mask) mk[x] = set_mask[(size_t)iy * wn + ix];
+        }
+    }
+}
+
+/* a tile's mask scaled by n (nearest): 1 sprites show */
+static const uint8_t *mask_scaled(int m, int n)
+{
+    static uint8_t out[256 * ENG_UPSCALE_MAX * ENG_UPSCALE_MAX];
+    int w = 16 * n;
+    for (int y = 0; y < w; y++)
+        for (int x = 0; x < w; x++) {
+            uint16_t row = m >= 0 && S.mask_ok[m] ? S.mask[m][y / n] : 0xFFFF;
+            out[y * w + x] = (uint8_t)(row >> (15 - x / n) & 1);
+        }
+    return out;
+}
+
+static uint8_t *hd_bg, *hd_bgm, *hd_bgn, *hd_bgmn, *hd_mask;
+static size_t hd_bg_cap, hd_bgm_cap, hd_bgn_cap, hd_bgmn_cap, hd_mask_cap;
+
+/* the scene into rgb ((320 + 2 wide) n x 200 n); from: the frame before, behind: how far toward it */
+static int hd_draw(const Shown *sh, int pan, const EngSceneView *v, const Held *from, double behind, uint8_t *rgb)
+{
+    const Page *p = &sh->pg;
+    int n = v->scale < 1 ? 1 : v->scale > ENG_UPSCALE_MAX ? ENG_UPSCALE_MAX : v->scale;
+    int wide = v->wide, smooth = v->smooth, x0 = -wide, w = SC_W + 2 * wide;
+    int fs = v->filter_sprites, ft = v->filter_tiles, packs = eng_pack_on(), dump = eng_pack_dumping();
+    Hd o;
+    o.rgb = rgb; o.ow = w * n; o.ln = S.lines * n; o.n = n;
+    palette(v->look < 0 ? S.card : v->look, o.lut);
+    /* the camera: the page's pixel at the screen's top left, maybe between two frames */
+    double cx = smooth ? sh->camx - sh->sx : sh->ox + pan, cy = sh->oy;
+    int interp = 0;
+    if (from && behind > 0) {
+        int ax, ay, bx, by;
+        cam_of(&from->sh, from->pan, smooth, &ax, &ay);
+        cam_of(sh, pan, smooth, &bx, &by);
+        if (abs(ax - bx) <= HD_SNAP_CAMERA && abs(ay - by) <= HD_SNAP_CAMERA) {
+            interp = 1;
+            cx += behind * (ax - bx);
+            cy += behind * (ay - by);
+        }
+    }
+    int bx = (int)floor(cx), by = (int)floor(cy);
+    int fx = (int)floor((cx - bx) * n + 0.5), fy = (int)floor((cy - by) * n + 0.5);
+    if (fx >= n) { bx++; fx -= n; }
+    if (fy >= n) { by++; fy -= n; }
+    /* the tiles as one image: page pixels (bx + x0 - M, by - M) on, a margin M around the view */
+    enum { M = 2 };
+    int bw = w + 2 * M, bh = S.lines + 2 * M;
+    if (!hd_grow(&hd_bg, &hd_bg_cap, (size_t)bw * bh) || !hd_grow(&hd_bgm, &hd_bgm_cap, (size_t)bw * bh) ||
+        !hd_grow(&hd_bgn, &hd_bgn_cap, (size_t)bw * bh * n * n) || !hd_grow(&hd_bgmn, &hd_bgmn_cap, (size_t)bw * bh * n * n) ||
+        !hd_grow(&hd_mask, &hd_mask_cap, (size_t)o.ow * o.ln))
+        return 0;
+    o.mask = hd_mask;
+    int px0 = bx + x0 - M, py0 = by - M;
+    int c0 = px0 >> 4, c1 = (px0 + bw - 1) >> 4, r0 = py0 >> 4, r1 = (py0 + bh - 1) >> 4;
+    static struct { int c, r, t; } reps[64 * 32];
+    int nreps = 0;
+    for (int r = r0; r <= r1; r++)
+        for (int c = c0; c <= c1; c++) {
+            int t = -1, m = -1;
+            if (c >= 0 && c < S.cols && r >= 0 && r < S.rows && p->c[r][c].t >= 0) { t = p->c[r][c].t; m = p->c[r][c].m; }
+            else if (S.ops && S.ops->map_tile) {
+                t = S.ops->map_tile((sh->sx >> 4) + c, (sh->sy >> 4) + r);
+                if (t >= 0) m = t;
+            }
+            if (t > 255) t = -1;
+            for (int y = 0; y < 16; y++) {
+                int j = r * 16 + y - py0;
+                if (j < 0 || j >= bh) continue;
+                uint16_t mrow = t >= 0 && m >= 0 && S.mask_ok[m] ? S.mask[m][y] : 0xFFFF;
+                for (int x = 0; x < 16; x++) {
+                    int i = c * 16 + x - px0;
+                    if (i < 0 || i >= bw) continue;
+                    hd_bg[j * bw + i] = t >= 0 && S.tile_ok[t] ? S.tile[t][y * 16 + x] : 0;
+                    hd_bgm[j * bw + i] = (uint8_t)(mrow >> (15 - x) & 1);
+                }
+            }
+            if (t >= 0 && S.tile_ok[t]) {
+                if (dump) eng_pack_dump(S.tile_hash[t], S.tile[t], 16, 16, o.lut, "tile");
+                if (packs && nreps < (int)(sizeof reps / sizeof reps[0]) && eng_pack_find(S.tile_hash[t])) {
+                    reps[nreps].c = c; reps[nreps].r = r; reps[nreps].t = t; nreps++;
+                }
+            }
+        }
+    eng_upscale(hd_bg, bw, bh, bw, n, ft, hd_bgn);
+    eng_upscale(hd_bgm, bw, bh, bw, n, ENG_UPSCALE_NEAREST, hd_bgmn);
+    int bwn = bw * n;
+    for (int y = 0; y < o.ln; y++) {
+        const uint8_t *src = hd_bgn + (size_t)(y + fy + M * n) * bwn + fx + M * n;
+        const uint8_t *srcm = hd_bgmn + (size_t)(y + fy + M * n) * bwn + fx + M * n;
+        uint8_t *d = rgb + (size_t)y * o.ow * 3;
+        for (int x = 0; x < o.ow; x++) memcpy(d + 3 * x, o.lut[src[x] & 15], 3);
+        memcpy(hd_mask + (size_t)y * o.ow, srcm, (size_t)o.ow);
+    }
+    /* a cell's output pixel: (c * 16 - bx - x0) n - fx */
+#define HD_X(px) (((px) - bx - x0) * n - fx)
+#define HD_Y(py) (((py) - by) * n - fy)
+    for (int k = 0; k < nreps; k++)
+        hd_image(&o, NULL, eng_pack_find(S.tile_hash[reps[k].t]), 16 * n, 16 * n, 0, HD_X(reps[k].c * 16), HD_Y(reps[k].r * 16),
+                 0, 16 * n, 0, o.ow, 0, NULL);
+    /* the sprites, bars and late tiles, in the order they were drawn */
+    const Page *pa = interp ? &from->sh.pg : NULL;
+    for (int i = 0; i < p->nov; i++) {
+        const Ov *ov = &p->ov[i];
+        int cx0 = 0, cx1 = o.ow;
+        if (!wide && !smooth) { cx0 = HD_X(0); cx1 = HD_X(S.cols * 16); }     /* the page's edges */
+        int dx = 0, dy = 0, rx = 0, ry = 0;
+        if (pa && (ov->kind == OV_SPRITE || ov->kind == OV_CULLED) && ov_moved(p, i, pa, &dx, &dy)) {
+            rx = (int)floor(behind * dx * n + 0.5);
+            ry = (int)floor(behind * dy * n + 0.5);
+        }
+        if (ov->kind == OV_TILE) {
+            int t = ov->tile & 255;
+            const EngPackImage *rep = packs ? eng_pack_find(S.tile_hash[t]) : NULL;
+            const uint8_t *im = S.tile_ok[t] ? tile_scaled(t, n, ft) : NULL;
+            if (!im && !rep) continue;
+            if (dump && S.tile_ok[t]) eng_pack_dump(S.tile_hash[t], S.tile[t], 16, 16, o.lut, "tile");
+            const uint8_t *m = mask_scaled(p->c[ov->y][ov->x].m, n);
+            /* the late tile and the mask of its cell (put_tile, put_mask) */
+            hd_image(&o, im, rep, 16 * n, 16 * n, 0, HD_X(ov->x * 16), HD_Y(ov->y * 16), 0, 16 * n, 0, o.ow, 0, m);
+        } else if (ov->kind == OV_SPRITE || (ov->kind == OV_CULLED && wide)) {
+            Spr *sp = spr_find(ov->key, 0);
+            if (!sp || !sp->pix) continue;
+            const EngPackImage *rep = packs ? eng_pack_find(sp->hash) : NULL;
+            const uint8_t *im = rep ? NULL : spr_scaled(sp, n, fs);
+            if (!im && !rep) continue;
+            if (dump) eng_pack_dump(sp->hash, sp->pix, sp->w, sp->h, o.lut, "sprite");
+            if (ov->kind == OV_SPRITE) {
+                int px = smooth ? ov->mx - ov->sx : ov->x;
+                hd_image(&o, im, rep, sp->w * n, sp->h * n, ov->flags & VT_F_MIRROR, HD_X(px) + rx, HD_Y(ov->y) + ry,
+                         ov->skip * n, ov->rows * n, cx0, cx1, ov->flags & VT_F_MASK, NULL);
+            } else {
+                hd_image(&o, im, rep, sp->w * n, sp->h * n, ov->flags & VT_F_MIRROR, HD_X(ov->mx - sh->sx) + rx,
+                         HD_Y(ov->my - sh->sy) + ry, 0, sp->h * n, 0, o.ow, 0, NULL);
+            }
+        } else if (ov->kind == OV_BAR) {
+            int bx0 = (ov->x - (sh->ox + pan) - x0) * n, by0 = (ov->y - sh->oy) * n;
+            for (int k = -1; k < 64; k++) {
+                int c = 0;
+                if (k >= 0 && !(k & 1)) c = ((uint8_t)(ov->units - (k / 2 + 1)) & 0x80) ? 0 : ov->colour;
+                for (int yy = 0; yy < n; yy++) {
+                    int y = by0 - (1 + k) * n + yy;
+                    if (y < 0 || y >= o.ln) continue;
+                    for (int x = bx0; x < bx0 + 8 * n; x++)
+                        if (x >= 0 && x < o.ow) memcpy(rgb + ((size_t)y * o.ow + x) * 3, o.lut[c & 15], 3);
+                }
+            }
+        }
+    }
+#undef HD_X
+#undef HD_Y
+    /* the sides: dimmed; outside the camera's limits: masked; below the game's lines: black */
+    int lx0 = 0, ly0 = 0, lx1 = 0, ly1 = 0, lim = wide && S.ops && S.ops->view_limits && S.ops->view_limits(&lx0, &ly0, &lx1, &ly1);
+    int d = v->dim < 0 ? 0 : v->dim;
+    for (int y = 0; y < SC_H * n; y++) {
+        uint8_t *row = rgb + (size_t)y * o.ow * 3;
+        if (y >= o.ln) { memset(row, 0, (size_t)o.ow * 3); continue; }
+        if (!wide) continue;
+        int myp = sh->sy + by + (y + fy) / n, yout = lim && (myp < ly0 || myp >= ly1);
+        for (int x = 0; x < o.ow; x++) {
+            if (x >= wide * n && x < (wide + SC_W) * n) { x = (wide + SC_W) * n - 1; continue; }
+            int mxp = sh->sx + bx + x0 + (x + fx) / n;
+            uint8_t *q = row + 3 * x;
+            if (lim && (yout || mxp < lx0 || mxp >= lx1)) { q[0] = q[1] = q[2] = 0; continue; }
+            if (d < 100) { q[0] = (uint8_t)(q[0] * d / 100); q[1] = (uint8_t)(q[1] * d / 100); q[2] = (uint8_t)(q[2] * d / 100); }
+        }
+    }
+    return 1;
+}
+
+static int hd_picture(uint8_t *rgb, const EngSceneView *v)
+{
+    int n = v->scale < 1 ? 1 : v->scale > ENG_UPSCALE_MAX ? ENG_UPSCALE_MAX : v->scale;
+    if (S.shown.lines_done < S.lines) {     /* the lines not copied yet: the frame before */
+        static uint8_t *keep;
+        static size_t keep_cap;
+        size_t sz = (size_t)(SC_W + 2 * v->wide) * n * SC_H * n * 3, row = (size_t)(SC_W + 2 * v->wide) * n * 3;
+        int dl = S.shown.lines_done < 0 ? 0 : S.shown.lines_done;
+        if (!hd_grow(&keep, &keep_cap, sz) || !hd_draw(&S.prev, S.pan, v, NULL, 0, keep)) return 0;
+        if (!hd_draw(&S.shown, S.pan, v, NULL, 0, rgb)) return 0;
+        memcpy(rgb + (size_t)dl * n * row, keep + (size_t)dl * n * row, sz - (size_t)dl * n * row);
+        return 1;
+    }
+    const Held *from = NULL;
+    if (v->behind > 0 && L.any && L.seq == S.show_seq && L.from.ok && L.now.ok && L.from.cut == L.now.cut &&
+        L.now.cut == S.cut_seq)
+        from = &L.from;
+    return hd_draw(&S.shown, S.pan, v, from, from ? v->behind : 0, rgb);
+}
+
 int eng_scene_picture(uint8_t *rgb, const EngSceneView *v)
 {
-    EngSceneView one = { 0, 0, 100, -1 };
+    EngSceneView one = { 0, 0, 100, -1, 1, 0, 0, 0 };
     if (!v) v = &one;
     if (!eng_scene_ready()) return 0;
     EngSceneView vv = *v;
     if (vv.wide < 0) vv.wide = 0;
     if (vv.wide > SC_MAXWIDE) vv.wide = SC_MAXWIDE;
+    if (vv.scale > 1 || vv.behind > 0 || eng_pack_on() || eng_scene_force_hd) return hd_picture(rgb, &vv);
     int w = SC_W + 2 * vv.wide;
     if (S.shown.lines_done < S.lines) {     /* the lines not copied yet: the frame before */
         static uint8_t keep[SC_H][SC_W + 2 * SC_MAXWIDE], keep_side[SC_H][SC_W + 2 * SC_MAXWIDE];

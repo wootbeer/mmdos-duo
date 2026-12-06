@@ -46,6 +46,11 @@ typedef struct {
     int wide;           /* Enhanced: widescreen (16:9), the map drawn beyond the view at the sides */
     int side_dim;       /* the sides' brightness, percent */
     int card_colors;    /* Enhanced: 0 the card's own colours, 1 EGA's */
+    int interp;         /* Enhanced: drawn at the monitor's refresh, between the game's frames */
+    int upscale;        /* Enhanced: the picture's pixels a pixel, 1 (off) to 4: sharper layers */
+    int up_sprites, up_tiles;       /* how each layer is scaled: ENG_UPSCALE_* (engine/upscale.h) */
+    int packs;          /* Enhanced: replacement images from packs/<game>/ (engine/packs.h) */
+    int pack_dump;      /* Enhanced: write the images on the screen to packs/<game>/dump/ */
 } ClientSettings;
 
 extern ClientSettings cfg_now;
@@ -54,6 +59,7 @@ extern const char *const cfg_filter_names[FILTER_COUNT];
 extern const char *const cfg_look_names[LOOK_COUNT];
 extern const char *const cfg_display_names[DISPLAY_COUNT];
 extern const char *const cfg_reverb_names[REVERB_COUNT];
+extern const char *const cfg_upscale_names[];   /* ENG_UPSCALE_COUNT of them */
 void cfg_save(void);                    /* main.c: writes [video] and [sound] to the ini */
 
 /* ---------------- the picture (render.c) ---------------- */
@@ -69,6 +75,11 @@ int scr_wide_sides(void);
 /* clear and draw the emulated screen (rgb: tw x th, 3 bytes a pixel; 640 x 400 text, else
    graphics: 200 lines, 320 pixels or more across) */
 void scr_picture(const uint8_t *rgb, int tw, int th);
+/* the same for a graphics picture of n pixels a pixel (the Enhanced picture scaled up): tw x th,
+   seen as (tw / n) x (th / n) */
+void scr_picture_scaled(const uint8_t *rgb, int tw, int th, int n);
+/* the refresh rate of the window's display, Hz (0 if not known) */
+int scr_refresh_hz(void);
 /* finish the frame: the overlay, the screenshot (whole output as shown, filters and
    overlay included) if shot is not NULL, then show it */
 void scr_present(const char *shot);

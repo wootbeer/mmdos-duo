@@ -40,6 +40,8 @@
 #include <sys/stat.h>
 #include "font8x16.h"
 #include "platform.h"
+#include "../engine/upscale.h"
+#include "../engine/packs.h"
 
 
 /* ---------------- the games (engine/games.c) ---------------- */
@@ -327,6 +329,16 @@ static void pad_open(void)
  *   widescreen = 0    1 = 16:9, the map drawn beyond the original view at the sides
  *   side_dim = 50     the sides' brightness, percent (0 to 100)
  *   card_colors = own own = the colours of the card the game runs on, ega = EGA's
+ *   interpolate = 0   1 = drawn at the monitor's refresh (vsync), the camera and the sprites
+ *                     between the game's last two frames (needs a display over 60 Hz)
+ *   refresh = 0       the display's refresh for that, Hz (0: as SDL reports it)
+ *   upscale = 1       2, 3 or 4: the picture made that many times bigger, each layer scaled
+ *                     on its own (sharper sprites and tiles):
+ *   upscale_sprites = scalenx   scalenx (Scale2x / Scale3x) or nearest
+ *   upscale_tiles = scalenx
+ *   packs = 0         1 = replacement images by hash from packs/<game>/ (README, "Replacement
+ *                     packs"; packs_folder = another folder than packs/)
+ *   pack_dump = 0     1 = write each image on the screen to packs/<game>/dump/<hash>.png
  *   [sound]
  *   volume = 10       0 to 100
  *   speaker = 0       1 = a small speaker's gentle low pass
@@ -368,6 +380,8 @@ static int pad_back_free = 1;           /* Back opens the settings unless [pad] 
     .inst = { ENG_INST_PULSE25, ENG_INST_SQUARE, ENG_INST_SQUARE, ENG_INST_TRIANGLE, ENG_INST_PULSE12, ENG_INST_SOFT }, \
     .chorus = 0, .positional = 0, \
     .renderer = 0, .smooth = 0, .wide = 0, .side_dim = 50, .card_colors = 0, \
+    .interp = 0, .upscale = 1, .up_sprites = ENG_UPSCALE_SCALENX, .up_tiles = ENG_UPSCALE_SCALENX, \
+    .packs = 0, .pack_dump = 0, \
 }
 const ClientSettings cfg_defaults = CFG_DEFAULTS;
 ClientSettings cfg_now = CFG_DEFAULTS;
@@ -380,6 +394,10 @@ static const char *const cfg_filter_keys[FILTER_COUNT] = { "off", "lcd", "crt", 
 static const char *const cfg_look_keys[LOOK_COUNT] = { "default", "vivid", "warm", "cool", "cinematic", "muted" };
 static const char *const cfg_display_keys[DISPLAY_COUNT] = { "default", "stretch", "integer" };
 static const char *const cfg_reverb_keys[REVERB_COUNT] = { "off", "low", "medium", "high" };
+static const char *const cfg_upscale_keys[ENG_UPSCALE_COUNT] = { "nearest", "scalenx" };
+const char *const cfg_upscale_names[ENG_UPSCALE_COUNT] = { "Nearest", "Scale2x/3x" };
+static int refresh_hz;                  /* [video] refresh: the display's, 0 as SDL says */
+static char packs_dir[1024];            /* [video] packs_folder, "" if not given */
 static char cfg_path[1100];             /* the ini read, and written by the settings menu */
 static char music_dir[1024];            /* [music] folder, "" if not given */
 static char music_lines[256][2][300];   /* [music] key = value */
@@ -476,6 +494,14 @@ static void config_load(void)
             if (!SDL_strcasecmp(k, "widescreen")) s->wide = atoi(v) != 0;
             if (!SDL_strcasecmp(k, "side_dim")) s->side_dim = cfg_clamp(atoi(v), 0, 100);
             if (!SDL_strcasecmp(k, "card_colors")) s->card_colors = !SDL_strcasecmp(v, "ega");
+            if (!SDL_strcasecmp(k, "interpolate")) s->interp = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "refresh")) refresh_hz = cfg_clamp(atoi(v), 0, 1000);
+            if (!SDL_strcasecmp(k, "upscale")) s->upscale = cfg_clamp(atoi(v), 1, ENG_UPSCALE_MAX);
+            if (!SDL_strcasecmp(k, "upscale_sprites")) s->up_sprites = cfg_pick(v, cfg_upscale_keys, ENG_UPSCALE_COUNT, s->up_sprites);
+            if (!SDL_strcasecmp(k, "upscale_tiles")) s->up_tiles = cfg_pick(v, cfg_upscale_keys, ENG_UPSCALE_COUNT, s->up_tiles);
+            if (!SDL_strcasecmp(k, "packs")) s->packs = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "pack_dump")) s->pack_dump = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "packs_folder")) snprintf(packs_dir, sizeof packs_dir, "%s", v);
         } else if (!SDL_strcasecmp(sect, "sound")) {
             ClientSettings *s = &cfg_now;
             if (!SDL_strcasecmp(k, "volume")) s->volume = cfg_clamp(atoi(v), 0, 100);
@@ -539,6 +565,12 @@ static int cfg_keys(CfgKey *k)
     CFG_PUT("video", "widescreen", "%d", s->wide);
     CFG_PUT("video", "side_dim", "%d", s->side_dim);
     CFG_PUT("video", "card_colors", "%s", s->card_colors ? "ega" : "own");
+    CFG_PUT("video", "interpolate", "%d", s->interp);
+    CFG_PUT("video", "upscale", "%d", s->upscale);
+    CFG_PUT("video", "upscale_sprites", "%s", cfg_upscale_keys[cfg_clamp(s->up_sprites, 0, ENG_UPSCALE_COUNT - 1)]);
+    CFG_PUT("video", "upscale_tiles", "%s", cfg_upscale_keys[cfg_clamp(s->up_tiles, 0, ENG_UPSCALE_COUNT - 1)]);
+    CFG_PUT("video", "packs", "%d", s->packs);
+    CFG_PUT("video", "pack_dump", "%d", s->pack_dump);
     CFG_PUT("sound", "volume", "%d", s->volume);
     CFG_PUT("sound", "speaker", "%d", s->speaker);
     CFG_PUT("sound", "soft", "%d", s->soft);
@@ -951,6 +983,7 @@ static void menu_activate(int k)
 static int sel, quit;
 static long max_frames, frame;
 static const char *shot;
+static int subframes, shot_sub;         /* --subframes n: n - 1 interpolated pictures a frame, not timed; --shot-sub k: the shot is the k-th */
 static int selfcheck;                   /* --selfcheck: the Enhanced picture at 1:1 against the Original, every frame */
 static const char *selfcheck_dump;      /* --selfcheck-dump prefix: the first mismatch as two PPMs */
 static Uint64 freq, next;
@@ -1088,20 +1121,96 @@ static void handle_events(void)
 }
 
 /* draw the game list or the game's screen, then wait for the next 60th of a second */
+/* the pack folder for the game running (engine/packs.h): [video] packs_folder, else packs/
+   found as music/ is; "" when neither packs nor the dump is on */
+static void packs_sync(void)
+{
+    static char now[1300];
+    static int now_rep, now_dump;
+    char want[1300] = "";
+    int rep = cfg_now.packs, dump = cfg_now.pack_dump;
+    if (cur && (rep || dump)) {
+        char d[1200];
+        if (packs_dir[0]) {
+            const char *slash = strrchr(cfg_path, '/');
+            if (packs_dir[0] == '/' || packs_dir[1] == ':' || !slash) snprintf(d, sizeof d, "%s", packs_dir);
+            else snprintf(d, sizeof d, "%.*s/%s", (int)(slash - cfg_path), cfg_path, packs_dir);
+        } else {
+#ifdef __ANDROID__
+            const char *in = SDL_AndroidGetInternalStoragePath();
+            snprintf(d, sizeof d, "%s/packs", in ? in : ".");
+#else
+            char *base = SDL_GetBasePath();
+            const char *tries[] = { "%spacks", "packs", "%sgamefiles/packs", "gamefiles/packs", "../packs" };
+            snprintf(d, sizeof d, "packs");
+            for (int i = 0; i < 5; i++) {
+                char t[1200];
+                snprintf(t, sizeof t, tries[i], base ? base : "");
+                if (dir_exists(t)) { memcpy(d, t, sizeof d); break; }
+            }
+            SDL_free(base);
+#endif
+        }
+        snprintf(want, sizeof want, "%s/%s", d, cur->m->id);
+    }
+    if (!strcmp(want, now) && rep == now_rep && dump == now_dump) return;
+    memcpy(now, want, sizeof now);
+    now_rep = rep; now_dump = dump;
+    eng_pack_folder(want[0] ? want : NULL, rep, dump);
+}
+
 /* the Enhanced picture (engine/scene.h) into wide_rgb, as the settings say; 0 if the scene
-   cannot rebuild this frame (the Original picture is shown) */
-static uint8_t wide_rgb[(320 + 2 * 160) * 200 * 3];
-static int wide_now;
-static int enhanced_picture(void)
+   cannot rebuild this frame (the Original picture is shown). behind: the interpolation, 0 the
+   frame now, toward 1 the frame before */
+static uint8_t *wide_rgb;
+static int wide_now, scale_now;
+static int enhanced_picture(double behind)
 {
     EngSceneView v;
+    memset(&v, 0, sizeof v);
     v.smooth = cfg_now.smooth;
     v.wide = cfg_now.wide ? scr_wide_sides() : 0;
     v.dim = cfg_now.side_dim;
     v.look = cfg_now.card_colors ? VT_CARD_EGA : -1;
+    v.scale = cfg_clamp(cfg_now.upscale, 1, ENG_UPSCALE_MAX);
+    v.filter_sprites = cfg_now.up_sprites;
+    v.filter_tiles = cfg_now.up_tiles;
+    v.behind = behind;
+    packs_sync();
+    if (!wide_rgb && !(wide_rgb = (uint8_t *)malloc((size_t)(320 + 2 * 160) * 200 * 3 * ENG_UPSCALE_MAX * ENG_UPSCALE_MAX))) return 0;
     if (!eng_scene_picture(wide_rgb, &v)) return 0;
     wide_now = v.wide;
+    scale_now = v.scale;
     return 1;
+}
+
+/* the high-refresh interpolation: pictures between this game frame and the one before, each
+   shown at the display's next refresh (vsync), until this frame's own; --subframes n (tests)
+   draws n - 1 of them, without waiting */
+static void interpolate(void)
+{
+    int hz = refresh_hz ? refresh_hz : scr_refresh_hz();
+    int k = subframes ? subframes : (hz + 3) / 60;        /* pictures a game frame, this one's included */
+    if (k < 2) return;
+    if (k > 8) k = 8;
+    Uint64 t0 = SDL_GetPerformanceCounter(), step = freq / 60 / (Uint64)k, per = freq / (Uint64)(hz > 0 ? hz : 60);
+    for (int i = 1; i < k; i++) {
+        /* each picture waits for a refresh: only if this one and the frame's own still fit in
+           the frame's time (the game's pace stays 60 frames a second) */
+        if (!subframes && SDL_GetPerformanceCounter() + (Uint64)(k - i + 1) * per > next + freq / 60 + per / 4) return;
+        if (!enhanced_picture(1.0 - (double)i / k)) return;
+        scr_picture_scaled(wide_rgb, (320 + 2 * wide_now) * scale_now, 200 * scale_now, scale_now);
+        touch_draw(cur != NULL);
+        int w, h;
+        scr_output_size(&w, &h);
+        smenu_draw(w, h);
+        int last = max_frames && frame + 1 >= max_frames;
+        scr_present(last && shot && shot_sub == i ? shot : NULL);
+        if (subframes) continue;
+        /* without vsync the swap does not wait: wait here for the next picture's time */
+        Uint64 due = t0 + step * (Uint64)i, now = SDL_GetPerformanceCounter();
+        if (now < due) SDL_Delay((Uint32)((due - now) * 1000 / freq));
+    }
 }
 
 static void present(void)
@@ -1113,15 +1222,19 @@ static void present(void)
         eng_image_picture(gfx_rgb);
         if (selfcheck) eng_scene_check(gfx_rgb, (long)eng_clock_frame(), selfcheck_dump);
     }
+    if (!text && cfg_now.renderer) {
+        eng_scene_latch();
+        if (cfg_now.interp && !smenu_is_open()) interpolate();
+    }
     if (text) scr_picture(text_rgb, 640, 400);
-    else if (cfg_now.renderer && enhanced_picture()) scr_picture(wide_rgb, 320 + 2 * wide_now, 200);
+    else if (cfg_now.renderer && enhanced_picture(0)) scr_picture_scaled(wide_rgb, (320 + 2 * wide_now) * scale_now, 200 * scale_now, scale_now);
     else scr_picture(gfx_rgb, 320, 200);
     touch_draw(cur != NULL);
     int w, h;
     scr_output_size(&w, &h);
     smenu_draw(w, h);
     /* the last frame of a test run: the whole output as shown, filters and overlays and all */
-    scr_present(max_frames && frame + 1 >= max_frames && shot ? shot : NULL);
+    scr_present(max_frames && frame + 1 >= max_frames && shot && !shot_sub ? shot : NULL);
     if (max_frames && ++frame >= max_frames) quit = 1;
     /* 60 frames a second whatever the display does */
     next += freq / 60;
@@ -1166,6 +1279,8 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--selfcheck-dump")) { selfcheck = 1; selfcheck_dump = argv[i + 1]; }
         if (!strcmp(argv[i], "--state")) state = argv[i + 1];
         if (!strcmp(argv[i], "--seq-check")) seq_check = argv[i + 1];
+        if (!strcmp(argv[i], "--subframes")) subframes = atoi(argv[i + 1]);
+        if (!strcmp(argv[i], "--shot-sub")) shot_sub = atoi(argv[i + 1]);
     }
     find_games(argc, argv);
     cfg_find(ini);
@@ -1189,6 +1304,7 @@ int main(int argc, char **argv)
 
     for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--touch")) touch_on = 1;
     for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--selfcheck")) selfcheck = 1;
+    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--selfcheck-hd")) { selfcheck = 1; eng_scene_force_hd = 1; }
     for (int k = 0; k < NGAMES; k++) if (games[k].dir[0]) { sel = k; break; }
 #ifdef __ANDROID__
     /* no games yet (the first start): ask for their folder straight away */

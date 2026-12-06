@@ -28,7 +28,7 @@ static SDL_Window *scr_win;
 static SDL_GLContext scr_ctx;
 static SDL_Renderer *scr_ren;
 static SDL_Texture *scr_tex_text, *scr_tex_gfx;
-static int sdl_gfx_w = 320;
+static int sdl_gfx_w = 320, sdl_gfx_h = 200;
 static int scr_gl;
 
 /* ---------------- colour looks (as Operation Carnage) ---------------- */
@@ -232,7 +232,7 @@ typedef struct {
 } GlrProgram;
 static GlrProgram glr_programs[FILTER_COUNT];
 static GLuint glr_tex_text, glr_tex_gfx, glr_olay_program;
-static int glr_gfx_w = 320;                /* the graphics texture's width */
+static int glr_gfx_w = 320, glr_gfx_h = 200;      /* the graphics texture's size */
 
 static void glr_build(GlrProgram *p, int filter)
 {
@@ -308,7 +308,7 @@ static int glr_setup(void)
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glr_tex_text = glr_texture(640, 400);
     glr_tex_gfx = glr_texture(320, 200);
-    glr_gfx_w = 320;
+    glr_gfx_w = 320; glr_gfx_h = 200;
     glr_olay_program = glr_link(glr_olay_vertex_src, glr_olay_fragment_src);
     glr_build(&glr_programs[FILTER_OFF], FILTER_OFF);
     if (glr_dump_dir)                   /* checking: every filter, not just the one in use */
@@ -318,7 +318,7 @@ static int glr_setup(void)
 
 static const GLfloat glr_quad[] = { -1, -1, 1, -1, -1, 1, 1, 1 };
 
-static void glr_picture(const uint8_t *rgb, int tw, int th)
+static void glr_picture(const uint8_t *rgb, int tw, int th, int text)
 {
     int w, h;
     SDL_GL_GetDrawableSize(scr_win, &w, &h);
@@ -326,12 +326,12 @@ static void glr_picture(const uint8_t *rgb, int tw, int th)
     glViewport(0, 0, w, h);
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
-    if (tw != 640 && tw != glr_gfx_w) {         /* a widescreen picture, or back from one */
+    if (!text && (tw != glr_gfx_w || th != glr_gfx_h)) {      /* a widescreen or scaled picture, or back from one */
         glDeleteTextures(1, &glr_tex_gfx);
-        glr_tex_gfx = glr_texture(tw, 200);
-        glr_gfx_w = tw;
+        glr_tex_gfx = glr_texture(tw, th);
+        glr_gfx_w = tw; glr_gfx_h = th;
     }
-    GLuint tex = tw == 640 ? glr_tex_text : glr_tex_gfx;
+    GLuint tex = text ? glr_tex_text : glr_tex_gfx;
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tw, th, GL_RGB, GL_UNSIGNED_BYTE, rgb);
@@ -415,7 +415,8 @@ static void glr_olay_flush(int w, int h)
 
 /* ======================= SDL_Renderer (no OpenGL) ======================= */
 
-static uint8_t sdl_graded[640 * 400 * 3];
+static uint8_t *sdl_graded;
+static size_t sdl_graded_cap;
 
 /* the colour look and brightness on the pixels, as the shader does it */
 static const uint8_t *sdl_grade(const uint8_t *rgb, int n)
@@ -423,6 +424,11 @@ static const uint8_t *sdl_grade(const uint8_t *rgb, int n)
     const ScrLook *g = scr_look();
     float br = scr_brightness();
     if (g == &scr_looks[LOOK_DEFAULT] && br == 1.0f) return rgb;
+    if ((size_t)n * 3 > sdl_graded_cap) {
+        uint8_t *b = (uint8_t *)realloc(sdl_graded, (size_t)n * 3);
+        if (!b) return rgb;
+        sdl_graded = b; sdl_graded_cap = (size_t)n * 3;
+    }
     /* the screens have few colours: remember the last one */
     uint8_t last_in[3] = { 0, 0, 0 }, last_out[3] = { 0, 0, 0 };
     int have = 0;
@@ -443,16 +449,16 @@ static const uint8_t *sdl_grade(const uint8_t *rgb, int n)
     return sdl_graded;
 }
 
-static void sdl_picture(const uint8_t *rgb, int tw, int th)
+static void sdl_picture(const uint8_t *rgb, int tw, int th, int text)
 {
     SDL_SetRenderDrawColor(scr_ren, 0, 0, 0, 255);
     SDL_RenderClear(scr_ren);
-    if (tw != 640 && tw != sdl_gfx_w) {         /* a widescreen picture, or back from one */
+    if (!text && (tw != sdl_gfx_w || th != sdl_gfx_h)) {      /* a widescreen or scaled picture, or back from one */
         SDL_DestroyTexture(scr_tex_gfx);
-        scr_tex_gfx = SDL_CreateTexture(scr_ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, tw, 200);
-        sdl_gfx_w = tw;
+        scr_tex_gfx = SDL_CreateTexture(scr_ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, tw, th);
+        sdl_gfx_w = tw; sdl_gfx_h = th;
     }
-    SDL_Texture *t = tw == 640 ? scr_tex_text : scr_tex_gfx;
+    SDL_Texture *t = text ? scr_tex_text : scr_tex_gfx;
     SDL_UpdateTexture(t, NULL, sdl_grade(rgb, tw * th), tw * 3);
     int w, h, x, y, vw, vh;
     SDL_GetRendererOutputSize(scr_ren, &w, &h);
@@ -497,7 +503,7 @@ SDL_Window *scr_open(const char *title, int w, int h, Uint32 flags)
     if (!scr_ren) { SDL_DestroyWindow(scr_win); scr_win = NULL; return NULL; }
     scr_tex_text = SDL_CreateTexture(scr_ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, 640, 400);
     scr_tex_gfx = SDL_CreateTexture(scr_ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, 320, 200);
-    sdl_gfx_w = 320;
+    sdl_gfx_w = 320; sdl_gfx_h = 200;
     SDL_SetRenderDrawBlendMode(scr_ren, SDL_BLENDMODE_BLEND);
     return scr_win;
 }
@@ -509,9 +515,26 @@ void scr_context_restore(void)
 
 void scr_picture(const uint8_t *rgb, int tw, int th)
 {
-    scr_src_w = tw == 640 ? 320 : tw;
-    if (scr_gl) glr_picture(rgb, tw, th);
-    else if (scr_ren) sdl_picture(rgb, tw, th);
+    int text = tw == 640 && th == 400;
+    scr_src_w = text ? 320 : tw;
+    if (scr_gl) glr_picture(rgb, tw, th, text);
+    else if (scr_ren) sdl_picture(rgb, tw, th, text);
+}
+
+void scr_picture_scaled(const uint8_t *rgb, int tw, int th, int n)
+{
+    if (n <= 1) { scr_picture(rgb, tw, th); return; }
+    scr_src_w = tw / n;
+    if (scr_gl) glr_picture(rgb, tw, th, 0);
+    else if (scr_ren) sdl_picture(rgb, tw, th, 0);
+}
+
+int scr_refresh_hz(void)
+{
+    SDL_DisplayMode m;
+    int d = scr_win ? SDL_GetWindowDisplayIndex(scr_win) : 0;
+    if (SDL_GetCurrentDisplayMode(d < 0 ? 0 : d, &m) != 0) return 0;
+    return m.refresh_rate;
 }
 
 void olay_rect(float x, float y, float w, float h, Uint8 r, Uint8 g, Uint8 b, Uint8 a)
@@ -587,5 +610,6 @@ void scr_close(void)
     if (scr_ren) SDL_DestroyRenderer(scr_ren);
     if (scr_win) SDL_DestroyWindow(scr_win);
     free(glr_olay_pos); free(glr_olay_col);
+    free(sdl_graded); sdl_graded = NULL; sdl_graded_cap = 0;
     scr_ctx = NULL; scr_ren = NULL; scr_win = NULL;
 }
