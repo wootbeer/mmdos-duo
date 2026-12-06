@@ -660,6 +660,7 @@ int player_hurt(Mm3Obj *p, uint8_t damage)
 {
     if (damage < 0x20 && ((p->flags & OBJ_HURT) || (cheats & CHEAT_INVINCIBLE))) return 0;
     sound_start(SOUND_HURT);
+    sh_sound_at(SOUND_HURT, p->x);
     p->flags |= OBJ_HURT;
     p->timer = 0;
     if (!(p->state & STATE_SLIDE)) p->state = STATE_JUMP;
@@ -728,7 +729,10 @@ static void player_control(Mm3Obj *p)
     Mm3Move mx = obj_move_x(p, move_dx);
     uint16_t was = p->state;
     Mm3Move my = obj_move_y(p, move_dx, move_dy, c.pull);
-    if (!(p->flags & OBJ_HURT) && (was & 0x18) && !(p->state & 0x18)) sound_start(SOUND_LAND);
+    if (!(p->flags & OBJ_HURT) && (was & 0x18) && !(p->state & 0x18)) {
+        sound_start(SOUND_LAND);
+        sh_sound_at(SOUND_LAND, p->x);
+    }
     uint8_t damage = mx.scan.damage > my.scan.damage ? mx.scan.damage : my.scan.damage;
     if (damage) player_hurt(p, damage);
     player_scroll(p, c.pull);

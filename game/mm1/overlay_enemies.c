@@ -155,6 +155,7 @@ static void bomb_bursts(const OvlCarrier *c, Mm1Obj *b)
     }
     bx = b->y;                                      /* (as the original leaves it) */
     ovl_sound(SND_BOMB);
+    sh_sound_at(SND_BOMB, b->x);
 }
 
 /* the bomb and its pieces: 1 if the bomb burst (the rest are not moved this frame) */
@@ -282,7 +283,10 @@ static void vent_throws(const OvlVents *v, Mm1Obj *o, int on_screen)
         s[k].damage = 2;
         s[k].flags |= OBJ_ACTIVE;
     }
-    if (on_screen) ovl_sound(SND_THROW);
+    if (on_screen) {
+        ovl_sound(SND_THROW);
+        sh_sound_at(SND_THROW, o->x);
+    }
 }
 
 void ovl_vents(const OvlDrops *d, const OvlVents *v)
@@ -329,6 +333,7 @@ static void sonicman_throws(const OvlSonicman *b, Mm1Obj *o)
 {
     static const int16_t vx[3] = { 4, 8, 0x10 };
     ovl_sound(SND_THROW);
+    sh_sound_at(SND_THROW, o->x);
     o->anim = 0;
     Mm1Obj *w = ovl_obj(b->waves);
     w->count = 0x14;
@@ -457,6 +462,7 @@ static void voltman_throws(const OvlVoltman *b, Mm1Obj *o)
         sh[k].vx = k == 4 ? -0x0C : 0x0C;
     }
     ovl_sound(SND_THROW);
+    sh_sound_at(SND_THROW, o->x);
 }
 
 /* the shield of four bolts round him, standing still */

@@ -293,7 +293,10 @@ static int falling_block_frame(Mm3Obj *o)
     }
     if (stop) {
         o->step++;
-        if (seen & 1) enemy_sound(SOUND_THUD);
+        if (seen & 1) {
+            enemy_sound(SOUND_THUD);
+            sh_sound_at(SOUND_THUD, o->x);
+        }
     }
     obj_step_y(o, m.move);
     return ENDED_BY_STEP;
@@ -341,7 +344,10 @@ static int bouncing_block_frame(Mm3Obj *o, uint16_t frames)
                 bx = (uint16_t)by;
                 o->vy = 0;
                 o->step++;
-                if (seen & 1) enemy_sound(SOUND_THUD);
+                if (seen & 1) {
+                    enemy_sound(SOUND_THUD);
+                    sh_sound_at(SOUND_THUD, o->x);
+                }
             }
         }
         obj_step_y(o, by);

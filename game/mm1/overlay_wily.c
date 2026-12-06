@@ -1082,6 +1082,7 @@ static void wily_sniper_aims(Mm1Obj *o)
     }
     if (o->count != 4) return;
     ovl_sound(SND_SHOT);
+    sh_sound_at(SND_SHOT, o->x);
     Mm1Obj *s = ovl_obj(SHOTS);
     wily_fire(&s[0], o->x, o->y, 6, -3);
     wily_fire(&s[1], o->x, o->y, 8, 0);
@@ -1131,6 +1132,7 @@ static void wily_turret_aims(Mm1Obj *o)
         if (t != when[k]) continue;
         wily_fire(ovl_obj(SHOTS) + k, mx, o->y, vx, 0);
         ovl_sound(SND_SHOT);
+        sh_sound_at(SND_SHOT, mx);
     }
 }
 
@@ -1243,9 +1245,9 @@ static void wily_machine_walks(Mm1Obj *m)
     uint16_t my = (uint16_t)(m->y + 0x12);
     uint8_t t = ++m->count & 0x3F;
     Mm1Obj *s = ovl_obj(SHOTS);
-    if (t == 0x2E) { wily_fire(&s[0], mx, my, vx, 2); ovl_sound(SND_SHOT); }
-    if (t == 0x36) { wily_fire(&s[1], mx, my, vx, 0); ovl_sound(SND_SHOT); }
-    if (t == 0x3F) { wily_fire(&s[2], mx, my, vx, -2); ovl_sound(SND_SHOT); }
+    if (t == 0x2E) { wily_fire(&s[0], mx, my, vx, 2); ovl_sound(SND_SHOT); sh_sound_at(SND_SHOT, mx); }
+    if (t == 0x36) { wily_fire(&s[1], mx, my, vx, 0); ovl_sound(SND_SHOT); sh_sound_at(SND_SHOT, mx); }
+    if (t == 0x3F) { wily_fire(&s[2], mx, my, vx, -2); ovl_sound(SND_SHOT); sh_sound_at(SND_SHOT, mx); }
 }
 
 /* shots that hit the machine: explosions take four units; the buster one a hit; Sonic six (then
@@ -1293,6 +1295,7 @@ static void wily_machine_frame(void)
     wily_machine_walks(m);
     if (wily_machine_hurt(m, wily_hit(m, HIT_SHOTS | HIT_THROUGH))) {     /* beaten: it bursts */
         ovl_sound(SND_HIT_MACHINE);
+        sh_sound_at(SND_HIT_MACHINE, m->x);
         m->energy = 0x20;
         BURST_TIME = 0x30;
         if (++WILY_PHASE >= 2) m->flags &= ~OBJ_ACTIVE;
