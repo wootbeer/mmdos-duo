@@ -1,5 +1,5 @@
 /* screen_filters.h - the LCD3x, xBR-lv2 and CRT Lottes fragment shader bodies, for
- * client/render.c only. Converted by script (nothing retyped) from Operation Carnage's
+ * platform/render.c only. Converted by script (nothing retyped) from Operation Carnage's
  * src/sys/screen_filters.inc (C++ raw strings to C string literals), which copied them from
  * gsrandroid's gsr_screen_filter_shaders.inc and GSRecomp 0.4.3's screen_filter.cpp, with their
  * authors' licence notices as upstream has them. */

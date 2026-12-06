@@ -76,8 +76,13 @@ static void charge(int n)
     }
 }
 
+/* the engine's view of the game (engine/context.h): told of each converted routine as it is
+   entered, by call_asm or CHARGED; it only reads. NULL in the rig */
+void (*lift_enter_hook)(const Lifted *l);
+
 void lift_call(const Lifted *l)
 {
+    if (lift_enter_hook) lift_enter_hook(l);
     charge(l->pre);
     l->fn();
     charge(l->post);
@@ -91,7 +96,7 @@ void lift_charge(void (*w)(void), int after)
     for (int i = 0; !l && i < ntable; i++) if (table[i].fn == w) l = &table[i];
     if (!l) { fprintf(stderr, "lift_charge: not a converted routine\n"); exit(4); }
     last = l;
-    if (!after) { charge(l->pre); return; }
+    if (!after) { if (lift_enter_hook) lift_enter_hook(l); charge(l->pre); return; }
     charge(l->post);
     poll_interrupts();            /* what call_asm's service() does after the routine */
 }
