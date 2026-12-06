@@ -207,7 +207,7 @@ plain code must leave memory exactly as the original does (also variables nobody
 ### Which wrappers are checked
 
 The verifier only sees a routine when the CPU reaches its address: through `call_asm`,
-`call_far`, `call_vector`, a jump table or an interrupt, while no other check is running (during
+`call_far`, a jump table or an interrupt, while no other check is running (during
 a check, nested routines run as C unchecked; once a routine has had its 100 checks, the routines
 it calls get checked). `RIG_VCOUNT=1 rig/rig ... -v` lists how many calls of each were checked.
 A routine that only plain C calls is never run as a wrapper, so its wrapper is never checked:
@@ -250,7 +250,7 @@ The plain function's registers are whatever the register code it called left (se
   It charges the callee's time as the rig does when `call_asm` reaches it, so `-c` runs the same;
   `c_calls.py` does not count what is inside it. The verifier no longer checks that call on its
   own (it is part of the caller's check).
-- Register code that is not plain yet: set its inputs right before `call_asm` / `call_vector`, in a
+- Register code that is not plain yet: set its inputs right before `call_asm`, in a
   small helper with parameters (`obj_draw(o, anim, mode)`, `vid_scroll(x, y)`). What it leaves in
   the registers stays there, as in the original. If it needs a segment register (es = the map), the
   wrapper sets it before calling the plain function, as the original does at the start.
