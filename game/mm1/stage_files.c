@@ -1,162 +1,197 @@
 /* stage_files.c - Mega Man (MM1): loading a stage's files (.BIN overlay, .FRM graphics, .SCN map,
- * .BLK tiles) and hooking the overlay up to the engine. */
+ * .BLK tiles) and hooking the overlay up to the engine.
+ *
+ * Plain C (docs/CONVERTING.md): mm1_load_blocks, mm1_load_stage_files and mm1_load_stage do the
+ * work (files.h); the @lift functions are the routines for register code. DOS and the video
+ * driver's tile loaders (through the game's table) are register code: they get the registers
+ * the original has for them, and what they leave is what the routines leave. */
 #include "overlay.h"
+#include "menus.h"
 
-/* close the open file (DOS 3Eh) */
-static void close_file(void)
-{
-    bx = file_handle;
-    ax = 0x3E00;
-    dos_int(0x21);
-}
+#define file_name_off   V16(0x1222)     /* the file being loaded: its name's far pointer */
+#define file_name_seg   V16(0x1224)
+#define stage_file_seg  V16(0x1327)     /* the segment of stage_file_off */
+#define BLK_TILE        0x80            /* a tile in a .BLK file, unpacked; then its mask: */
+#define BLK_MASK        0x20
+#define BLK_TILES       0x100
+#define TILE_TABLES     0x400           /* the tile kinds, flags, damage and attributes (Mm1Tiles) */
+#define OVERLAY_SIZE    0x4000
+#define OVL_FRAMES      0x32            /* the overlay's frames, after its header */
+/* the video driver's table (vdrv.h) */
+#define DRV_LOAD_TILE   0x1380
+#define DRV_LOAD_MASK   0x1382
+#define DRV_MAP_TILE    0x1384          /* far */
+#define DRV_BAR         0x138C          /* far */
+
+/* the overlay's header (2FB0:0000): its entry points, then the game's far pointers it calls */
+GAME_VIEW_BEGIN
+typedef struct GAME_VIEW { uint16_t off, seg; } Mm1FarPtr;
+typedef struct GAME_VIEW {
+    uint16_t entry[5];          /* start, break, touch, scroll, enemies (STAGE_START...) */
+    Mm1FarPtr player, map, data;
+    Mm1FarPtr queue, bar, tile, move_x, move_y, collide, sound;   /* the routines */
+} Mm1OvlHeader;
+GAME_VIEW_END
+_Static_assert(sizeof(Mm1OvlHeader) == OVL_FRAMES, "Mm1OvlHeader");
+
+/* the file header of a .SCN (file_header, 13 bytes): the map's width and height in tiles */
+#define scn_width       V16(file_header)
+#define scn_height      V16(file_header + 2)
 
 /* write a three-letter extension after the dot of the stage's file name */
 static void set_extension(const char *ext)
 {
-    ds = M16(SEG_CODE0, 0x1327);            /* the far pointer's segment */
-    dx = stage_file_off;
-    bx = stage_file_dot;
-    for (int i = 0; i < 3; i++) D8(bx + 1 + i) = ext[i];
+    for (int i = 0; i < 3; i++) SET8(stage_file_seg, (uint16_t)(stage_file_dot + 1 + i), (uint8_t)ext[i]);
 }
 
-// @lift 3274 near
-/* load a .BLK file (ds:dx = its name): 256 tiles of 80h and 256 of 20h packed bytes, each handed
-   to the video code, then 400h bytes of tile kinds. cf set on error (exit_code says which) */
+/* open the stage's file with the extension ext (file_name_* say which); 1 if it opened */
+static int open_stage_file(const char *ext)
+{
+    set_extension(ext);
+    file_name_seg = stage_file_seg; file_name_off = stage_file_off;
+    if (!mm1_dos_open(stage_file_seg, stage_file_off)) return 0;
+    file_handle = ax;
+    return 1;
+}
+
+/* the driver loads a tile or its mask (DRV_LOAD_TILE, DRV_LOAD_MASK) from file_buf to at:
+   where the next one goes. The other registers are what unpacking left */
+static uint16_t vid_load_tile(uint16_t slot, uint16_t at)
+{
+    di = at;
+    call_asm(V16(slot));
+    return di;
+}
+
+/* load a .BLK file (seg:name): 256 tiles of 80h and 256 masks of 20h packed bytes, each handed
+   to the video driver, then 400h bytes of tile tables. 0, or the error letter (exit_code) */
+int mm1_load_blocks(uint16_t seg, uint16_t name)
+{
+    static const struct { uint16_t size, slot; } parts[2] = { { BLK_TILE, DRV_LOAD_TILE }, { BLK_MASK, DRV_LOAD_MASK } };
+    file_name_seg = seg; file_name_off = name;
+    if (!mm1_dos_open(seg, name)) return exit_code = 'O';
+    file_handle = ax;
+    int ok;
+    for (int p = 0; p < 2; p++) {
+        uint16_t at = 0;
+        for (int n = 0; n < BLK_TILES; n++) {
+            CHARGED(read_packed, ok = mm1_read_packed(SEG_CODE0, file_header, parts[p].size));
+            if (!ok) goto failed;
+            at = vid_load_tile(parts[p].slot, at);  /* to the card's format */
+        }
+    }
+    CHARGED(read_packed, ok = mm1_read_packed(SEG_DATA0, TILES_AT, TILE_TABLES));
+    if (!ok) goto failed;
+    mm1_dos_close(file_handle);
+    return 0;
+failed:                                             /* not reached by the tests */
+    exit_code = 'R';
+    mm1_dos_close(file_handle);
+    return 'R';
+}
+
+// @lift 3274 near plain=mm1_load_blocks
+/* ds:dx = the file name. cf on error */
 void load_block_file(void)
 {
-    V16(0x1224) = ds;
-    V16(0x1222) = dx;
-    ax = 0x3D00;
-    dos_int(0x21);
-    if (get_cf()) {
-        exit_code = 'O';
-        bx = file_handle;
-        return;
-    }
-    file_handle = ax;
-    static const struct { uint16_t size, convert; } parts[2] = { { 0x80, 0x1380 }, { 0x20, 0x1382 } };
-    for (int p = 0; p < 2; p++) {
-        di = 0;
-        for (uint16_t n = 0x100; n; n--) {
-            cx = n;
-            es = SEG_CODE0; si = file_header; ax = parts[p].size;
-            call_asm(0x1898);                       /* read and unpack ax bytes to es:si */
-            if (get_cf()) goto failed;
-            call_asm(V16(parts[p].convert));        /* to the card's format, at di */
-        }
-        cx = 0;
-    }
-    es = SEG_DATA0; si = tile_kind; ax = 0x400;
-    call_asm(0x1898);
-    if (get_cf()) goto failed;
-    close_file();
-    set_cf(0);
-    return;
-failed:
-    exit_code = 'R';
-    close_file();
-    set_cf(1);
+    int error = mm1_load_blocks(ds, dx);
+    if (error == 'O') { bx = file_handle; return; } /* cf from DOS */
+    set_cf(error != 0);
 }
 
-// @lift 3303 near
-/* load the stage whose file name is at cs:bx (cx = the dot in it): the .BIN overlay to 2FB0,
-   the .FRM graphics, the .SCN map (and the row table for it) and the .BLK tiles. cf on error */
-void load_stage_files(void)
+/* load the stage whose file name is at name (the code segment; dot: the dot in it): the .BIN
+   overlay to 2FB0, the .FRM graphics, the .SCN map (and the row table for it) and the .BLK
+   tiles. 0, or the error letter (exit_code) */
+int mm1_load_stage_files(uint16_t name, uint16_t dot)
 {
-    stage_file_off = bx;
-    stage_file_dot = cx;
-    ax = 0x3D00;
-    set_extension("BIN");
-    V16(0x1224) = ds; V16(0x1222) = dx;
-    dos_int(0x21);
-    if (get_cf()) { exit_code = 'O'; return; }
-    file_handle = ax;
-    bx = ax; cx = 0x4000; ds = SEG_STAGE_BUF; dx = 0; ax = 0x3F00;
-    dos_int(0x21);
-    if (get_cf()) { exit_code = 'R'; goto close_failed; }
-    close_file();
+    stage_file_off = name;
+    stage_file_dot = dot;
+    if (!open_stage_file("BIN")) return exit_code = 'O';
+    if (!mm1_dos_read(file_handle, SEG_STAGE_BUF, 0, OVERLAY_SIZE)) goto read_failed;
+    mm1_dos_close(file_handle);
     ovl_loaded();                                   /* its routines in C from now on */
 
     set_extension("FRM");
-    es = SEG_STAGE_BUF; di = 0x32; ax = SEG_GFX_BUF; cx = 0xFF00;
-    call_asm(0x3165);                               /* load a .FRM file */
-    if (get_cf()) return;
+    Mm1Loaded frm;
+    CHARGED(load_sprites, frm = mm1_load_sprites(stage_file_seg, stage_file_off, SEG_STAGE_BUF, OVL_FRAMES,
+                                                 SEG_GFX_BUF, 0xFF00));
+    if (frm.error) return frm.error;
 
-    ax = 0x3D00;
-    set_extension("SCN");
-    V16(0x1224) = ds; V16(0x1222) = dx;
-    bx = stage_file_dot;
-    dos_int(0x21);
-    if (get_cf()) { exit_code = 'O'; return; }
-    file_handle = ax;
-    bx = ax; cx = 0x0D; ds = SEG_CODE0; dx = file_header; ax = 0x3F00;
-    dos_int(0x21);
-    if (get_cf()) { exit_code = 'R'; goto close_failed; }
-    es = SEG_DATA0; si = stage_map;
-    cl = V8(file_header + 2);
-    ax = V8(file_header) * cl;                      /* width * height bytes of map */
-    call_asm(0x1898);
-    if (get_cf()) { exit_code = 'R'; goto close_failed; }
-    close_file();
+    if (!open_stage_file("SCN")) return exit_code = 'O';
+    if (!mm1_dos_read(file_handle, SEG_CODE0, file_header, 0x0D)) goto read_failed;
+    int ok;
+    uint16_t cells = (uint16_t)((uint8_t)scn_width * (uint8_t)scn_height);
+    CHARGED(read_packed, ok = mm1_read_packed(SEG_DATA0, MAP_AT, cells));
+    if (!ok) goto read_failed;
+    mm1_dos_close(file_handle);
 
-    ds = SEG_DATA0;
-    map_width = V16(file_header);
-    DATA16(0x8830) = (uint16_t)((map_width - 0x14) << 4);     /* the camera's limits */
-    map_height = V16(file_header + 2);
-    DATA16(0x8834) = (uint16_t)((map_height - 0x0C) << 4);
-    uint32_t screen = (uint32_t)map_width * 0x0C;
-    ax = (uint16_t)screen; dx = (uint16_t)(screen >> 16);
-    DATA16(0x8836) = ax;
-    ax = 0;
-    for (bx = 0; bx < 0x190; bx += 2) {             /* the row table */
-        DATA16(map_rows + bx) = ax;
-        ax += map_width;
-    }
-    cx = 0;
+    Mm1Screen *v = mm1_screen();
+    v->width = scn_width;
+    v->x_max = (uint16_t)((v->width - 20) << 4);   /* the camera's limits: 20 x 12 tiles shown */
+    v->height = scn_height;
+    v->y_max = (uint16_t)((v->height - 12) << 4);
+    v->below = (uint16_t)(v->width * 12);
+    for (int r = 0; r < 200; r++) map_row_start(r) = (uint16_t)(r * v->width);
 
     set_extension("BLK");
-    load_block_file();
-    return;
-close_failed:
-    close_file();
-    set_cf(1);
+    return mm1_load_blocks(stage_file_seg, stage_file_off);
+read_failed:                                        /* not reached by the tests */
+    exit_code = 'R';
+    mm1_dos_close(file_handle);
+    return 'R';
 }
 
-// @lift 4BD9 near
-/* load the stage stage_now says (or the one picked on the stage select), hook its overlay up
-   to the engine and put the player at its start. cf on error */
-void load_stage(void)
+// @lift 3303 near plain=mm1_load_stage_files
+/* bx = the name, cx = the dot. cf on error */
+void load_stage_files(void)
 {
-    if (stage_now == 0x40) { bx = 0x12F5; cx = 0x12FA; }           /* SECUR. */
-    else if (stage_now == 0x80) { bx = 0x131B; cx = 0x1320; }      /* WILEY. */
-    else {
-        ax = V16(0x0D3C);                                           /* stage select cursor */
-        if (ax == 0) { bx = 0x12FF; cx = 0x1304; }                  /* SONIC. */
-        else if (ax == 6) { bx = 0x1309; cx = 0x130D; }            /* VOLT. */
-        else { bx = 0x1312; cx = 0x1316; }                          /* DYNA. */
-    }
-    load_stage_files();
-    if (get_cf()) return;
+    int error = mm1_load_stage_files(bx, cx);
+    set_cf(error != 0);
+}
 
-    ds = SEG_STAGE_BUF;
-    /* the overlay starts with its entry points... */
-    for (int i = 0; i < 5; i++) V16(STAGE_START + 4 * i) = D16(2 * i);
-    /* ...and gets the engine's in return */
-    D16(0x0A) = PLAYER;       D16(0x0C) = SEG_CODE0;
-    D16(0x0E) = stage_map;    D16(0x10) = SEG_DATA0;
-    D16(0x12) = 0;            D16(0x14) = SEG_DATA0;
-    D16(0x16) = 0x34DB;       D16(0x18) = SEG_CODE0;    /* queue_sprite */
-    D16(0x1A) = V16(0x138C);  D16(0x1C) = V16(0x138E);  /* draw a bar */
-    D16(0x1E) = V16(0x1384);  D16(0x20) = V16(0x1386);  /* draw a tile */
-    D16(0x22) = 0x388A;       D16(0x24) = SEG_CODE0;    /* move_object_x */
-    D16(0x26) = 0x39A1;       D16(0x28) = SEG_CODE0;    /* move_object_y */
-    D16(0x2A) = 0x44B5;       D16(0x2C) = SEG_CODE0;    /* collide_with_player */
-    D16(0x2E) = 0x3747;       D16(0x30) = SEG_CODE0;    /* play_sound */
-    ax = 0;
+/* the stages' file names (code segment): the name and its dot */
+static const struct { uint16_t name, dot; } stage_names[] = {
+    { 0x12F5, 0x12FA },                             /* SECUR. */
+    { 0x12FF, 0x1304 },                             /* SONIC. */
+    { 0x1309, 0x130D },                             /* VOLT. */
+    { 0x1312, 0x1316 },                             /* DYNA. */
+    { 0x131B, 0x1320 },                             /* WILEY. */
+};
+
+/* load the stage stage_now says (the intro, Wily's, or the one picked on the stage select),
+   hook its overlay up to the engine and put the player at its start. 0, or the error letter */
+int mm1_load_stage(void)
+{
+    int s = stage_now == 0x40 ? 0 : stage_now == 0x80 ? 4 : stage_cursor == 0 ? 1 : stage_cursor == 6 ? 2 : 3;
+    int error = mm1_load_stage_files(stage_names[s].name, stage_names[s].dot);
+    if (error) return error;
+
+    Mm1OvlHeader *h = (Mm1OvlHeader *)&cpu.memory[LIN(SEG_STAGE_BUF, 0)];
+    /* the overlay's entry points for the engine... */
+    for (int i = 0; i < 5; i++) V16(STAGE_START + 4 * i) = h->entry[i];
+    /* ...and the engine's for the overlay */
+    h->player = (Mm1FarPtr){ PLAYER, SEG_CODE0 };
+    h->map = (Mm1FarPtr){ MAP_AT, SEG_DATA0 };
+    h->data = (Mm1FarPtr){ 0, SEG_DATA0 };
+    h->queue = (Mm1FarPtr){ 0x34DB, SEG_CODE0 };
+    h->bar = (Mm1FarPtr){ V16(DRV_BAR), V16(DRV_BAR + 2) };
+    h->tile = (Mm1FarPtr){ V16(DRV_MAP_TILE), V16(DRV_MAP_TILE + 2) };
+    h->move_x = (Mm1FarPtr){ 0x388A, SEG_CODE0 };
+    h->move_y = (Mm1FarPtr){ 0x39A1, SEG_CODE0 };
+    h->collide = (Mm1FarPtr){ 0x44B5, SEG_CODE0 };
+    h->sound = (Mm1FarPtr){ 0x3747, SEG_CODE0 };
     input_bits = 0; last_scancode = 0; screen_state = 0;
     auto_scroll = 0; door_tile = 0;
-    al = 1;
-    place_player_at_start();
-    V8(PLAYER + O_ENERGY) = 0x20;
-    set_cf(0);
+    ax = 1;                                         /* as the original has it: the overlay's start sees it */
+    mm1_player_to_start(1);
+    mm1_player()->energy = 0x20;
+    return 0;
+}
+
+// @lift 4BD9 near plain=mm1_load_stage
+/* cf on error */
+void load_stage(void)
+{
+    int error = mm1_load_stage();
+    set_cf(error != 0);
 }
