@@ -144,10 +144,11 @@ was. Done so far: MM3's player (`game/mm3/player_move.c`, `player_weapons.c`, wi
 the platforms and the object loop (`platform_contact.c`), and the enemies, bosses, boss doors and
 enemy shots (`enemies.c`, `enemy_walkers.c`, `robot_masters.c`, `boss_door.c`, `enemy_shots.c`,
 with `enemy.h`); MM1's player, shots and tiles
-(`game/mm1/player_update.c`, `weapons.c`, `tile_collision.c`, `sprite_queue.c`, with `object.h`)
-and its three video drivers (`vdrv_ega.c`, `vdrv_cga.c`, `vdrv_tandy.c`, `vdrv_common.c`, `vdrv.h`),
-see [MM1](#mm1) below; and what MM1's stage overlays share and the intro stage's overlay
-(`overlay_common.c`, `overlay_enemies.c`, `overlay_secur.c`, with `overlay.h`), see
+(`game/mm1/player_update.c`, `weapons.c`, `tile_collision.c`, `sprite_queue.c`, with `object.h`),
+its three video drivers (`vdrv_ega.c`, `vdrv_cga.c`, `vdrv_tandy.c`, `vdrv_common.c`, `vdrv.h`),
+its loaders, input and timer, screens and main loop (`asset_load.c`, `stage_files.c`, `files.h`,
+`input_timer.c`, `setup_text.c`, `death_and_victory.c`, `menus.c`, `main_loop.c`), see [MM1](#mm1)
+below; and its five stage overlays and what they share (`overlay_*.c`, with `overlay.h`), see
 [MM1's overlays](#mm1s-overlays).
 
 ### A routine in two parts
@@ -341,6 +342,27 @@ loader rotates the incoming al through file_buf (`tandy_tile_load_spill`), and t
 draw reports `over` (the right edge test), whose high byte an unmasked blit leaves in ah.
 The timed routines keep their `spend()` calls in the same places relative to the writes, so
 `rig -c -H` gives the same screens frame by frame.
+
+MM1's loaders, screens and main loop (`files.h`, `menus.h`): the loaders' plain functions take
+the file name, the segments and the room as parameters and return the error letter
+(`mm1_load_picture`, `mm1_load_sprites`, `mm1_load_stage`, ...); DOS and the BIOS are register
+code, called through small helpers (`mm1_dos_open`, `mm1_dos_read`, ...) that set their inputs
+as the original does. The driver's loaders that take each row, sprite and tile (through the
+table) keep registers, so before each one the registers are the original's: what unpacking
+leaves (`mm1_read_packed` sets them, as its wrapper does) and the loop's place in di. The
+overlay's start position reads ax (1 from load_stage, the refill flag from player_death). The
+screens that wait for keys (setup, stage select, weapon menu, the main loop) are `nocheck`; their
+work is plain C with results (`mm1_setup_run` returns the vid_flags chosen, `mm1_stage_choose`
+whether to stop), and the main loop calls them directly. The routines that the verifier sees only
+from there (the player's frame, the shots, the death and the boss's end, the loaders, the
+joystick, the setup screen's text, finish_frame, draw_queued_sprites, keyboard and timer
+installs) are still called through their address, in helpers with parameters (`mm1_call_load_sprites`,
+`mm1_call_cf`), so that `-v` keeps checking each of those calls; the video driver too, through the
+game's table (`mm1_vid_screen_tile`, ...). Inside checked routines (the death, the boss's end, the
+loaders) the converted routines are called as plain C (or `CHARGED` where the original C used
+`call_asm`), and the `*_regs` helpers set what the original's callee leaves before the next
+register code. The keyboard and timer interrupt handlers stay exact routines: they are reached
+through the interrupt vectors.
 
 ### MM1's overlays
 
