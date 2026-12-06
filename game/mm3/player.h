@@ -88,7 +88,6 @@
 #define ANIM_HURT_LOW   0x0BB1          /* hit under a low ceiling */
 #define walk_anim(i)    V16(0x10AD + 2 * (i))  /* five steps; each one's shooting frame follows it */
 #define slide_anim(i)   V16(0x10B7 + 2 * (i))  /* four */
-#define FRAME_SIZE      0x12
 /* the shots' */
 #define ANIM_BUSTER     0x0CD1
 #define ANIM_SHOT1      0x0BC3
@@ -117,8 +116,6 @@ static inline void call_vector(uint16_t at) { call_asm(V16(at)); }
 #define ASM_BREAKS_BLOCK 0x80F0         /* ax = weapon: cf = it breaks the block at di */
 #define ASM_HIT_TILE    0x8121          /* after the player's frame */
 #define ASM_OBJ_SET_BOX 0x8143          /* si = object, di = frame */
-#define ASM_PLATFORMS_X 0xADA8          /* si = the player: platforms across */
-#define ASM_PLATFORMS_Y 0xAE7D          /* and up and down */
 #define ASM_SPR_QUEUE   0xB6FB          /* si = object, di = frame, al = mode: cf = on the screen */
 /* draw an object as a sprite with animation frame anim (mode 0 front, 40h the top sprite):
    1 if it is on the screen. Register code: leaves si = the object and what it leaves */
@@ -128,12 +125,6 @@ static inline int obj_draw(Mm3Obj *o, uint16_t anim, uint8_t mode)
     call_asm(ASM_SPR_QUEUE);
     return get_cf();
 }
-
-/* flags as an instruction would leave them, for the wrappers */
-static inline void flags_logic(uint16_t r) { set_cf(0); set_zf(r == 0); }
-static inline void flags_cmp16(uint16_t a, uint16_t b) { set_cf(a < b); set_zf(a == b); }
-static inline void flags_cmp8(uint8_t a, uint8_t b) { set_cf(a < b); set_zf(a == b); }
-static inline void flags_add16(uint16_t a, uint16_t b) { set_cf((uint32_t)a + b > 0xFFFF); set_zf((uint16_t)(a + b) == 0); }
 
 /* ---- plain C: player_move.c ---- */
 /* what a scan of the map found */
@@ -152,6 +143,7 @@ typedef struct {
     int16_t speed;              /* its speed when it got there, before a stop */
     uint8_t friction;           /* move_x: friction pushed against the move */
     Mm3Scan scan;               /* the scan along its leading edge */
+    Mm3Plat plat;               /* what the moving platforms did (PHYS_PLATFORMS) */
 } Mm3Move;
 
 int sound_start(uint16_t n);
@@ -171,6 +163,7 @@ void player_frame(void);
 int fire_pressed(void);
 void shots_frame(void);
 uint8_t touch_player(Mm3Obj *e, uint8_t type);
+uint8_t touch_player_regs(Mm3Obj *e, uint8_t type);    /* the same, leaving enemy_touch's registers */
 
 /* the routines (register wrappers) */
 void sound_play(void);
@@ -200,5 +193,4 @@ void shot_hits_map(void);
 void shots_update(void);
 void item_pickup(void);
 void enemy_touch(void);
-void obj_set_box(void);         /* pickups.c */
 #endif

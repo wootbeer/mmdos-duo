@@ -292,13 +292,13 @@ void sprites_load(void)
    objects that remember their cell. */
 void objects_from_map(void)
 {
-    ax = game_dseg + MAP_SEG_PARA;
+    ax = game_dseg + MAP_PARA;
     es = ax;
     bx = 0;
     uint32_t p = (uint32_t)OBJ_SIZE * object_count;
     ax = p;
     dx = p >> 16;
-    di = object_list + ax;
+    di = OBJ_LIST + ax;
     for (; bx < 0x100; bx++) {
         if (!(M8(es, bx) & 0x40)) continue;
         lzw_next_word();
@@ -310,7 +310,7 @@ void objects_from_map(void)
             if (bl == M8(es, si + 0x400) && object_count < 0x96) {
                 object_count++;
                 OB16(di, O_HANDLER) = V16(line_buf);
-                OB8(di, O_FLAGS) = OF_PRESENT;
+                OB8(di, O_FLAGS) = OBJ_PRESENT;
                 ax = si / map_w;
                 dx = si % map_w;
                 dx = (dx << 4) + 8;
@@ -335,7 +335,7 @@ void objects_from_map(void)
    each), up to 32h, at 4D67h as (cell word, byte) */
 void tile_anims_from_map(void)
 {
-    ax = game_dseg + MAP_SEG_PARA;
+    ax = game_dseg + MAP_PARA;
     es = ax;
     bx = 0;
     V16(0x4DFD) = 0;
@@ -382,7 +382,7 @@ void tiles_load(void)
             call_asm(pass ? drv_tile_mask : drv_tile_image);
         } while (--cx);
     }
-    di = game_dseg + MAP_SEG_PARA;
+    di = game_dseg + MAP_PARA;
     es = di;
     di = 0;
     dx = 0x400;
@@ -416,7 +416,7 @@ void objects_load(void)
 {
     cx = 8;
     object_count = cx;
-    di = object_list;
+    di = OBJ_LIST;
     do {
         obj_clear();
         di += OBJ_SIZE;
@@ -451,7 +451,7 @@ void objects_load(void)
         lzw_next_word();
         ax = (ax << 4) + 15;
         OB16(di, O_YMAX) = ax;
-        OB8(di, O_FLAGS) = OF_PRESENT;
+        OB8(di, O_FLAGS) = OBJ_PRESENT;
         next_slot();
         for (cx--; cx; cx--) {
             obj_clear();
@@ -481,7 +481,7 @@ void map_load(void)
     map_cells = ax;
     lzw_reset();
     dx = ax;
-    di = game_dseg + MAP_SEG_PARA;
+    di = game_dseg + MAP_PARA;
     es = di;
     di = 0x400;
     lzw_unpack();
@@ -498,14 +498,14 @@ void map_load(void)
     ax = 0;
     bx = 0;
     do {
-        V16(map_row_start + bx) = ax;
+        V16(MAP_ROW_STARTS + bx) = ax;
         bx += 2;
         ax += map_w;
     } while (--cx);
     lzw_next_word();
-    start_tx = restart_tx = ax;
+    start_tx = restart_col = ax;
     lzw_next_word();
-    start_ty = restart_ty = ax;
+    start_ty = restart_row = ax;
     ax = 0;
     V16(0x4E05) = 0;
     objects_load();

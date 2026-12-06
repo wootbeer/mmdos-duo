@@ -140,7 +140,8 @@ The second pass turns the register-style C into plain C: functions with paramete
 structs over the game's data, named constants. Each routine keeps its address and its `@lift`
 entry, so the verifier still checks it against the original, and the timing stays exactly as it
 was. Done so far: MM3's player (`game/mm3/player_move.c`, `player_weapons.c`, with `object.h` and
-`player.h`) and the box routine 8143 in `pickups.c`.
+`player.h`), its objects' shared routines (`pickups.c`: boxes, damage, items, breakable blocks) and
+the platforms and the object loop (`platform_contact.c`).
 
 ### A routine in two parts
 
@@ -199,7 +200,11 @@ A routine that only plain C calls is never run as a wrapper, so its wrapper is n
 write it to the routine's documented outputs (its comment) and don't spend effort on accidental
 ones. The routines that register code does reach must have exact wrappers. In MM3's player:
 sound_play, map_tile_at, move_x, move_y, set_anim, player_damage, player_update, fire_button,
-shots_update, enemy_touch and 8143 are reached; the others are not.
+shots_update, enemy_touch and 8143 are reached; the others are not. In its objects: objects_run,
+item_run, hit_tile_locate, breakable_hit and the item placers are reached; drop_item, obj_take_damage
+and restart_camera are called as C functions by register-style C (the enemies, level_begin), so
+they are not checked on their own but must be exact all the same; the platform scans are not
+reached (move_x and move_y call them as plain code).
 
 ### Writing an exact wrapper
 
@@ -253,8 +258,15 @@ The plain function's registers are whatever the register code it called left (se
   `map_seg()`), not from `es`.
 - Constants: `#define` or `enum` with names for bits (`STATE_LADDER`, `TILE_FLOOR`), frames
   (`ANIM_JUMP`), sounds (`SOUND_HURT`). Raw `V8(0x1234)` and offsets into objects go.
-- MM3's `object.h` is the one object struct; `actors.h`, `level_objects.h` and `player_control.h`
-  still have their own register-era names for the same fields, until their files are converted.
+- MM3's `object.h` is the one object struct, with the object list, the flag bits and the plain
+  functions of the shared object routines. `actors.h` and `level_objects.h` include it and keep,
+  for the files not converted yet (the enemies, their shots), their register-era accessors
+  (`obj_flags(si)`, `OB16(di, O_VX)`), now defined as offsets into `Mm3Obj` (`offsetof`), with
+  the same unsigned types as before: a converted routine uses `obj_at(si)->field` instead, minding
+  that speeds are signed there. `player_control.h` still has its own names.
+- A routine whose plain function is shared by several routines (MM3's four item placers) has no
+  `plain=` marker on any of them: `c_calls.py` would count each call of the plain function as a
+  call of the one marked.
 
 ### Checking a converted part
 

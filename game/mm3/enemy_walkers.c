@@ -1,7 +1,7 @@
 /* enemy_walkers.c - Mega Man 3: the robots of the levels (9D45-A7BA).
  *
  * Each is an object handler, called every frame with si = the object. On the first frame
- * (OF_PRESENT without OF_ACTIVE) it sets itself up at its home position; after that it is
+ * (OBJ_PRESENT without OBJ_ACTIVE) it sets itself up at its home position; after that it is
  * drawn (blinking while O_HURT counts down after a hit), and unless objects_frozen it moves,
  * checks for hits from the player's shots and may fire. They keep di and cx; ax, bx, dx and
  * es are left as the routines they call leave them, so those are set as the original does. */
@@ -10,7 +10,7 @@
 /* first frame: di = its frames. Stands it on its home spot and sets its box. */
 static void enemy_setup(uint8_t hp, uint8_t damage, uint8_t kind)
 {
-    ME8(O_FLAGS) |= OF_ACTIVE;
+    ME8(O_FLAGS) |= OBJ_ACTIVE;
     ME16(O_FRAMES) = di;
     ME8(O_HP) = hp;
     ME8(O_DAMAGE) = damage;
@@ -76,8 +76,8 @@ void robot_flyer_guard(void)
 {
     uint16_t sdi = di, scx = cx;
     di = 0x1EF7;
-    if (!(ME8(O_FLAGS) & OF_ACTIVE)) {
-        if (ME8(O_FLAGS) & OF_PRESENT) {
+    if (!(ME8(O_FLAGS) & OBJ_ACTIVE)) {
+        if (ME8(O_FLAGS) & OBJ_PRESENT) {
             ME8(O_ANIM) = 0;
             ME16(O_VX) = 0;
             enemy_setup(15, 3, 6);
@@ -86,7 +86,7 @@ void robot_flyer_guard(void)
     }
     if (!blinked_off()) {
         di = ME16(O_FRAMES);
-        if (!(++ME8(O_ANIM) & 4)) di += FRAME;
+        if (!(++ME8(O_ANIM) & 4)) di += FRAME_SIZE;
         al = 0;
         spr_queue();
     }
@@ -141,8 +141,8 @@ static void walker(uint16_t frames, uint8_t hp)
     di = frames;
     al = 4;
     bl = hp;
-    if (!(ME8(O_FLAGS) & OF_ACTIVE)) {
-        if (ME8(O_FLAGS) & OF_PRESENT) {
+    if (!(ME8(O_FLAGS) & OBJ_ACTIVE)) {
+        if (ME8(O_FLAGS) & OBJ_PRESENT) {
             ME8(O_ANIM) = 0;
             ME16(O_VX) = 0;
             enemy_setup(hp, 4, 0);
@@ -151,7 +151,7 @@ static void walker(uint16_t frames, uint8_t hp)
     }
     if (!blinked_off()) {
         di = ME16(O_FRAMES);
-        if (!(++ME8(O_ANIM) & 4)) di += FRAME;
+        if (!(++ME8(O_ANIM) & 4)) di += FRAME_SIZE;
         al = 0;
         spr_queue();
     }
@@ -210,14 +210,14 @@ void turret_four_way(void)
     };
     uint16_t sdi = di, scx = cx;
     di = 0x1AAD;
-    if (!(ME8(O_FLAGS) & OF_ACTIVE)) {
-        if (ME8(O_FLAGS) & OF_PRESENT) enemy_setup(5, 2, 0);
+    if (!(ME8(O_FLAGS) & OBJ_ACTIVE)) {
+        if (ME8(O_FLAGS) & OBJ_PRESENT) enemy_setup(5, 2, 0);
         else flags_logic(0);
         goto out;
     }
     if (!blinked_off()) {
         di = ME16(O_FRAMES);
-        if (++ME8(O_ANIM) & 8) di += FRAME;
+        if (++ME8(O_ANIM) & 8) di += FRAME_SIZE;
         al = 0;
         spr_queue();
     }
@@ -251,8 +251,8 @@ void robot_patroller(void)
 {
     uint16_t sdi = di, scx = cx;
     di = 0x1AE3;
-    if (!(ME8(O_FLAGS) & OF_ACTIVE)) {
-        if (ME8(O_FLAGS) & OF_PRESENT) {
+    if (!(ME8(O_FLAGS) & OBJ_ACTIVE)) {
+        if (ME8(O_FLAGS) & OBJ_PRESENT) {
             ME8(O_ANIM) = 0;
             ME16(O_VX) = 0;
             ME16(O_VY) = 0;
@@ -263,10 +263,10 @@ void robot_patroller(void)
         goto out;
     }
     if (!blinked_off()) {
-        di = ME16(O_FRAMES) + 2 * FRAME;        /* firing */
+        di = ME16(O_FRAMES) + 2 * FRAME_SIZE;        /* firing */
         if (ME8(O_TIMER) == 0) {
-            di -= FRAME;
-            if (!(++ME8(O_ANIM) & 2)) di -= FRAME;
+            di -= FRAME_SIZE;
+            if (!(++ME8(O_ANIM) & 2)) di -= FRAME_SIZE;
         }
         al = 2;
         spr_queue();
@@ -365,8 +365,8 @@ void walker_puncher(void)
 {
     uint16_t sdi = di, scx = cx;
     di = 0x1D47;
-    if (!(ME8(O_FLAGS) & OF_ACTIVE)) {
-        if (ME8(O_FLAGS) & OF_PRESENT) {
+    if (!(ME8(O_FLAGS) & OBJ_ACTIVE)) {
+        if (ME8(O_FLAGS) & OBJ_PRESENT) {
             ME8(O_ANIM) = 0;
             ME16(O_VX) = 0;
             enemy_setup(5, 4, 0);
@@ -376,9 +376,9 @@ void walker_puncher(void)
     if (!blinked_off()) {
         di = ME16(O_FRAMES);
         if (ME8(O_TIMER) >= 10) {               /* punching */
-            di += 3 * FRAME;
-            if (ME8(O_TIMER) >= 15) di -= FRAME;
-        } else if (!(++ME8(O_ANIM) & 4)) di += FRAME;
+            di += 3 * FRAME_SIZE;
+            if (ME8(O_TIMER) >= 15) di -= FRAME_SIZE;
+        } else if (!(++ME8(O_ANIM) & 4)) di += FRAME_SIZE;
         al = 0;
         spr_queue();
     }
@@ -443,8 +443,8 @@ void walker_stop_shoot(void)
 {
     uint16_t sdi = di, scx = cx;
     di = 0x2017;
-    if (!(ME8(O_FLAGS) & OF_ACTIVE)) {
-        if (ME8(O_FLAGS) & OF_PRESENT) {
+    if (!(ME8(O_FLAGS) & OBJ_ACTIVE)) {
+        if (ME8(O_FLAGS) & OBJ_PRESENT) {
             ME8(O_ANIM) = 0;
             ME16(O_VX) = 0;
             ME8(O_TIMER) = 0;
@@ -453,10 +453,10 @@ void walker_stop_shoot(void)
         goto out;
     }
     if (!blinked_off()) {
-        di = ME16(O_FRAMES) + 2 * FRAME;        /* shooting */
+        di = ME16(O_FRAMES) + 2 * FRAME_SIZE;        /* shooting */
         if (ME8(O_TIMER) == 0) {
-            di -= FRAME;
-            if (!(++ME8(O_ANIM) & 4)) di -= FRAME;
+            di -= FRAME_SIZE;
+            if (!(++ME8(O_ANIM) & 4)) di -= FRAME_SIZE;
         }
         al = 0;
         spr_queue();
@@ -493,8 +493,8 @@ static void wanderer(uint16_t frames)
 {
     uint16_t sdi = di, scx = cx;
     di = frames;
-    if (!(ME8(O_FLAGS) & OF_ACTIVE)) {
-        if (ME8(O_FLAGS) & OF_PRESENT) {
+    if (!(ME8(O_FLAGS) & OBJ_ACTIVE)) {
+        if (ME8(O_FLAGS) & OBJ_PRESENT) {
             ME8(O_ANIM) = 0;
             ME16(O_VX) = 0;
             ME16(O_VY) = 0;
@@ -505,7 +505,7 @@ static void wanderer(uint16_t frames)
     }
     if (!blinked_off()) {
         di = ME16(O_FRAMES);
-        if (!(++ME8(O_ANIM) & 2)) di += FRAME;
+        if (!(++ME8(O_ANIM) & 2)) di += FRAME_SIZE;
         al = 0;
         spr_queue();
     }
@@ -591,19 +591,19 @@ void wanderer_slow(void) { wanderer(0x1FF3); }
 /* wandering flyer, frames 1ED3h, speed 8 */
 void wanderer_fast(void) { wanderer(0x1ED3); }
 
-/* the start of the pieces below: draw (two frames when OF_FLASHING), stop when frozen,
+/* the start of the pieces below: draw (two frames when OBJ_FLASHING), stop when frozen,
    and vanish when O_HURT runs out. 1 = go on moving. */
 static int piece_frame(int two_frames)
 {
-    if (!(ME8(O_FLAGS) & OF_ACTIVE)) {
+    if (!(ME8(O_FLAGS) & OBJ_ACTIVE)) {
         flags_logic(0);
         return 0;
     }
     di = ME16(O_FRAMES);
     if (two_frames) {
-        if (ME16(O_STATE) & 8) di += FRAME;
-    } else if (ME8(O_FLAGS) & OF_FLASHING) {
-        if (++ME8(O_ANIM) & 2) di += FRAME;
+        if (ME16(O_STATE) & 8) di += FRAME_SIZE;
+    } else if (ME8(O_FLAGS) & OBJ_FLASHING) {
+        if (++ME8(O_ANIM) & 2) di += FRAME_SIZE;
     }
     al = 0;
     spr_queue();
@@ -638,7 +638,7 @@ void piece_fall(void)
 
 // @lift A68A near
 /* not reached by the tests: nothing in the game refers to it */
-/* a piece that slides along (4 a frame, back at walls) and falls unless OF_FLOATS */
+/* a piece that slides along (4 a frame, back at walls) and falls unless OBJ_FLOATS */
 void piece_slide(void)
 {
     uint16_t sdi = di, scx = cx;
@@ -650,7 +650,7 @@ void piece_slide(void)
         call_asm(MOVE_X);
         obj_shift_x();
         if (dl) ME8(O_FACING) = ~ME8(O_FACING);
-        if (!(ME8(O_FLAGS) & OF_FLOATS)) {
+        if (!(ME8(O_FLAGS) & OBJ_FLOATS)) {
             bx = cx;
             cx = 0;
             ah = 2;

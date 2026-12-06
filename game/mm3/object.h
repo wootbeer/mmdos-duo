@@ -4,6 +4,7 @@
  * compares that memory, so the data stays there and C reads and writes it through these. */
 #ifndef MM3_OBJECT_H
 #define MM3_OBJECT_H
+#include <stddef.h>
 #include "mm3.h"
 
 /* ---- an object: 2Eh bytes ---- */
@@ -16,7 +17,7 @@ typedef struct GAME_VIEW Mm3Obj {
     uint16_t home_cell;         /* 08 that tile's map index */
     uint8_t  health;            /* 0A 0..20h */
     uint8_t  damage;            /* 0B what touching it costs the player */
-    uint8_t  phys;              /* 0C the player: PHYS_*; enemies: their kind */
+    uint8_t  phys;              /* 0C PHYS_* (the player, items); enemies: their kind */
     uint8_t  flags;             /* 0D OBJ_* */
     uint16_t anim;              /* 0E the animation frame shown (offset of an Mm3Frame) */
     uint16_t left, x, right;    /* 10 the box and the hot spot, in map pixels */
@@ -26,9 +27,11 @@ typedef struct GAME_VIEW Mm3Obj {
         struct { int16_t piece_vx, piece_vy; };                             /* block debris: speed */
         struct { uint16_t unused_1c; int16_t swing; };                      /* weapon 2's shot: vx change */
     };
-    uint8_t  timer;             /* 24 the player: frames since hit; enemies: blinking after a hit */
+    uint8_t  timer;             /* 24 the player: frames since hit; enemies: blinking after a hit;
+                                   enemy shots: their lifetime */
     uint8_t  step;              /* 25 animation step */
-    uint8_t  count;             /* 26 counts down (ladders, shots) */
+    uint8_t  count;             /* 26 counts down (ladders, shots); enemies: what they are doing,
+                                   or for how long */
     uint8_t  facing;            /* 27 0 right, FFh left */
     uint16_t state;             /* 28 the player: STATE_* */
     int16_t  vx, vy;            /* 2A speed */
@@ -42,9 +45,25 @@ static inline Mm3Obj *obj_at(uint16_t off) { return (Mm3Obj *)VPTR(off); }
 static inline uint16_t obj_off(const Mm3Obj *o) { return (uint16_t)((const uint8_t *)o - VPTR(0)); }
 
 /* flags */
-#define OBJ_ACTIVE      0x80
-#define OBJ_PRESENT     0x40            /* enemies: in the stage */
+#define OBJ_ACTIVE      0x80            /* set up and running */
+#define OBJ_PRESENT     0x40            /* enemies: in the stage (the object loop runs only these) */
 #define OBJ_HURT        0x20            /* the player: hit, blinking */
+#define OBJ_GONE        0x20            /* the same bit for the others: a boss door that has opened;
+                                           an item with two frames, shown in turn */
+#define OBJ_TOUCHED     0x10            /* the player touched it, or stands on it; an item: placed in
+                                           the stage, it stays until collected */
+#define OBJ_FLASHING    0x08            /* enemy shots: two frames */
+#define OBJ_FLOATS      0x04            /* enemy shots: no gravity */
+#define OBJ_SOLID       0x02            /* a platform, solid from the sides and below too */
+#define OBJ_PLATFORM    0x01            /* a platform to stand on */
+#define OBJ_PLATFORMS   (OBJ_SOLID | OBJ_PLATFORM)
+
+/* the stage's objects: object_count of them, from OBJ_LIST (the first eight are the boss, in
+   slot 0, and its shots); the object loop runs the handler of each one present */
+#define OBJ_LIST        0x2805
+#define object_count    V16(0x4D65)
+static inline Mm3Obj *stage_obj(int i) { return obj_at((uint16_t)(OBJ_LIST + i * OBJ_SIZE)); }
+#define level_done      V8(0x5986)      /* set by a handler: the object loop says the stage is over */
 
 /* the player, his three shots, then the five pieces of a broken block */
 #define PLAYER          0x0EFF
@@ -65,8 +84,7 @@ typedef struct GAME_VIEW Mm3Frame {
 GAME_VIEW_END
 _Static_assert(sizeof(Mm3Frame) == 0x12, "Mm3Frame is 12h bytes");
 static inline Mm3Frame *frame_at(uint16_t off) { return (Mm3Frame *)VPTR(off); }
-/* pickups.c: the box of an object from its position and frame (the routine 8143) */
-void obj_box_from_frame(Mm3Obj *o, uint16_t anim);
+#define FRAME_SIZE      0x12
 
 /* ---- the map: a segment of its own (MAP_PARA), four tables by tile number, then the cells ---- */
 #define MAP_PARA        0x0D8A          /* paragraph, relative to the load segment */
@@ -82,7 +100,8 @@ GAME_VIEW_END
 static inline uint16_t map_seg(void) { return game_dseg + MAP_PARA; }
 static inline Mm3Map *mm3_map(void) { return (Mm3Map *)&cpu.memory[LIN(map_seg(), 0)]; }
 #define map_stride      V16(0x597A)                     /* cells a row */
-#define map_row_start(row) V16(0x5B49 + 2 * (row))      /* the index of a row's first cell */
+#define MAP_ROW_STARTS  0x5B49                          /* a word a row: */
+#define map_row_start(row) V16(MAP_ROW_STARTS + 2 * (row))  /* the index of a row's first cell */
 
 /* solid */
 #define TILE_FLOOR      0x04            /* stands on it */
@@ -96,4 +115,76 @@ static inline Mm3Map *mm3_map(void) { return (Mm3Map *)&cpu.memory[LIN(map_seg()
 /* kind */
 #define KIND_CONVEYOR   0x80            /* bits 4-6: its push, 4 = none */
 #define KIND_LOW_CEILING 0x0F           /* in the low four bits: too low to stand */
+
+/* breakable blocks that take more than one hit: 3-byte entries */
+GAME_VIEW_BEGIN
+typedef struct GAME_VIEW Mm3Breakable {
+    uint16_t cell;              /* its map index */
+    int8_t hits;                /* hits left */
+} Mm3Breakable;
+GAME_VIEW_END
+_Static_assert(sizeof(Mm3Breakable) == 3, "Mm3Breakable is 3 bytes");
+#define BREAKABLES      0x4D67
+#define breakables_n    V16(0x4DFD)
+#define breakables_done V16(0x4DFF)     /* counts the ones broken whose tile has BREAK_COUNTED */
+#define BREAK_COUNTED   0x20            /* in breaks */
+static inline Mm3Breakable *breakable_at(int i) { return (Mm3Breakable *)VPTR(BREAKABLES + 3 * i); }
+
+/* the restart point: the last tile with TILE_MARK the player touched (hit_map_index, player.h),
+   split into its column and row once it changes */
+#define restart_cell    V16(0x4E05)
+#define restart_col     V16(0x4E07)
+#define restart_row     V16(0x4E09)
+
+/* ---- plain C of the shared object routines ---- */
+/* what the moving platforms did to an object moving through them (platform_contact.c) */
+enum { PLAT_NONE, PLAT_WALL, PLAT_LAND, PLAT_BUMP, PLAT_RIDE, PLAT_RIDE_LINED_UP, PLAT_HURT };
+typedef struct {
+    uint8_t ran;                /* the platforms were looked at */
+    uint8_t how;                /* PLAT_*: what the platform it stopped at did */
+    uint8_t hurt;               /* PLAT_HURT: it hurt (player_hurt) */
+    Mm3Obj *at;                 /* that platform, 0 if none did anything */
+} Mm3Plat;
+/* a map tile's column and row */
+typedef struct { uint16_t col, row; } Mm3Tile;
+
+/* pickups.c */
+int breakable_hits(uint16_t cell);
+int restart_track(void);
+void obj_box_from_frame(Mm3Obj *o, uint16_t anim);
+void item_drop(Mm3Obj *o);
+int obj_hit(Mm3Obj *o, uint16_t table, uint16_t hits);
+void item_frame(Mm3Obj *o);
+void item_put(Mm3Obj *o, uint16_t anim, uint8_t flags);
+/* platform_contact.c */
+Mm3Plat platforms_x(Mm3Obj *o);
+Mm3Plat platforms_y(Mm3Obj *o);
+void platform_regs(const Mm3Obj *o, const Mm3Plat *r);      /* for the wrappers */
+int objects_frame(void);
+Mm3Tile restart_view(void);
+
+/* the routines (register wrappers) */
+void breakable_hit(void);
+void hit_tile_locate(void);
+void handler_zero_ax(void);
+void handler_nothing(void);
+void obj_set_box(void);
+void drop_item(void);
+void obj_take_damage(void);
+void item_run(void);
+void item_kind1_place(void);
+void item_kind2_place(void);
+void item_kind3_place(void);
+void item_kind5_place(void);
+void handler_none(void);
+void platform_push_x(void);
+void platform_push_y(void);
+void objects_run(void);
+void restart_camera(void);
+
+/* flags as an instruction would leave them, for the wrappers */
+static inline void flags_logic(uint16_t r) { set_cf(0); set_zf(r == 0); }
+static inline void flags_cmp16(uint16_t a, uint16_t b) { set_cf(a < b); set_zf(a == b); }
+static inline void flags_cmp8(uint8_t a, uint8_t b) { set_cf(a < b); set_zf(a == b); }
+static inline void flags_add16(uint16_t a, uint16_t b) { set_cf((uint32_t)a + b > 0xFFFF); set_zf((uint16_t)(a + b) == 0); }
 #endif

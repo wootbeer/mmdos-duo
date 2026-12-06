@@ -100,7 +100,7 @@ void shot_fire_ahead(void)
 }
 
 // @lift A861 near
-/* a straight shot of two frames (OF_FLASHING) */
+/* a straight shot of two frames (OBJ_FLASHING) */
 void shot_place_flashing(void)
 {
     uint16_t o = si + bx;
@@ -272,10 +272,10 @@ void shot_lob(void)
 
 /* ---- the shots' handlers ---- */
 
-/* a shot slot not in flight: count `field` down while OF_PRESENT, then free the slot */
+/* a shot slot not in flight: count `field` down while OBJ_PRESENT, then free the slot */
 static void shot_idle(int field)
 {
-    if (!(ME8(O_FLAGS) & OF_PRESENT)) { flags_logic(0); return; }
+    if (!(ME8(O_FLAGS) & OBJ_PRESENT)) { flags_logic(0); return; }
     if (--ME8(field)) { set_zf(0); set_cf(0); return; }
     ME8(O_FLAGS) &= 0x3F;
     flags_logic(ME8(O_FLAGS));
@@ -293,13 +293,13 @@ static void shot_gone(void)
 void shot_straight_move(void)
 {
     uint16_t sdi = di, scx = cx;
-    if (!(ME8(O_FLAGS) & OF_ACTIVE)) {
+    if (!(ME8(O_FLAGS) & OBJ_ACTIVE)) {
         shot_idle(O_TIMER);
         goto out;
     }
     di = ME16(O_FRAMES);
-    if (ME8(O_FLAGS) & OF_FLASHING) {
-        if (++ME8(O_ANIM) & 2) di += FRAME;
+    if (ME8(O_FLAGS) & OBJ_FLASHING) {
+        if (++ME8(O_ANIM) & 2) di += FRAME_SIZE;
     }
     al = 0;
     spr_queue();
@@ -334,14 +334,14 @@ out:
 void shot_hover_move(void)
 {
     uint16_t sdi = di, scx = cx;
-    if (!(ME8(O_FLAGS) & OF_ACTIVE)) {
+    if (!(ME8(O_FLAGS) & OBJ_ACTIVE)) {
         shot_idle(O_TIMER);
         goto out;
     }
     di = ME16(O_FRAMES);
     uint8_t f = ++ME8(O_ANIM) & 3;
-    di += f * FRAME;
-    if (f == 3 && (ME8(O_FLAGS) & OF_FLASHING)) di -= 2 * FRAME;
+    di += f * FRAME_SIZE;
+    if (f == 3 && (ME8(O_FLAGS) & OBJ_FLASHING)) di -= 2 * FRAME_SIZE;
     al = 0x80;
     spr_queue();
     if (!get_cf()) goto gone;
@@ -373,7 +373,7 @@ out:
 void shot_homing_move(void)
 {
     uint16_t sdi = di, scx = cx;
-    if (!(ME8(O_FLAGS) & OF_ACTIVE)) {
+    if (!(ME8(O_FLAGS) & OBJ_ACTIVE)) {
         shot_idle(O_TIMER);
         goto out;
     }
@@ -418,7 +418,7 @@ out:
 void shot_ricochet_move(void)
 {
     uint16_t sdi = di, scx = cx, v;
-    if (!(ME8(O_FLAGS) & OF_ACTIVE)) {
+    if (!(ME8(O_FLAGS) & OBJ_ACTIVE)) {
         shot_idle(O_ANIM);
         goto out;
     }
@@ -467,7 +467,7 @@ out:
 void shot_falling_move(void)
 {
     uint16_t sdi = di, scx = cx;
-    if (!(ME8(O_FLAGS) & OF_ACTIVE)) {
+    if (!(ME8(O_FLAGS) & OBJ_ACTIVE)) {
         shot_idle(O_ANIM);
         goto out;
     }
@@ -503,17 +503,17 @@ out:
 void shot_lob_move(void)
 {
     uint16_t sdi = di, scx = cx;
-    if (!(ME8(O_FLAGS) & OF_ACTIVE)) {
+    if (!(ME8(O_FLAGS) & OBJ_ACTIVE)) {
         flags_logic(0);
         goto out;
     }
     di = ME16(O_FRAMES);
     int16_t vy = ME16(O_VY);
     if (vy > -8 && vy < 8) {
-        di += FRAME;
+        di += FRAME_SIZE;
         if (vy > -4) {
-            di += FRAME;
-            if (vy > 4) di += FRAME;
+            di += FRAME_SIZE;
+            if (vy > 4) di += FRAME_SIZE;
         }
     }
     al = 0;

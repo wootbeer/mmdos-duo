@@ -12,15 +12,15 @@ void level_begin(void)
 {
     if (al) {
         for (int i = 0; i < 6; i++) V8(player_name + i) = ' ';
-        restart_tx = start_tx;
-        restart_ty = start_ty;
+        restart_col = start_tx;
+        restart_row = start_ty;
     }
     V16(0x53AD) = 0;
     V8(0x4E53) = 0;
     restart_camera();
     cam_tx = next_cam_tx = ax;
     cam_ty = next_cam_ty = bx;
-    ax += V16(map_row_start + 2 * bx) + 0x400;
+    ax += map_row_start(bx) + 0x400;
     bx <<= 1;
     cam_map = next_cam_map = ax;
     ax = cam_tx << 4;
@@ -54,7 +54,7 @@ void level_begin(void)
     OB8(PLAYER, O_FACING) = 0;
     OB8(PLAYER, O_HP) = 0x20;
     OB8(PLAYER, O_DAMAGE) = 4;
-    for (int i = 0; i < 8; i++) OB8(object_list + i * OBJ_SIZE, O_FLAGS) = 0;
+    for (int i = 0; i < 8; i++) OB8(OBJ_LIST + i * OBJ_SIZE, O_FLAGS) = 0;
     call_asm(drv_palette);
     bx = 0;
     cx = 0;
