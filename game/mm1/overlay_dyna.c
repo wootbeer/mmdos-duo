@@ -843,7 +843,7 @@ static void dyna_drips_frame(void)
         Mm1Move m = ovl_move_y(o, 0, 0, PULL_JUMP);
         bx = fl;                                    /* (pop bx: the flags stay in bx) */
         o->y += m.move;
-        if (m.scan.flags == 0) {                    /* no tiles met (move_object_y's dl) */
+        if (m.hit == 0) {                    /* no floor met (move_object_y's dl) */
             dyna_hit(o, 0);
             continue;
         }

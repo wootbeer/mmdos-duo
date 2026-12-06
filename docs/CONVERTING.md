@@ -345,10 +345,9 @@ The timed routines keep their `spend()` calls in the same places relative to the
 ### MM1's overlays
 
 The five stage overlays (`overlay_<name>.c`, `// @lift 2FB0:xxxx far overlay=NAME`) and what they
-share (`overlay_common.c`, `overlay_enemies.c`, `overlay.h`). Converted: the shared files and SECUR
-(`overlay_secur.c`, the model to follow). Still register-style: SONIC, VOLT, DYNA, WILEY
-(`overlay_sonic.c`, `_volt.c`, `_dyna.c`, `_wily.c`); each can be converted on its own, by
-touching only its own file.
+share (`overlay_common.c`, `overlay_enemies.c`, `overlay.h`). All are converted; `overlay_secur.c`
+is the smallest example. The register-era names in `overlay.h` are no longer needed by the
+overlays and can go.
 
 **Why the overlays are different.** The game calls an overlay's five entries far (start position,
 can break, touch, the screen transition at STAGE_SCROLL, enemies), and the verifier checks them
