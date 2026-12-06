@@ -70,7 +70,7 @@ static void charge(int n)
     if (mode != 1 || verifying || busy) return;
     while (n > 0) {
         int k = n < 512 ? n : 512;
-        cpu.icount += k;
+        eng_icount += k;
         n -= k;
         poll_interrupts();
     }
@@ -120,9 +120,9 @@ static void verify(const Lifted *l)
     rsp += l->ret == RET_NEAR ? 2 : l->ret == RET_FAR ? 4 : 6;
     pc_snap_take(snap_a);
     busy = 1;
-    uint64_t n = 0, ic0 = cpu.icount;
+    uint64_t n = 0, ic0 = eng_icount;
     while (!(cpu.s[CS] == rcs && cpu.ip == rip && sp == rsp)) {
-        pc_step();
+        eng_step();
         if (++n > 100000000) {
             /* the original waits for something that can't come with interrupts off (a key):
                this call can't be checked. Go back and run the C as in -c. */
@@ -134,7 +134,7 @@ static void verify(const Lifted *l)
         }
     }
     busy = 0;
-    uint64_t t_orig = cpu.icount - ic0;
+    uint64_t t_orig = eng_icount - ic0;
     pc_snap_take(snap_b);
     pc_snap_put(snap_a);
     verifying = 1;
@@ -142,12 +142,12 @@ static void verify(const Lifted *l)
     run_c(l);
     n = 0;
     while (!(cpu.s[CS] == rcs && cpu.ip == rip && sp == rsp)) {     /* after a jmp_far: run to the same point */
-        if (!hook()) pc_step();
+        if (!hook()) eng_step();
         if (++n > 200000000) { fprintf(stderr, "verify: C %s does not return\n", l->name); exit(4); }
     }
     verifying = 0;
     if (timecheck) {
-        uint64_t t_c = cpu.icount - ic0 + vcharged;
+        uint64_t t_c = eng_icount - ic0 + vcharged;
         int i = IDX(l);
         tc_calls[i]++; tc_orig[i] += (double)t_orig; tc_c[i] += (double)t_c;
         tc_abs[i] += t_c > t_orig ? (double)(t_c - t_orig) : (double)(t_orig - t_c);
@@ -207,8 +207,8 @@ static void m_pop(int unret)
 
 static void measure(void)
 {
-    uint64_t d = cpu.icount - m_last_ic;
-    m_last_ic = cpu.icount;
+    uint64_t d = eng_icount - m_last_ic;
+    m_last_ic = eng_icount;
     if (mn && !m_last_f000) { MFrame *f = &mst[mn - 1]; if (f->waited) f->post += d; else f->pre += d; }
     m_last_f000 = cpu.s[CS] == 0xF000;
     if (m_last_f000) return;
@@ -223,14 +223,14 @@ static void measure(void)
     for (int i = 0; i < 8; i++) if (i != CX) h = (h ^ cpu.r[i]) * 16777619u;
     for (int i = 0; i < 4; i++) h = (h ^ cpu.s[i]) * 16777619u;
     h = (h ^ (cpu.flags & 0x0FD5)) * 16777619u;
-    if (mn && spin_h[lin] == h && cpu.icount - spin_ic[lin] <= 48 && spin_irq[lin] == pc_irqs_taken() && spin_wr[lin] == cpu_writes) {
+    if (mn && spin_h[lin] == h && eng_icount - spin_ic[lin] <= 48 && spin_irq[lin] == eng_clock_irqs() && spin_wr[lin] == cpu_writes) {
         MFrame *f = &mst[mn - 1];
-        uint64_t w = cpu.icount - spin_ic[lin];
+        uint64_t w = eng_icount - spin_ic[lin];
         uint64_t *from = f->waited ? &f->post : &f->pre;
         if (*from >= w) { *from -= w; f->wait += w; }
         f->waited = 1;
     }
-    spin_h[lin] = h; spin_ic[lin] = cpu.icount; spin_irq[lin] = pc_irqs_taken(); spin_wr[lin] = cpu_writes;
+    spin_h[lin] = h; spin_ic[lin] = eng_icount; spin_irq[lin] = eng_clock_irqs(); spin_wr[lin] = cpu_writes;
     const Lifted *l = by_lin[lin];
     if (!l) return;
     int ret = l->ret & 0xFF, size = ret == RET_NEAR ? 2 : ret == RET_FAR ? 4 : 6;
@@ -281,7 +281,7 @@ static void writers_report(const Lifted *t, int n)
     if (!f) { perror(getenv("RIG_WRITERS")); return; }
     fprintf(f, "# RIG_WRITERS: the last writer of each byte written, in runs\n");
     fprintf(f, "# load %04X code %04X data %04X ss %04X sp %04X frames %llu\n", pc_load_seg, code_seg, game_dseg, ss, sp,
-            (unsigned long long)pc_frame());
+            (unsigned long long)eng_clock_frame());
     fprintf(f, "# linear rel(to load) bytes multi writer\n");
     for (uint32_t a = 0; a < 0xA0000;) {
         if (!wr_who[a]) { a++; continue; }
@@ -324,7 +324,7 @@ void lift_on_exit(jmp_buf *j) { exit_to = j; }
 static void service(void)
 {
     if (verifying || busy) return;
-    pc_service();
+    eng_clock_service();
     if (pc_exited() && exit_to) longjmp(*exit_to, 2);
 }
 
@@ -337,7 +337,7 @@ static void poll_interrupts(void)
     cpu.s[CS] = code_seg; cpu.ip = SENTINEL;
     service();
     while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
-        if (!hook()) pc_step();
+        if (!hook()) eng_step();
         service();
     }
     cpu.ip = ip0; cpu.s[CS] = cs0;
@@ -345,16 +345,16 @@ static void poll_interrupts(void)
 
 void spend(int n)
 {
-    cpu.icount += n;
+    eng_icount += n;
     poll_interrupts();
 }
 
 void idle(void)
 {
-    if (verifying || busy) { cpu.icount += 8; return; }
-    uint64_t n0 = pc_irqs_taken();
-    while (pc_irqs_taken() == n0) {
-        cpu.icount += 8;
+    if (verifying || busy) { eng_icount += 8; return; }
+    uint64_t n0 = eng_clock_irqs();
+    while (eng_clock_irqs() == n0) {
+        eng_icount += 8;
         poll_interrupts();
     }
 }
@@ -366,7 +366,7 @@ void call_asm(uint16_t off)
     cpu.ip = off;
     cpu.s[CS] = code_seg;
     while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
-        if (!hook()) pc_step();
+        if (!hook()) eng_step();
         service();
     }
     cpu.ip = ip0;
@@ -379,7 +379,7 @@ void call_far(uint16_t seg, uint16_t off, int pushf)
     push16(code_seg); push16(SENTINEL);
     cpu.ip = off; cpu.s[CS] = seg;
     while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
-        if (!hook()) pc_step();
+        if (!hook()) eng_step();
         service();
     }
     cpu.ip = ip0; cpu.s[CS] = cs0;
@@ -392,7 +392,7 @@ void dos_int(int n)
     cpu.flags &= ~(F_IF | F_TF);
     cpu.ip = M16(0, n * 4); cpu.s[CS] = M16(0, n * 4 + 2);
     while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
-        if (!hook()) pc_step();
+        if (!hook()) eng_step();
         service();
     }
     cpu.ip = ip0; cpu.s[CS] = cs0;
@@ -425,13 +425,13 @@ void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, i
         spin_h = calloc(1 << 20, sizeof *spin_h); spin_ic = calloc(1 << 20, sizeof *spin_ic); spin_irq = calloc(1 << 20, sizeof *spin_irq);
         spin_wr = calloc(1 << 20, sizeof *spin_wr);
         edge_key = calloc(EDGES, sizeof *edge_key); edge_n = calloc(EDGES, sizeof *edge_n);
-        m_last_ic = cpu.icount;
+        m_last_ic = eng_icount;
         if (getenv("RIG_WRITERS")) {
             wr_who = calloc(1 << 20, sizeof *wr_who); wr_multi = calloc(1 << 20, 1);
             cpu_write_hook = on_write;
         }
     }
-    pc_hook = mode || cov || mstat ? hook : NULL;
+    eng_clock_step_hook = mode || cov || mstat ? hook : NULL;
 }
 
 void lift_report(const Lifted *t, int n)

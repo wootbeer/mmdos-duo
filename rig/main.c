@@ -14,7 +14,7 @@
  *   -Sraw FILE  with -S: the state itself at every game frame, as changes (for statediff.py)
  *   -A FILE  the speaker's events: "time-us on divisor" at each change of the gate or divisor
  */
-#include "cpu.h"
+#include "../engine/cpu.h"
 #include "pc.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -137,7 +137,7 @@ static void state_raw_head(const char *game)
 static void state_frame(void)
 {
     unsigned long g = st.frames++;
-    fprintf(st.f, "%llu %lu %016llX\n", (unsigned long long)pc_frame(), g, (unsigned long long)st.digest());
+    fprintf(st.f, "%llu %lu %016llX\n", (unsigned long long)eng_clock_frame(), g, (unsigned long long)st.digest());
     if (!st.raw) return;
     StateRegion r[STATE_REGIONS_MAX];
     int n = st.regions(r);
@@ -156,7 +156,7 @@ static void state_frame(void)
         runs[2 * nr] = a; runs[2 * nr + 1] = b - a; nr++;
         a = b;
     }
-    fputc('F', st.raw); put32(st.raw, (uint32_t)pc_frame()); put32(st.raw, (uint32_t)g); put32(st.raw, (uint32_t)nr);
+    fputc('F', st.raw); put32(st.raw, (uint32_t)eng_clock_frame()); put32(st.raw, (uint32_t)g); put32(st.raw, (uint32_t)nr);
     for (int i = 0; i < nr; i++) {
         put32(st.raw, runs[2 * i]); put32(st.raw, runs[2 * i + 1]);
         fwrite(st.now + runs[2 * i], 1, runs[2 * i + 1], st.raw);
@@ -174,7 +174,7 @@ static void speaker_event(double us, int on, uint16_t div)
 /* frame fr has just ended */
 static void on_frame(void)
 {
-    long fr = (long)pc_frame() - 1;
+    long fr = (long)eng_clock_frame() - 1;
     if (run.hash) hash_screen(fr);
     if (run.every && fr % run.every == 0 && fr) shot(run.dir, fr, run.text);
     if (fr + 1 >= run.frames) longjmp(run.done, 1);
@@ -210,16 +210,16 @@ int main(int argc, char **argv)
         /* the C unpacking against LINK's stub run on the interpreter: the same machine at the entry? */
         void *c = pc_snap_new();
         if (pc_unpack() != 1) { fprintf(stderr, "not EXEPACKed\n"); return 1; }
-        uint16_t ecs = cpu.s[CS], eip = cpu.ip; uint64_t eic = cpu.icount;
+        uint16_t ecs = cpu.s[CS], eip = cpu.ip; uint64_t eic = eng_icount;
         pc_snap_take(c);
-        cpu.icount = 0;
+        eng_icount = 0;
         pc_init(argv[1]);
         pc_load(argv[2]);
-        while (!(cpu.s[CS] == ecs && cpu.ip == eip)) { pc_step(); pc_service(); }
+        while (!(cpu.s[CS] == ecs && cpu.ip == eip)) { eng_step(); eng_clock_service(); }
         int d = pc_snap_diff(c, 0xFFFF, 20);
         printf("unpack check: entry %04X:%04X, %d differences, instructions %llu (C) %llu (stub)\n", ecs, eip, d,
-               (unsigned long long)eic, (unsigned long long)cpu.icount);
-        return d || eic != cpu.icount;
+               (unsigned long long)eic, (unsigned long long)eng_icount);
+        return d || eic != eng_icount;
     }
     /* -c runs no original code at all: the C unpacks the EXE too (RIG_STUB=1: the stub does, as in -v) */
     if (lmode == 1 && !getenv("RIG_STUB") && pc_unpack() < 0) return 1;
@@ -242,17 +242,18 @@ int main(int argc, char **argv)
     if (spk_file) {
         if (!(spk = fopen(spk_file, "w"))) { perror(spk_file); return 1; }
         fprintf(spk, "# speaker: time-us on divisor\n");
-        pc_speaker = speaker_event;
+        eng_clock_speaker = speaker_event;
     }
     /* the per-frame work happens in on_frame, which the machine calls at every frame end,
        even when the game is deep in converted C that never comes back to this loop */
     run.frames = frames; run.every = every; run.dir = dir; run.text = text;
     apply_events(0);
-    pc_on_frame = on_frame;
+    eng_clock_on_frame(on_frame);
     lift_on_exit(&run.done);
+    pc_prof_init();
     int how = setjmp(run.done);
-    if (!how) while (pc_run_frame()) {}
-    if (how != 1) printf("exited at frame %llu\n", (unsigned long long)pc_frame());
+    if (!how) while (eng_clock_run_frame()) {}
+    if (how != 1) printf("exited at frame %llu\n", (unsigned long long)eng_clock_frame());
     if (st.f) fclose(st.f);
     if (st.raw) fclose(st.raw);
     if (spk) fclose(spk);
@@ -261,6 +262,6 @@ int main(int argc, char **argv)
     if (lt) lift_report(lt, ln);
     pc_prof_dump();
     printf("frames %llu, instructions %llu, mode %02X, CS:IP %04X:%04X\n",
-           (unsigned long long)pc_frame(), (unsigned long long)cpu.icount, pc_video_mode(), cpu.s[CS], cpu.ip);
+           (unsigned long long)eng_clock_frame(), (unsigned long long)eng_icount, pc_video_mode(), cpu.s[CS], cpu.ip);
     return 0;
 }

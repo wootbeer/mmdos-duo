@@ -1,7 +1,7 @@
 /* nocpu.c - what the client links instead of the 8086 interpreter (cpu.c). Every routine of both
  * games is C and the EXE is unpacked in C (exepack.c), so no original instruction should ever
  * run: if one would, say where and stop. */
-#include "cpu.h"
+#include "../engine/cpu.h"
 #include <stdio.h>
 #include <stdlib.h>
 

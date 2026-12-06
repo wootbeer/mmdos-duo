@@ -1,6 +1,5 @@
-/* machine.c - the 8086's registers and memory, and how an interrupt is entered: what the
- * converted C and the rig's PC need of the CPU. The interpreter (cpu.c) is separate: the test
- * rig has it, the client has nocpu.c instead. */
+/* cpu.c - the 8086's registers and memory bus, and how an interrupt is entered (cpu.h): what the
+ * converted C and the engine's machine need of the CPU. The interpreter is the rig's (rig/cpu.c). */
 #include "cpu.h"
 
 Cpu cpu;
@@ -45,4 +44,3 @@ void cpu_reset(void)
     cpu.flags = 0xF002;
     cpu.halted = 0;
 }
-

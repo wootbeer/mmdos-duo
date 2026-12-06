@@ -2,7 +2,8 @@
  * Only what real-mode DOS games need: no protected mode, no FPU. Opcode 0F nn calls back
  * into C (the rig's BIOS and DOS live behind those). The registers and memory are in
  * machine.c; the client links nocpu.c instead of this file (it runs no original code). */
-#include "cpu.h"
+#include "../engine/cpu.h"
+#include "../engine/clock.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -164,7 +165,7 @@ static void string_op(uint8_t op)
         }
         if (!rep) return;
         cpu.r[CX]--;
-        cpu.icount++;
+        eng_icount++;
         if ((op & 0xF6) == 0xA6) {  /* cmps, scas */
             int z = !!(cpu.flags & F_ZF);
             if (rep == 0xF3 && !z) return;
@@ -197,7 +198,7 @@ void cpu_step(void)
 {
     seg_ovr = -1; rep = 0;
     ip0 = cpu.ip;
-    cpu.icount++;
+    eng_icount++;
     uint8_t op;
     for (;;) {
         op = fetch8();
@@ -287,7 +288,7 @@ void cpu_step(void)
         case 0x8B: modrm(); cpu.r[reg] = get_rm16(); break;
         case 0x8C: modrm(); set_rm16(cpu.s[reg & 3]); break;
         case 0x8D: modrm(); cpu.r[reg] = ea & 0xFFFF; break;
-        case 0x8E: modrm(); cpu.s[reg & 3] = get_rm16(); if ((reg & 3) == SS) { cpu_step(); cpu.icount--; } break;
+        case 0x8E: modrm(); cpu.s[reg & 3] = get_rm16(); if ((reg & 3) == SS) { cpu_step(); eng_icount--; } break;
         case 0x8F: modrm(); set_rm16(pop()); break;
         case 0x90: break;
         case 0x98: cpu.r[AX] = (int8_t)AL; break;
