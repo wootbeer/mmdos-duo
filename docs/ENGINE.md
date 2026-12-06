@@ -3,7 +3,7 @@ One engine
 
 Step 7 of the plan ([PLAN.md](PLAN.md)): one engine for both games, with better pictures and sound,
 every enhancement off by default, and the original behaviour kept. The decomps (`decomp/`) and the
-verified C (`game/`, tag `c-reference` once Phase 0 is done) stay as the historical record and as
+verified C (`game/` at commit `b4ee14a`, called `c-reference` below; tag it locally with `git tag c-reference b4ee14a`) stay as the historical record and as
 the reference the engine is checked against.
 
 Ground rules:
