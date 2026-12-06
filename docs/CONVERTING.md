@@ -140,8 +140,10 @@ The second pass turns the register-style C into plain C: functions with paramete
 structs over the game's data, named constants. Each routine keeps its address and its `@lift`
 entry, so the verifier still checks it against the original, and the timing stays exactly as it
 was. Done so far: MM3's player (`game/mm3/player_move.c`, `player_weapons.c`, with `object.h` and
-`player.h`), its objects' shared routines (`pickups.c`: boxes, damage, items, breakable blocks) and
-the platforms and the object loop (`platform_contact.c`).
+`player.h`), its objects' shared routines (`pickups.c`: boxes, damage, items, breakable blocks),
+the platforms and the object loop (`platform_contact.c`), and the enemies, bosses, boss doors and
+enemy shots (`enemies.c`, `enemy_walkers.c`, `robot_masters.c`, `boss_door.c`, `enemy_shots.c`,
+with `enemy.h`).
 
 ### A routine in two parts
 
@@ -260,10 +262,25 @@ The plain function's registers are whatever the register code it called left (se
   (`ANIM_JUMP`), sounds (`SOUND_HURT`). Raw `V8(0x1234)` and offsets into objects go.
 - MM3's `object.h` is the one object struct, with the object list, the flag bits and the plain
   functions of the shared object routines. `actors.h` and `level_objects.h` include it and keep,
-  for the files not converted yet (the enemies, their shots), their register-era accessors
+  for the files not converted yet (level loading, the sprite queues), their register-era accessors
   (`obj_flags(si)`, `OB16(di, O_VX)`), now defined as offsets into `Mm3Obj` (`offsetof`), with
   the same unsigned types as before: a converted routine uses `obj_at(si)->field` instead, minding
   that speeds are signed there. `player_control.h` still has its own names.
+- MM3's enemies (`enemy.h`) are object handlers, so every wrapper is checked, and what a handler
+  leaves in the registers comes from whatever it called last, often a routine many steps back
+  (a box test in enemy_touch that did not run leaves the registers of the move before it). So
+  their plain functions make each call through a step in `enemy.h` that does the callee's work
+  and also leaves the registers the original's call leaves (the callee's `_regs` form:
+  `obj_move_x_regs`, `touch_player_regs`, `obj_hit_regs`, the spawners'), and where the
+  handler's own code leaves a register that can reach the return, they set it, marked
+  `(as the original leaves it)`. They return how they ended (`ENDED(cf, zf)`, or `ENDED_BY_STEP`:
+  the flags of the last step), and the wrapper (`ENEMY_RUN`) keeps cx and di and sets those flags.
+- The time table counts what `c_calls.py` reads, and it reads same-named helpers of different
+  files as one. Before this pass that made it count calls of spr_queue, obj_set_box and
+  obj_take_damage for walkers that make them through call_asm (charged twice in `-c`). The walkers'
+  plain functions share the name `walker_frame` across `enemies.c` and `enemy_walkers.c` so that
+  `c_calls.py` and costs.txt stay as they were and `-c` runs as before; fixing that is a change of
+  the timing, for its own commit (regenerate costs.txt and compare with `tools/timing.py`).
 - A routine whose plain function is shared by several routines (MM3's four item placers) has no
   `plain=` marker on any of them: `c_calls.py` would count each call of the plain function as a
   call of the one marked.

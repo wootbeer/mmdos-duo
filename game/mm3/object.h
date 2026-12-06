@@ -154,6 +154,8 @@ int restart_track(void);
 void obj_box_from_frame(Mm3Obj *o, uint16_t anim);
 void item_drop(Mm3Obj *o);
 int obj_hit(Mm3Obj *o, uint16_t table, uint16_t hits);
+int obj_hit_regs(Mm3Obj *o, uint16_t table, uint16_t hits);   /* leaving obj_take_damage's registers */
+void obj_box_flags(const Mm3Obj *o, uint16_t anim);            /* the flags obj_set_box leaves */
 void item_frame(Mm3Obj *o);
 void item_put(Mm3Obj *o, uint16_t anim, uint8_t flags);
 /* platform_contact.c */
