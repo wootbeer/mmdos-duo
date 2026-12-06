@@ -5,10 +5,11 @@
  *
  * The screens by the routines entered: the setup screen's drawing; a picture loaded (load_name:
  * the three title pictures, the message picture of "game over" and "you got", Wily's castle,
- * the ending); the driver clearing the page (only the stage select does); stage_start; the
- * player's frame, death and boss-beaten sequence (back in the stage); tiles straight on the
- * screen (the weapon menu); the PAUSE and "Exit to DOS?" messages; the boss's energy bar
- * (column 0BF5h, drawn every game frame of a boss fight). And by the variables: stage_index,
+ * the ending); the driver clearing the page (only the stage select does); the player's
+ * frame, death and boss-beaten sequence (back in the stage: not stage_start, which loads the
+ * stage while the select screen still shows); tiles straight on the screen (the weapon menu);
+ * the PAUSE and "Exit to DOS?" messages; the boss's energy bar (column 0BF5h, drawn every game
+ * frame of a boss fight). And by the variables: stage_index,
  * wily_part, the boss-room state, the player's status. */
 #include "main_loop.h"
 #include "../../engine/context.h"
@@ -37,11 +38,9 @@
 /* the converted routines, by their address */
 #define CTX_SETUP_DRAW      0xD40F
 #define CTX_LOAD_PICTURE    0xB344
-#define CTX_STAGE_START     0xD314
 #define CTX_PLAYER_UPDATE   0xC2FA
 #define CTX_PLAYER_DYING    0xCC36
 #define CTX_BOSS_BEATEN     0xCDB0
-#define CTX_MESSAGE         (-2)            /* a message picture: game over or the weapon got */
 
 static int m3ctx_screen;
 static long m3ctx_games, m3ctx_boss_at = -1000;
@@ -61,14 +60,14 @@ static void mm3_ctx_routine(const Lifted *l)
     case CTX_LOAD_PICTURE:
         switch (CTX_LOAD_NAME) {
         case CTX_PIC_TITLE1: case CTX_PIC_TITLE2: case CTX_PIC_TITLE3: m3ctx_screen = ENG_CTX_TITLE; break;
-        case CTX_PIC_MESSAGE: m3ctx_screen = CTX_MESSAGE; break;
+        case CTX_PIC_MESSAGE: m3ctx_screen = CTX_STATUS & CTX_DYING ? ENG_CTX_GAME_OVER : ENG_CTX_WEAPON_GET; break;
         case CTX_PIC_WILY: m3ctx_screen = ENG_CTX_WILY_INTRO; break;
         case CTX_PIC_ENDING: m3ctx_screen = ENG_CTX_ENDING; break;
         default: break;
         }
         return;
-    case CTX_STAGE_START: case CTX_PLAYER_UPDATE: case CTX_PLAYER_DYING: case CTX_BOSS_BEATEN:
-        if (m3ctx_screen != CTX_MESSAGE || off != CTX_PLAYER_DYING) m3ctx_screen = ENG_CTX_STAGE;
+    case CTX_PLAYER_UPDATE: case CTX_PLAYER_DYING: case CTX_BOSS_BEATEN:
+        if (m3ctx_screen != ENG_CTX_GAME_OVER || off != CTX_PLAYER_DYING) m3ctx_screen = ENG_CTX_STAGE;
         return;
     default: break;
     }
@@ -83,10 +82,6 @@ static void mm3_ctx_game_frame(void) { m3ctx_games++; }
 static void mm3_ctx_frame(EngContext *c)
 {
     memset(c, 0, sizeof *c);
-    if (m3ctx_screen == CTX_MESSAGE) {
-        c->screen = CTX_STATUS & CTX_DYING ? ENG_CTX_GAME_OVER : ENG_CTX_WEAPON_GET;
-        return;
-    }
     c->screen = m3ctx_screen;
     if (m3ctx_screen != ENG_CTX_STAGE) return;
     /* the stages by their maps (FOILRIG, FOCEAN, ...), then Wily's castle */

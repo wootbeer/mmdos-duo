@@ -48,6 +48,7 @@ static void mm1_ctx_routine(const Lifted *l)
     case A_UPDATE_PLAYER: case A_PLAYER_DEATH:
         if (m1ctx_screen != ENG_CTX_GAME_OVER || player_energy != 0) m1ctx_screen = ENG_CTX_STAGE;
         m1ctx_played = 1;
+        m1ctx_last_game_disp = m1ctx_disp;      /* the game runs (after a load, a menu) */
         return;
     case A_WEAPON_MENU: m1ctx_screen = ENG_CTX_WEAPON_MENU; return;
     default: break;
