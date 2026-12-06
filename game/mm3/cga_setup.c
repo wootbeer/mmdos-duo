@@ -1,6 +1,7 @@
 /* cga_setup.c - Mega Man 3: the CGA video driver's start-up (the driver table at 5054h picks it
  * for CGA): mode 4, its lookup tables and entry points, and the game's memory blocks. */
 #include "video.h"
+#include "../shared/vtap.h"
 
 
 #define CGA_SMALL       VF_NO_MASKING   /* Mm3Screen.vflags: masking off, so smaller page buffers */
@@ -46,6 +47,12 @@ int cga_mode_setup(void)
     for (int r = 0; r < 200; r++)               /* even rows, then the odd bank */
         screen_row_offset(r * 2) = (uint16_t)((r >> 1) * CGA_SCREEN_ROW + (r & 1 ? CGA_BANK : 0));
     video_install(mm3_cga_entries);
+    if (VTAP_ON) {                              /* the scene tap's geometry */
+        VtEvent e = { 0 };
+        e.op = VT_MODE; e.card = VT_CARD_CGA; e.cols = VIEW_COLS; e.rows_v = CGA_VIEW_ROWS; e.lines = 200;
+        e.row_bytes = CGA_ROW; e.col_bytes = 4; e.tile_rows_bytes = CGA_TILE_ROWS; e.page_bytes = CGA_PAGE_SIZE;
+        vtap(&e);
+    }
 
     uint16_t page_paras = mm3_screen()->vflags & CGA_SMALL ? 0x498 : 0x930;
     for (int k = 0; k < 10; k++) {

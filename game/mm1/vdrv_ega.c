@@ -10,6 +10,7 @@
  * Plain C: a function per operation (mm1_vdrv_ega at the end), then the routine for register
  * code. All the routines are reached through the game's table, so the wrappers are exact. */
 #include "vdrv.h"
+#include "../shared/vtap.h"
 
 #define ROW             0x2A            /* bytes a row */
 #define TILE_ROWS       (16 * ROW)      /* a row of tiles */
@@ -23,6 +24,48 @@
 
 static Mm1Screen *scr(void) { return mm1_screen(); }
 
+/* ---- the scene tap (game/shared/vtap.h): only when its hook is set ---- */
+
+/* the page an offset in video memory is in (one of the three), or 0 */
+static uint16_t ega_page_of(uint16_t at)
+{
+    static const uint16_t pages[3] = { PAGE_FIRST, PAGE_SECOND, PAGE_THIRD };
+    for (int i = 0; i < 3; i++) if (at >= pages[i] && at < pages[i] + PAGE_SIZE) return pages[i];
+    return 0;
+}
+
+static void ega_tap_tile(uint8_t tile, uint16_t at, int masked)
+{
+    uint16_t page = ega_page_of(at);
+    if (page) vtap_tile(page, (uint16_t)(at - page), tile, masked);
+    else vtap_foreign(VT_ALL);
+}
+
+static void ega_tap_mode(void)
+{
+    VtEvent e = { 0 };
+    uint8_t pal[17];
+    e.op = VT_MODE; e.card = VT_CARD_EGA; e.cols = VIEW_COLS; e.rows_v = VIEW_ROWS; e.lines = 192;
+    e.row_bytes = ROW; e.col_bytes = 2; e.tile_rows_bytes = TILE_ROWS; e.page_bytes = PAGE_SIZE;
+    vtap(&e);
+    for (int i = 0; i < 17; i++) pal[i] = V8(ega_palette + i);
+    e.op = VT_PALETTE; e.pix = pal;
+    vtap(&e);
+}
+
+/* the page shown from its start, with this display start (the panning follows: VT_PAN) */
+static void ega_tap_show(uint16_t start)
+{
+    const Mm1Screen *s = scr();
+    uint16_t page = ega_page_of(start);
+    VtEvent e = { 0 };
+    if (!page) { vtap_foreign(VT_ALL); return; }
+    e.op = VT_SHOW; e.page = page;
+    e.x = ((start - page) % ROW) * 8; e.y = (start - page) / ROW;
+    e.mx = s->shown.x; e.my = s->shown.y; e.sx = s->shown.x & 0xFFF0; e.sy = s->shown.y & 0xFFF0;
+    vtap(&e);
+}
+
 /* a latched write at at: the bit mask set before says which pixels change (the value written
    does not matter: set/reset or the latches give every plane) */
 static void ega_latched(uint16_t at, uint8_t v) { (void)M8(VSEG_EGA, at); SET8(VSEG_EGA, at, v); }
@@ -33,6 +76,7 @@ static void ega_latched(uint16_t at, uint8_t v) { (void)M8(VSEG_EGA, at); SET8(V
 static void ega_row_load(void)
 {
     uint16_t at = (uint16_t)(scr()->shown.mem + load_ptr);
+    if (VTAP_ON) vtap_foreign(ega_page_of(at) ? ega_page_of(at) : VT_ALL);
     vid_reg(EGA_GC, GC_BIT_MASK, 0xFF);
     for (int plane = 0; plane < 4; plane++) {
         vid_reg(EGA_SEQ, SEQ_MAP_MASK, (uint8_t)(1 << plane));
@@ -59,6 +103,7 @@ void ega_load_row(void)
 static void ega_sprite_prep(uint16_t seg)
 {
     uint16_t rows = load_rows_w, cols = load_cols_w;
+    vtap_sprite_units(seg, load_ptr, cols, rows);
     spend(21 + load_rows_w * (57 + 60 * load_cols_w));
     uint16_t src = load_ptr, dst = (uint16_t)(load_units * 5 + src);
     SET8(seg, dst, 0);                              /* not mirrored */
@@ -97,6 +142,18 @@ void ega_prep_sprite(void)
    returns where the next one goes */
 static uint16_t ega_tile_load(uint16_t at)
 {
+    if (VTAP_ON) {
+        uint8_t pix[256];
+        for (int r = 0; r < 16; r++)
+            for (int x = 0; x < 16; x++) {
+                int v = 0;
+                for (int plane = 0; plane < 4; plane++) v |= (V8(file_buf + r * 8 + plane * 2 + x / 8) >> (7 - x % 8) & 1) << plane;
+                pix[r * 16 + x] = (uint8_t)v;
+            }
+        VtEvent e = { 0 };
+        e.op = VT_TILE_PIX; e.tile = at / TILE_BYTES; e.pix = pix;
+        vtap(&e);
+    }
     vid_reg(EGA_GC, GC_BIT_MASK, 0xFF);
     for (int plane = 0; plane < 4; plane++) {
         vid_reg(EGA_SEQ, SEQ_MAP_MASK, (uint8_t)(1 << plane));
@@ -121,6 +178,11 @@ void ega_load_tile(void)
 /* a tile's mask (32 bytes in file_buf) to the data segment at 67F0 + at; the next one's at */
 static uint16_t ega_mask_load(uint16_t at)
 {
+    if (VTAP_ON) {
+        VtEvent e = { 0 };
+        e.op = VT_TILE_MASK; e.tile = at / TILE_BYTES; e.pix = &V8(file_buf);
+        vtap(&e);
+    }
     for (int i = 0; i < TILE_BYTES; i++) D8((uint16_t)(ega_tile_masks + at + i)) = V8(file_buf + i);
     return (uint16_t)(at + TILE_BYTES);
 }
@@ -145,6 +207,7 @@ static uint8_t ega_tile_draw(uint8_t tile, uint16_t at)
     uint16_t src = (uint16_t)(tile * TILE_BYTES + ega_tile_masks);
     int masked = !(scr()->vflags & VF_NO_MASKING);
     uint8_t v = 0;
+    uint16_t at0 = at;
     spend(12 + 16 * (masked ? 10 : 8));
     for (int r = 0; r < 16; r++, src += 2, at += ROW) {
         if (masked) D16(at) = D16(src);
@@ -153,6 +216,7 @@ static uint8_t ega_tile_draw(uint8_t tile, uint16_t at)
             SET8(VSEG_EGA, (uint16_t)(at + i), v);
         }
     }
+    if (VTAP_ON) ega_tap_tile(tile, at0, masked);
     return v;
 }
 
@@ -225,6 +289,9 @@ static void ega_scroll_by(int16_t right, int16_t down)
     spend(67 + scroll_track_insns(s->edges) + s->copy_count);
     vid_reg(EGA_GC, GC_MODE, 1);
     vid_copy(VSEG_EGA, s->copy_from, VSEG_EGA, s->copy_to, s->copy_count);
+    if (VTAP_ON)
+        vtap_copy(s->shown.mem, s->back.mem, (s->edges & 1) ? 1 : (s->edges & 2) ? -1 : 0,
+                  (s->edges & 4) ? 1 : (s->edges & 8) ? -1 : 0, !(s->vflags & VF_NO_MASKING));
     if (!(s->vflags & VF_NO_MASKING)) {
         spend(1 + s->copy_count);
         vid_copy(DATA_SEG, s->copy_from, DATA_SEG, s->copy_to, s->copy_count);
@@ -276,6 +343,13 @@ static void ega_bar_draw(uint16_t x, uint8_t filled, uint8_t colour)
     uint8_t left = 0xFF, right = 0x00;
     if (s->shown.fine_x & 8) at++;
     if (s->shown.fine_x & 4) { left = 0x0F; right = 0xF0; }
+    if (VTAP_ON) {
+        VtEvent e = { 0 };
+        uint16_t rel = (uint16_t)(at - s->shown.mem);
+        e.op = VT_BAR; e.page = s->shown.mem; e.x = rel % ROW * 8 + (left == 0x0F ? 4 : 0); e.y = rel / ROW;
+        e.units = filled; e.colour = colour;
+        vtap(&e);
+    }
     vid_reg(EGA_GC, GC_ENABLE_SR, 0x0F);
     vid_reg(EGA_GC, GC_SET_RESET, 0);               /* black */
     vid_reg(EGA_GC, GC_BIT_MASK, left); ega_latched(at, GC_BIT_MASK);
@@ -414,6 +488,14 @@ static VdrvSprite ega_sprite_draw(const Mm1Sprite *q)
     }
     r.drawn = 1; r.src = src; r.at = at; r.over = over;
     ega_sprite_blit(seg, src, at);
+    if (VTAP_ON) {
+        VtEvent e = { 0 };
+        e.op = VT_SPRITE; e.page = s->shown.mem; e.key = (uint32_t)seg << 16 | q->data;
+        e.x = (int16_t)(q->x - (s->shown.x & 0xFFF0)) & ~3; e.y = q->line / 2; e.skip = q->skip; e.rows = d->rows;
+        e.mx = q->x; e.sx = s->shown.x & 0xFFF0;
+        e.flags = ((q->facing & SPR_MIRROR) ? VT_F_MIRROR : 0) | (!(s->vflags & (VF_NO_MASKING | VF_OPAQUE)) ? VT_F_MASK : 0);
+        vtap(&e);
+    }
 done:
     s->vflags &= ~VF_OPAQUE;
     return r;
@@ -452,11 +534,13 @@ static void ega_display(uint16_t start, uint8_t pan)
     set_if(0);
     vid_reg(crtc, CRTC_START_HI, (uint8_t)(start >> 8));
     vid_reg(crtc, CRTC_START_LO, (uint8_t)start);
+    if (VTAP_ON) ega_tap_show(start);
     set_if(1);
     vid_wait_retrace((uint16_t)(crtc + CRTC_STATUS));
     set_if(0);
     outb(EGA_ATTR, ATTR_PANNING);
     outb(EGA_ATTR, pan);
+    if (VTAP_ON) { VtEvent e = { 0 }; e.op = VT_PAN; e.x = pan; vtap(&e); }
     set_if(1);
 }
 
@@ -524,6 +608,7 @@ static uint16_t ega_screen_at(uint16_t line, uint16_t col)
 static void ega_screen_tile_put(uint8_t tile, uint16_t line, uint16_t col)
 {
     uint16_t at = ega_screen_at(line, col), src = (uint16_t)(tile * TILE_BYTES + ega_tile_masks);
+    if (VTAP_ON) vtap_foreign(ega_other_page());
     vid_reg(EGA_GC, GC_MODE, 1);
     for (int r = 0; r < 16; r++, src += 2, at += ROW)
         for (int i = 0; i < 2; i++) SET8(VSEG_EGA, (uint16_t)(at + i), M8(VSEG_EGA, (uint16_t)(src + i)));
@@ -546,6 +631,7 @@ void ega_screen_tile(void)
 static void ega_screen_bar_put(uint16_t line, uint16_t col, uint8_t filled, uint8_t colour)
 {
     uint16_t at = ega_screen_at(line, col);
+    if (VTAP_ON) vtap_foreign(ega_other_page());
     vid_reg(EGA_GC, GC_ENABLE_SR, 0x0F);
     vid_reg(EGA_GC, GC_SET_RESET, 0);
     vid_reg(EGA_GC, GC_BIT_MASK, 0x0F); ega_latched(at, GC_BIT_MASK);
@@ -608,6 +694,7 @@ static void ega_screen_clear(void)
     s->shown.x = 0;
     s->shown.y = 0;
     s->shown.mem = PAGE_FIRST;
+    if (VTAP_ON) vtap_foreign(PAGE_FIRST);
     ega_display(PAGE_FIRST, 0);
     vid_reg(EGA_GC, GC_ENABLE_SR, 0x0F);
     vid_reg(EGA_GC, GC_SET_RESET, 9);
@@ -689,6 +776,7 @@ static int ega_mode_init(void)
     s->shown.mem = PAGE_SECOND;
     s->back.mem = PAGE_THIRD;
     vdrv_install(ega_entries);
+    if (VTAP_ON) ega_tap_mode();
     return 1;
 }
 

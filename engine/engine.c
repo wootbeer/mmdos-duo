@@ -104,6 +104,8 @@ int eng_start(const GameModule *g, const char *dir, const EngineHost *host)
     pc_speaker = eng_speaker;
     eng_clock_on_frame(eng_display_frame);
     eng_audio_reset(eng_clock_us());
+    eng_scene_reset(g->video);
+    vtap_hook = eng_scene_tap;
     return 1;
 }
 
@@ -119,6 +121,7 @@ int eng_run(void)
     }
     if (eng_cur && eng_cur->frame_hook) *eng_cur->frame_hook = NULL;
     lift_enter_hook = NULL;
+    vtap_hook = NULL;
     eng_cur = NULL;
     return r == 1;
 }

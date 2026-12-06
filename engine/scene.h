@@ -1,0 +1,56 @@
+/* scene.h - the scene tap and the Enhanced renderer (engine/scene.c, docs/ENGINE.md "Phase 2").
+ *
+ * The games' video drivers report what they draw by its meaning (game/shared/vtap.h): tiles and
+ * sprites as they are loaded (decoded to indexed pixels before the drivers convert them), tiles
+ * drawn into pages, page copies, sprites and bars, the page shown and its fine scroll. The scene
+ * keeps each page as a grid of tiles with the sprites and bars drawn on it, and rebuilds the
+ * picture from that, the camera and the map: at 1:1 (320 pixels across, the original's 4-pixel
+ * steps, the card's palette) it gives exactly the Original path's picture (the self-check), and
+ * from the same scene the view options: smooth 1-pixel scrolling and sprites, widescreen with
+ * the map drawn beyond the original view (dimmed), the colours of another card.
+ *
+ * What it cannot rebuild (pictures, text, menus drawn straight on the screen, a page the scene
+ * lost track of) makes eng_scene_picture return 0: the caller shows the Original picture. */
+#ifndef ENG_SCENE_H
+#define ENG_SCENE_H
+#include <stdint.h>
+#include "../game/shared/vtap.h"
+
+typedef struct EngSceneView {
+    int smooth;         /* 1: the camera and the sprites at 1-pixel steps (else as the card does) */
+    int wide;           /* pixels drawn beyond the original view on each side (0: 320 across) */
+    int dim;            /* the sides' brightness, percent (100: as the middle) */
+    int look;           /* -1: the card's own colours; VT_CARD_EGA ...: that card's */
+} EngSceneView;
+
+/* the game's map and camera limits, for the widescreen sides (GameModule.video, read only) */
+typedef struct EngVideoOps {
+    /* the tile at map column col, row row as it is drawn now (animated tiles at their frame),
+       or -1 outside the map */
+    int (*map_tile)(int col, int row);
+    /* the area the camera can show now, in map pixels [x0, x1) x [y0, y1); 0 if not known */
+    int (*view_limits)(int *x0, int *y0, int *x1, int *y1);
+} EngVideoOps;
+extern const EngVideoOps mm1_video_ops, mm3_video_ops;   /* game/mm1/context.c, game/mm3/context.c */
+
+void eng_scene_reset(const EngVideoOps *ops);
+void eng_scene_tap(const VtEvent *e);
+/* 1 if the frame on the screen can be rebuilt */
+int eng_scene_ready(void);
+/* the frame on the screen, rebuilt: rgb is (320 + 2 * v->wide) x 200, 3 bytes a pixel.
+   0 (nothing drawn) if it cannot be rebuilt */
+int eng_scene_picture(uint8_t *rgb, const EngSceneView *v);
+int eng_scene_card(void);               /* VT_CARD_* of the driver running, -1 before one */
+
+/* the self-check: the frame rebuilt at 1:1 against the Original path's picture (320x200 RGB) */
+typedef struct EngSceneStats {
+    long frames;        /* display frames checked (graphics) */
+    long enhanced;      /* rebuilt and equal */
+    long fallback;      /* not rebuildable: the Original picture shown */
+    long mismatched;    /* rebuilt but different */
+    long first_mismatch;            /* its display frame, -1 if none */
+} EngSceneStats;
+/* compare; on a mismatch with dump set, writes dump-orig.ppm, dump-scene.ppm (the first one) */
+int eng_scene_check(const uint8_t *orig_rgb, long frame, const char *dump);
+const EngSceneStats *eng_scene_stats(void);
+#endif

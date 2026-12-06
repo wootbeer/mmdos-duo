@@ -13,6 +13,8 @@
  * wily_part, the boss-room state, the player's status. */
 #include "main_loop.h"
 #include "../../engine/context.h"
+#include "../../engine/scene.h"
+#include "video.h"
 
 #define CTX_LOAD_NAME       V16(0x53BD)     /* load_name: the file to load */
 #define CTX_PIC_TITLE1      0x563C
@@ -28,6 +30,7 @@
 #define CTX_ROOM_BEATEN     0x60
 #define CTX_STATUS          V8(0x53A2)      /* player_status */
 #define CTX_DYING           0x40
+#define CTX_MAP_H           V16(0x597E)     /* the map's height in tiles */
 #define CTX_MSG_PAUSE       0x2233
 #define CTX_MSG_QUIT        0x2221
 #define CTX_BAR_BOSS        0x0BF5
@@ -110,3 +113,39 @@ static int mm3_ctx_sound_now(void)
 const EngContextHooks mm3_context_hooks = {
     mm3_ctx_reset, mm3_ctx_routine, mm3_ctx_game_frame, mm3_ctx_frame, mm3_ctx_sound_now,
 };
+
+/* ---- the map and the camera's limits, for the Enhanced picture's wide sides (engine/scene.h).
+   Read-only like the rest: they read the map, the tile attributes and the counters. ---- */
+
+/* the tile an animated tile shows now (what video_anim_frame draws when its time comes; between
+   its times the counters still give the frame it drew last) */
+static int m3v_anim(uint8_t tile)
+{
+    const Mm3Screen *s = mm3_screen();
+    uint8_t attr = tile_attr(tile), f;
+    if (attr & ANIM_BY_CLOCK) {
+        f = (uint8_t)(s->anim_clock >> ((attr & 3) * 2));
+        f &= (attr & ANIM_BY_PHASE) && (f & 3) != 3 ? 3 : 1;
+    } else if (attr & ANIM_BY_PHASE) f = s->anim_phase[attr & 3];
+    else return tile;
+    return (uint8_t)(tile + f);
+}
+
+/* the map from the view: its top left cell is map_at, at map column col, row row */
+static int m3v_map_tile(int col, int row)
+{
+    const Mm3Screen *s = mm3_screen();
+    if (col < 0 || row < 0 || col >= s->width || row >= CTX_MAP_H) return -1;
+    uint16_t origin = (uint16_t)(s->cur.map_at - s->cur.col - s->cur.row * s->width);
+    return m3v_anim(map_byte((uint16_t)(origin + row * s->width + col)));
+}
+
+static int m3v_limits(int *x0, int *y0, int *x1, int *y1)
+{
+    const Mm3Screen *s = mm3_screen();
+    if (!s->width || !CTX_MAP_H) return 0;
+    *x0 = 0; *y0 = 0; *x1 = s->width * 16; *y1 = CTX_MAP_H * 16;
+    return 1;
+}
+
+const EngVideoOps mm3_video_ops = { m3v_map_tile, m3v_limits };

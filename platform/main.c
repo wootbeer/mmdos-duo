@@ -900,6 +900,8 @@ static void menu_activate(int k)
 static int sel, quit;
 static long max_frames, frame;
 static const char *shot;
+static int selfcheck;                   /* --selfcheck: the Enhanced picture at 1:1 against the Original, every frame */
+static const char *selfcheck_dump;      /* --selfcheck-dump prefix: the first mismatch as two PPMs */
 static Uint64 freq, next;
 static int stick_x, stick_y;            /* the left stick in the settings: -1, 0, 1 */
 
@@ -1040,7 +1042,10 @@ static void present(void)
     int text = !cur || eng_image_text_mode();
     if (!cur) draw_menu(sel);
     else if (text) draw_text(eng_image_text());
-    else eng_image_picture(gfx_rgb);
+    else {
+        eng_image_picture(gfx_rgb);
+        if (selfcheck) eng_scene_check(gfx_rgb, (long)eng_clock_frame(), selfcheck_dump);
+    }
     if (text) scr_picture(text_rgb, 640, 400);
     else scr_picture(gfx_rgb, 320, 200);
     touch_draw(cur != NULL);
@@ -1090,6 +1095,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--ini")) ini = argv[i + 1];
         if (!strcmp(argv[i], "--wav")) wav = argv[i + 1];
         if (!strcmp(argv[i], "--log-context")) log_ctx = argv[i + 1];
+        if (!strcmp(argv[i], "--selfcheck-dump")) { selfcheck = 1; selfcheck_dump = argv[i + 1]; }
     }
     find_games(argc, argv);
     cfg_find(ini);
@@ -1110,6 +1116,7 @@ int main(int argc, char **argv)
 #endif
 
     for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--touch")) touch_on = 1;
+    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--selfcheck")) selfcheck = 1;
     for (int k = 0; k < NGAMES; k++) if (games[k].dir[0]) { sel = k; break; }
 #ifdef __ANDROID__
     /* no games yet (the first start): ask for their folder straight away */
@@ -1145,6 +1152,11 @@ int main(int argc, char **argv)
     }
     smenu_close();                      /* saves changed settings */
     if (max_frames) printf("frames %ld, speaker changes %ld\n", frame, eng_audio_changes);
+    if (selfcheck) {
+        const EngSceneStats *st = eng_scene_stats();
+        printf("selfcheck: frames %ld enhanced %ld fallback %ld mismatched %ld first-mismatch %ld\n",
+               st->frames, st->enhanced, st->fallback, st->mismatched, st->first_mismatch);
+    }
     if (pad) SDL_GameControllerClose(pad);
     aud_close();
     eng_log_close();
