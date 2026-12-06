@@ -5,8 +5,8 @@ The C version is written one routine at a time, at the routine's original addres
 routine is checked against the original in the test rig. Until a whole call tree is in C, the C
 keeps the original interface. Registers are arguments and results, the flags callers test are
 set, and variables stay at their addresses. That lets C and assembly call each other freely.
-Making it plain C (parameters, return values, structs) is a later pass. The assembly in
-`decomp/` is never changed by this work.
+Every routine is converted now; making it plain C (parameters, return values, structs) is the
+pass described in [Plain C](#plain-c) below. The assembly in `decomp/` is never changed by this work.
 
 Where things are
 ----------------
@@ -132,3 +132,134 @@ The verifier can't check a routine that waits for a key: it runs the original wi
 off, so the key never comes. Mark those `nocheck`, keep as much of their work as possible in
 separate routines that it can check, and check the rest by running with `-c` and looking at the
 screens.
+
+Plain C
+-------
+
+The second pass turns the register-style C into plain C: functions with parameters and results,
+structs over the game's data, named constants. Each routine keeps its address and its `@lift`
+entry, so the verifier still checks it against the original, and the timing stays exactly as it
+was. Done so far: MM3's player (`game/mm3/player_move.c`, `player_weapons.c`, with `object.h` and
+`player.h`) and the box routine 8143 in `pickups.c`.
+
+### A routine in two parts
+
+```c
+/* move the object sideways by step: friction, conveyors and moving platforms first, ... */
+Mm3Move obj_move_x(Mm3Obj *o, int16_t step)
+{
+    ...                                     /* plain C: no registers, no flags */
+}
+
+// @lift BBDD near plain=obj_move_x
+/* si = the object, cx = the move: cx = the move made, dh = damage, dl = the wall bit ... */
+void move_x(void)
+{
+    Mm3Obj *o = obj_at(si);
+    ...
+    Mm3Move r = obj_move_x(o, cx);
+    cx = r.move; bx = r.speed; ...         /* the registers and flags the original leaves */
+}
+```
+
+- The **plain function** does the work. It takes what the routine reads as parameters (the object
+  as a pointer, not si) and returns what callers use. It calls other routines' plain functions
+  directly. It does not read or write registers or flags, except to call register code (below).
+- The **wrapper** is the `@lift` function. Its marker names the plain function: `plain=obj_move_x`.
+  It reads the inputs from the registers, calls the plain function, and leaves every register and
+  flag as the original does. Callers that are still register code (`call_asm`, the video drivers'
+  vectors, handler tables, interrupts) reach the routine through it, and the verifier checks it.
+- A plain function can be `static` when only its own file calls it; otherwise its name must be
+  unique across both games (one binary), and it goes in the header.
+- The register names are macros (`ax`, `al`, `dx`, `si`, `di`, `es`, ...). Never use them as names
+  of parameters, fields or variables: `int16_t dx` does not compile.
+
+### What the verifier compares
+
+At the routine's return (`pc_snap_diff` in `rig/pc.c`), the original's machine against the C's:
+
+- all eight registers `ax cx dx bx sp bp si di`, the four segment registers and `ip`;
+- the flags CF and ZF (with `-vf`: CF, ZF, SF, OF and PF; never IF, DF, AF or TF);
+- all of memory (1 MB) except the 4 KB just below the stack pointer;
+- the EGA planes, latches and registers, the timer's divisors and port 61h, the PIC (mask,
+  in service, requests), the keyboard's state, the video mode, DOS memory blocks, the positions
+  of open files, and whether the program has exited.
+
+It does not compare time (`cpu.icount`), nor the stack below `sp`. So a wrapper must leave the
+registers the original leaves even by accident (a loop counter, the last box compared), and the
+plain code must leave memory exactly as the original does (also variables nobody reads again).
+
+### Which wrappers are checked
+
+The verifier only sees a routine when the CPU reaches its address: through `call_asm`,
+`call_far`, `call_vector`, a jump table or an interrupt, while no other check is running (during
+a check, nested routines run as C unchecked; once a routine has had its 100 checks, the routines
+it calls get checked). `RIG_VCOUNT=1 rig/rig ... -v` lists how many calls of each were checked.
+A routine that only plain C calls is never run as a wrapper, so its wrapper is never checked:
+write it to the routine's documented outputs (its comment) and don't spend effort on accidental
+ones. The routines that register code does reach must have exact wrappers. In MM3's player:
+sound_play, map_tile_at, move_x, move_y, set_anim, player_damage, player_update, fire_button,
+shots_update, enemy_touch and 8143 are reached; the others are not.
+
+### Writing an exact wrapper
+
+The plain function's registers are whatever the register code it called left (see below), so:
+
+- registers the original sets *before* its last call into register code, which that code keeps:
+  set them in the wrapper *before* calling the plain function (`move_x` sets ax and di as the
+  original has them when it calls the platform code; that code keeps them, or changes them);
+- registers the original sets after its last call into register code: set them after, from the
+  plain function's result or worked out again from memory (pure reads only, `fire_button`);
+- flags: the same helpers as before (`flags_cmp16(a, b)` and so on) on the same values;
+- a callee's leftovers: a helper that sets what the callee leaves (`sound_regs(n)`: what
+  sound_play leaves for sound n);
+- leftovers from the last turn of a loop: the wrapper runs the loop itself, calling a plain
+  function for one turn, and sets the registers after each turn (`shots_update`, `enemy_touch`);
+- results the wrapper needs that callers don't (which way the scan went, the speed before a
+  stop): put them in the result struct (`Mm3Move`), named for what they are.
+
+### Calls
+
+- Where the original called a routine, call its plain function, by the same name everywhere
+  (also through helpers: `tile_at()` calls `map_index_at()`, the plain BABD). Where the original
+  worked the same thing out in place, do so too (an inline expression), not through the plain
+  function. `tools/c_calls.py` reads `plain=` and counts a call of the plain function from
+  anywhere but its own wrapper as a direct call of the routine, which is what the time table needs:
+  a routine charges the routines its C calls directly (see Time above).
+- Where the C called through `call_asm` (the callee charged its own time), call the plain
+  function inside `CHARGED(wrapper, call)`: `CHARGED(obj_set_box, obj_box_from_frame(s, s->anim));`.
+  It charges the callee's time as the rig does when `call_asm` reaches it, so `-c` runs the same;
+  `c_calls.py` does not count what is inside it. The verifier no longer checks that call on its
+  own (it is part of the caller's check).
+- Register code that is not plain yet: set its inputs right before `call_asm` / `call_vector`, in a
+  small helper with parameters (`obj_draw(o, anim, mode)`, `vid_scroll(x, y)`). What it leaves in
+  the registers stays there, as in the original. If it needs a segment register (es = the map), the
+  wrapper sets it before calling the plain function, as the original does at the start.
+- Check that the direct calls did not change: `python3 tools/c_calls.py mm3` before and after
+  must list the same (a difference is harmless only where the original never makes that call,
+  as gen_costs.py weighs each by the original's count; to be sure, rerun gen_costs.py and see
+  that costs.txt does not change).
+
+### Data
+
+- Structs laid out byte for byte as the game keeps them, over the emulated memory: declare them
+  with `GAME_VIEW` (x86.h: packed, may_alias), assert their size, and get a pointer from the
+  data segment offset: `Mm3Obj *o = obj_at(si)`, back with `obj_off(o)`. Fields that are signed
+  in the game are `int16_t`/`int8_t` (speeds); positions stay `uint16_t` (the game compares them
+  unsigned). The host is little-endian, as the register macros already assume.
+- Single variables: named macros as before, `VS16`/`VS8` (x86.h) for signed ones
+  (`#define move_dx VS16(0x5394)`); tables as function-like macros (`walk_anim(i)`).
+- Other segments: a view from the segment (`mm3_map()`: the map's tables and cells, from
+  `map_seg()`), not from `es`.
+- Constants: `#define` or `enum` with names for bits (`STATE_LADDER`, `TILE_FLOOR`), frames
+  (`ANIM_JUMP`), sounds (`SOUND_HURT`). Raw `V8(0x1234)` and offsets into objects go.
+- MM3's `object.h` is the one object struct; `actors.h`, `level_objects.h` and `player_control.h`
+  still have their own register-era names for the same fields, until their files are converted.
+
+### Checking a converted part
+
+1. `make -C rig` without warnings; `python3 tools/c_calls.py <game>` the same as before.
+2. `tools/verify.sh <game>`: 0 differ on every script (or the same command per script in parallel).
+3. `rig -c -H` on every script: the screen hashes the same as a rig built from the commit before
+   (`TIMING_RIG=` with `tools/timing.py`, or compare the H lines). `RIG_ASM=1`: 0 original instructions.
+4. `make -C client` and the CMake build.

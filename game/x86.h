@@ -57,6 +57,36 @@ typedef uint16_t __attribute__((may_alias, aligned(1))) u16a;
 #define V8(off) (cpu.memory[LIN(game_dseg, (off))])
 #define V16(off) (*(u16a *)&cpu.memory[LIN(game_dseg, (off))])
 #define VPTR(off) (&cpu.memory[LIN(game_dseg, (off))])
+/* signed views, for variables the game treats as signed (speeds, moves) */
+#ifdef _MSC_VER
+typedef int16_t s16a;
+typedef int8_t s8a;
+#else
+typedef int16_t __attribute__((may_alias, aligned(1))) s16a;
+typedef int8_t __attribute__((may_alias)) s8a;
+#endif
+#define VS8(off) (*(s8a *)&cpu.memory[LIN(game_dseg, (off))])
+#define VS16(off) (*(s16a *)&cpu.memory[LIN(game_dseg, (off))])
+
+/* Plain C views of the game's data: a struct laid out byte for byte as the game keeps it, put
+   over the emulated memory (the host is little-endian, as the register macros above assume).
+   Declare it between GAME_VIEW_BEGIN and GAME_VIEW_END with GAME_VIEW after `struct`, check
+   its size with a static assert, and get a pointer to it from the data segment offset (VPTR):
+       GAME_VIEW_BEGIN
+       typedef struct GAME_VIEW { uint16_t x, y; int8_t vx; } Thing;
+       GAME_VIEW_END
+       _Static_assert(sizeof(Thing) == 5, "Thing");
+       static inline Thing *thing_at(uint16_t off) { return (Thing *)VPTR(off); }
+   Packed (no padding, any alignment) and may_alias (it is the same bytes as the uint8_t memory). */
+#ifdef _MSC_VER
+#define GAME_VIEW
+#define GAME_VIEW_BEGIN __pragma(pack(push, 1))
+#define GAME_VIEW_END __pragma(pack(pop))
+#else
+#define GAME_VIEW __attribute__((packed, may_alias))
+#define GAME_VIEW_BEGIN
+#define GAME_VIEW_END
+#endif
 
 /* hardware */
 static inline uint8_t inb(uint16_t p) { return cpu.in8(p); }
@@ -72,6 +102,13 @@ static inline uint16_t pop16(void) { uint16_t v = M16(ss, sp); sp += 2; return v
 void call_asm(uint16_t off);
 /* call a far routine, as "pushf; call far" when pushf is set (chaining to an old interrupt handler) */
 void call_far(uint16_t seg, uint16_t off, int pushf);
+/* a plain C call standing in for call_asm() of a converted routine, with the same time: the
+   routine's charge is made as the rig makes it when call_asm reaches the routine (its pre before,
+   its post after, interrupts taken as they come due), so -c runs exactly as before. W is the
+   routine's @lift function (its wrapper), call the plain C:  CHARGED(platform_push_x, platforms_x(o));
+   tools/c_calls.py does not count what is inside as a direct call (the callee charges itself). */
+void lift_charge(void (*w)(void), int after);
+#define CHARGED(w, call) do { lift_charge(w, 0); call; lift_charge(w, 1); } while (0)
 /* leave by jumping to seg:off (a far jmp to an old interrupt handler); the routine's own return is skipped */
 void jmp_far(uint16_t seg, uint16_t off);
 /* time passes as if n instructions ran (only matters where the hardware is timed by the CPU).
