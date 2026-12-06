@@ -18,6 +18,18 @@ void spk_reset(double now_us);
 void spk_advance(double now_us, long long *first, long long *upto);
 /* sample n's wave (the steps summed) and its note (0: silent) */
 void spk_take(long long n, float *wave, float *note);
+/* the machine time of sample n */
+double spk_time_us(long long n);
+
+/* voices.c: the Enhanced path's voices, driven by the sequencer's events in machine time */
+enum { VEV_START, VEV_NOTE, VEV_PAN, VEV_OFF };
+void seq_reset(void);                   /* sequencer.c: no sound plays (also the voices) */
+void voice_event(double us, int type, int v, int a, int b);
+void voices_reset(void);
+/* sample n of the voices, stereo; *active: one sounds (for the music's ducking) */
+void voices_take(long long n, float *l, float *r, int *active);
+/* the events up to sample n applied, nothing made (the Original path is on) */
+void voices_skip(long long n);
 
 /* effects.c: the options, one sample of the wave (f its note) to left and right, before the
    limiter */
@@ -25,6 +37,9 @@ void fx_setup(void);
 void fx_reverb_check(void);             /* clears the reverb when its setting changed */
 void fx_run(float x, float f, float *l, float *r);
 float fx_limit(float y);                /* never clips */
+/* the same for a stereo input (the Enhanced path's voices): no Soft tone (its instruments
+   take its place) */
+void fx_run_stereo(float xl, float xr, float *l, float *r);
 extern int fx_ready;
 
 /* music.c: n frames of music (stereo floats, interleaved, at full level) added to out, already

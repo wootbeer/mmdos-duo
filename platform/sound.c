@@ -27,6 +27,12 @@ static void aud_configure(void)
     s.music_duck = c->music_duck;
     s.music_mute_jingles = c->music_mute_jingles;
     s.music_fade_ms = c->music_fade_ms;
+    s.enhanced = c->enhanced;
+    s.channels = c->channels;
+    s.instruments = c->instruments;
+    memcpy(s.inst, c->inst, sizeof s.inst);
+    s.chorus = c->chorus;
+    s.positional = c->positional;
     eng_audio_configure(&s);
 }
 
