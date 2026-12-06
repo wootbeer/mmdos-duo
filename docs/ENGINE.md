@@ -11,8 +11,9 @@ Ground rules:
 - **Default is the original.** With default settings the engine gives the same game state at every
   game frame, the same 320x200 picture at every display frame and the same speaker output as the
   reference build (`rig -c`) over every test script.
-- **Enhancements only change what is shown and heard.** None may change game state. The check: with
-  every enhancement on, the state trace is identical to a run with defaults. Gameplay extras like
+- **Enhancements only change what is shown and heard**, with one labelled exception (Widescreen
+  "Wide", below). The check: with every view-only enhancement on, the state trace is identical to a run
+  with defaults. Options that change play are marked as such in the menu and kept out of that gate. Gameplay extras like
   Operation Carnage's (explosions, gore, scorch marks, shake) are out of scope. What fits from that
   port: Display, Widescreen (with the limits below), HUD, screen filters, colour looks, brightness,
   volume per kind of sound, more channels, positional stereo, reverb, bass, accessibility.
@@ -205,7 +206,7 @@ voices with the event-stream self-check, then channels and instruments. P2.f `so
 game. P2.g settings: Look, Smooth scrolling, Interpolation, Sound. *Milestone:* Enhanced = Original at 1:1 on
 every script; the view-only gate passes. *New:* smooth 1-pixel scrolling and sprites, high-refresh
 interpolation, look switching, sharper sprites (xBR/HQ per layer, replacement packs keyed by image hash),
-more channels, instruments, positional stereo, volume per kind, widescreen scenery. *Risks:* driver quirks
+more channels, instruments, positional stereo, volume per kind, widescreen scenery (dimmed sides). *Risks:* driver quirks
 the renderer misses (per-screen fallback); decode before in-place conversion.
 
 **Phase 3: replace the PC with engine services.** P3.a virtual clock in place of PIT, PIC, retrace. P3.b
@@ -221,10 +222,26 @@ machines. P4.b MM1 screens. P4.c drop wrappers and `*_regs`, `call_asm` → dire
 screen and speaker traces match `c-reference` on every script. *New:* save states, rewind, quick restart; a
 web build becomes possible.
 
-**Phase 5: native data where needed (optional).** Larger sprite lists, objects outside the view, native
-asset tables, each with a serializer to the original layout. Widescreen: scenery beyond the 320-pixel view
-(outside the camera limits masked), then simulated-but-culled sprites from a side list. **Not offered:**
-waking enemies outside the original view (that changes play). HUD: Default (4:3 centre) or Edge.
+**Phase 5: native data where needed; widescreen.** Larger sprite lists, objects outside the view, native
+asset tables, each with a serializer to the original layout. Widescreen has three settings:
+
+- **Off** (default): 4:3.
+- **Dimmed sides** (view-only): the map beyond the original 320-pixel view, at full width, with the
+  areas outside the original view dimmed (amount adjustable). Objects the game simulates but the sprite
+  queue culls are drawn there from a side list the tap fills. Enemies wake and leave at the original
+  edges, so play is exactly the original; it passes the view-only gate. Outside the camera limits
+  (room edges, MM3's screen-high scrolls, MM1's overlay screen changes) stays masked.
+- **Wide** (changes play, labelled so): the play area is the full widescreen width. Enemies wake, are
+  culled and are judged on screen against the wider view: the camera's view width in each game's
+  activation and cull tests (MM3's object spawn window from the map and its "on screen" checks; MM1's
+  per-overlay spawn and despawn edges, which are coded per stage), the sprite queue's clip, and the
+  edges where shots vanish. Each such test gets a per-game hook that takes the view width (320 in every
+  other mode), found and converted one by one; until a stage's tests are all hooked, Wide falls back to
+  Dimmed sides in that stage. Checks: with Wide off the state trace is unchanged; with Wide on, a set of
+  wide scripts gets reference traces of its own.
+
+HUD: Default (bars at their 4:3 place) or Edge. Both modes reuse the same rendering; only Wide touches
+game logic.
 
 **Phase 6: shared primitives.** `engine/prims`: map index, tile scans and friction with a per-game
 `TileRules`, the sprite queue with sizes as parameters, frame-end counters, the sound tick; each swapped in
@@ -244,7 +261,9 @@ Enhancements at a glance (all off by default, all view-only)
 | More channels, instruments, envelopes, positional stereo | 2 | the game's single voice stays in its state |
 | Locked 60/70 Hz pacing | 3 | after the P0.d data |
 | Save states, rewind | 4 | |
-| Widescreen: scenery, then culled sprites; HUD placement | 2, 5 | never enemies outside the view |
+| Widescreen: Dimmed sides (scenery + culled sprites, original enemy range) | 2, 5 | view-only |
+| Widescreen: Wide (enemy range widened to the wider view) | 5 | changes play; labelled, off by default |
+| HUD placement | 5 | |
 
 Main risks
 ----------
