@@ -52,6 +52,8 @@ int cga_mode_setup(void)
         e.op = VT_MODE; e.card = VT_CARD_CGA; e.cols = VIEW_COLS; e.rows_v = CGA_VIEW_ROWS; e.lines = 200;
         e.row_bytes = CGA_ROW; e.col_bytes = 4; e.tile_rows_bytes = CGA_TILE_ROWS; e.page_bytes = CGA_PAGE_SIZE;
         vtap(&e);
+        e.op = VT_PALETTE; e.pix = &V8(EGA_PALETTE);    /* EGA's colours, for the Colors option */
+        vtap(&e);
     }
 
     uint16_t page_paras = mm3_screen()->vflags & CGA_SMALL ? 0x498 : 0x930;

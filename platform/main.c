@@ -321,6 +321,12 @@ static void pad_open(void)
  *   color = default   default, vivid, warm, cool, cinematic, muted
  *   brightness = 100  50 to 150
  *   opengl = 1        0 = the plain SDL_Renderer picture (no screen filters)
+ *   renderer = original   enhanced = the picture rebuilt from the game's tiles and sprites
+ *                     (engine/scene.c; screens it cannot rebuild stay Original). With it:
+ *   smooth = 0        1 = the camera and the sprites at 1-pixel steps
+ *   widescreen = 0    1 = 16:9, the map drawn beyond the original view at the sides
+ *   side_dim = 50     the sides' brightness, percent (0 to 100)
+ *   card_colors = own own = the colours of the card the game runs on, ega = EGA's
  *   [sound]
  *   volume = 10       0 to 100
  *   speaker = 0       1 = a small speaker's gentle low pass
@@ -361,6 +367,7 @@ static int pad_back_free = 1;           /* Back opens the settings unless [pad] 
     .enhanced = 0, .channels = 1, .instruments = 0, \
     .inst = { ENG_INST_PULSE25, ENG_INST_SQUARE, ENG_INST_SQUARE, ENG_INST_TRIANGLE, ENG_INST_PULSE12, ENG_INST_SOFT }, \
     .chorus = 0, .positional = 0, \
+    .renderer = 0, .smooth = 0, .wide = 0, .side_dim = 50, .card_colors = 0, \
 }
 const ClientSettings cfg_defaults = CFG_DEFAULTS;
 ClientSettings cfg_now = CFG_DEFAULTS;
@@ -464,6 +471,11 @@ static void config_load(void)
             if (!SDL_strcasecmp(k, "color")) s->look = cfg_pick(v, cfg_look_keys, LOOK_COUNT, 0);
             if (!SDL_strcasecmp(k, "brightness")) s->brightness = cfg_clamp(atoi(v), 50, 150);
             if (!SDL_strcasecmp(k, "opengl")) s->opengl = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "renderer")) s->renderer = !SDL_strcasecmp(v, "enhanced");
+            if (!SDL_strcasecmp(k, "smooth")) s->smooth = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "widescreen")) s->wide = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "side_dim")) s->side_dim = cfg_clamp(atoi(v), 0, 100);
+            if (!SDL_strcasecmp(k, "card_colors")) s->card_colors = !SDL_strcasecmp(v, "ega");
         } else if (!SDL_strcasecmp(sect, "sound")) {
             ClientSettings *s = &cfg_now;
             if (!SDL_strcasecmp(k, "volume")) s->volume = cfg_clamp(atoi(v), 0, 100);
@@ -522,6 +534,11 @@ static int cfg_keys(CfgKey *k)
     CFG_PUT("video", "filter", "%s", cfg_filter_keys[cfg_clamp(s->filter, 0, FILTER_COUNT - 1)]);
     CFG_PUT("video", "color", "%s", cfg_look_keys[cfg_clamp(s->look, 0, LOOK_COUNT - 1)]);
     CFG_PUT("video", "brightness", "%d", s->brightness);
+    CFG_PUT("video", "renderer", "%s", s->renderer ? "enhanced" : "original");
+    CFG_PUT("video", "smooth", "%d", s->smooth);
+    CFG_PUT("video", "widescreen", "%d", s->wide);
+    CFG_PUT("video", "side_dim", "%d", s->side_dim);
+    CFG_PUT("video", "card_colors", "%s", s->card_colors ? "ega" : "own");
     CFG_PUT("sound", "volume", "%d", s->volume);
     CFG_PUT("sound", "speaker", "%d", s->speaker);
     CFG_PUT("sound", "soft", "%d", s->soft);
@@ -1071,6 +1088,22 @@ static void handle_events(void)
 }
 
 /* draw the game list or the game's screen, then wait for the next 60th of a second */
+/* the Enhanced picture (engine/scene.h) into wide_rgb, as the settings say; 0 if the scene
+   cannot rebuild this frame (the Original picture is shown) */
+static uint8_t wide_rgb[(320 + 2 * 160) * 200 * 3];
+static int wide_now;
+static int enhanced_picture(void)
+{
+    EngSceneView v;
+    v.smooth = cfg_now.smooth;
+    v.wide = cfg_now.wide ? scr_wide_sides() : 0;
+    v.dim = cfg_now.side_dim;
+    v.look = cfg_now.card_colors ? VT_CARD_EGA : -1;
+    if (!eng_scene_picture(wide_rgb, &v)) return 0;
+    wide_now = v.wide;
+    return 1;
+}
+
 static void present(void)
 {
     int text = !cur || eng_image_text_mode();
@@ -1081,6 +1114,7 @@ static void present(void)
         if (selfcheck) eng_scene_check(gfx_rgb, (long)eng_clock_frame(), selfcheck_dump);
     }
     if (text) scr_picture(text_rgb, 640, 400);
+    else if (cfg_now.renderer && enhanced_picture()) scr_picture(wide_rgb, 320 + 2 * wide_now, 200);
     else scr_picture(gfx_rgb, 320, 200);
     touch_draw(cur != NULL);
     int w, h;

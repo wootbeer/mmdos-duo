@@ -41,6 +41,11 @@ typedef struct {
     int inst[ENG_KINDS];            /* ENG_INST_* */
     int chorus;         /* a detuned second oscillator on each voice */
     int positional;     /* sounds panned by where their source is on the screen */
+    int renderer;       /* 1: the Enhanced picture, rebuilt from the scene (engine/scene.h), where it can be */
+    int smooth;         /* Enhanced: the camera and sprites at 1-pixel steps */
+    int wide;           /* Enhanced: widescreen (16:9), the map drawn beyond the view at the sides */
+    int side_dim;       /* the sides' brightness, percent */
+    int card_colors;    /* Enhanced: 0 the card's own colours, 1 EGA's */
 } ClientSettings;
 
 extern ClientSettings cfg_now;
@@ -59,7 +64,10 @@ int scr_is_gl(void);
 void scr_output_size(int *w, int *h);   /* drawable pixels */
 /* where the picture goes in a w x h output, as the Display setting says */
 void scr_rect(int w, int h, int *x, int *y, int *vw, int *vh);
-/* clear and draw the emulated screen (rgb: tw x th, 3 bytes a pixel) */
+/* the sides a widescreen picture adds to 320 pixels, for the Aspect setting (16:9) */
+int scr_wide_sides(void);
+/* clear and draw the emulated screen (rgb: tw x th, 3 bytes a pixel; 640 x 400 text, else
+   graphics: 200 lines, 320 pixels or more across) */
 void scr_picture(const uint8_t *rgb, int tw, int th);
 /* finish the frame: the overlay, the screenshot (whole output as shown, filters and
    overlay included) if shot is not NULL, then show it */

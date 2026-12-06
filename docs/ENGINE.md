@@ -291,10 +291,12 @@ Enhancements at a glance (all off by default, all view-only)
 | Screen filters, looks, brightness, display modes | done | |
 | Volume per kind of sound | 1 | table by sound number |
 | Custom music per screen and stage | 1-2 | user's own tracks, ini mapping, loop points, fades, ducking |
-| Smooth (1-pixel) scrolling and sprites | 2 | EGA/CGA move in 4-pixel steps, Tandy 2 |
-| High-refresh interpolation | 2 | |
-| Look independent of the card | 2 | |
-| Sharper sprites (xBR/HQ per layer, replacement packs) | 2 | |
+| Enhanced renderer (rebuilt from the scene, = Original at 1:1) | 2 (done) | see "Phase 2: video"; pictures and menus stay Original |
+| Smooth (1-pixel) scrolling and sprites | 2 (done) | EGA/CGA move in 4-pixel steps |
+| Widescreen, dimmed sides | 2 (done) | the map beyond the view; black past the map's edges |
+| Look independent of the card | 2 (done) | EGA colours for a CGA run |
+| High-refresh interpolation | 2 (to do) | |
+| Sharper sprites (xBR/HQ per layer, replacement packs) | 2 (to do) | |
 | More channels, instruments, envelopes, positional stereo | 2 (done) | the game's single voice stays in its state; see "Phase 2: sound" |
 | Locked 60/70 Hz pacing | 3 | after the P0.d data |
 | Save states, rewind | 4 | |
@@ -514,6 +516,199 @@ scripts with default settings; with every sound option on (Enhanced, 4 channels,
 chorus, positional, stereo, reverb, bass, speaker tone, a kind's volume) the state trace
 (`--state`) equals the default run's on all 99; `tools/reference.py check` 0 of 99 differ;
 `tools/c_calls.py` unchanged; `rig -v` spot checks of both games pass.
+
+Phase 2: video (P2.a-P2.d, P2.g)
+--------------------------------
+
+**The tap.** `game/shared/vtap.h` has one read-only hook, `vtap_hook` (NULL in the rig; the
+engine sets it in `eng_start`). The plain functions of the drivers (MM1 `vdrv_ega.c`,
+`vdrv_cga.c`; MM3 `video_ega.c`, `video_cga_p1.c`, `video_cga_p2.c`, `cga_setup.c`) and the
+shared sprite queue (`sprites.c`) report what they do by its meaning:
+
+| Event | When | What |
+|---|---|---|
+| `VT_MODE`, `VT_PALETTE` | a driver's init | the geometry (tile columns and rows, bytes a row, a tile column, a tile row, a page; the lines shown: MM1 192, MM3 200), the card; EGA's 16 attribute values |
+| `VT_TILE_PIX`, `VT_TILE_MASK` | a tile and its mask loaded | 256 pixels of 0-15, decoded from the file's planes or the load buffer before the driver packs them; the mask as 16 rows of 16 bits |
+| `VT_SPRITE_PIX` | sprite images loaded | each image decoded to indexed pixels (or clear) **before** the driver converts it in place (MM1 5-byte units, MM3 9-byte groups), keyed by segment:offset of its rows |
+| `VT_TILE` | a tile drawn into a page | the page and the byte offset; with its mask |
+| `VT_COPY` | the scroll's page copy | from, to, a tile column / row over; masks too |
+| `VT_SPRITE`, `VT_BAR` | drawn on a page | the image key, page x, y (4-pixel steps), rows from skip, mirrored, behind the masks; the map x; a bar's units and colour |
+| `VT_CULLED` | the queue leaves a sprite out at the side | the image, its map x, y |
+| `VT_SHOW`, `VT_PAN`, `VT_ROWS` | the page shown | EGA: the start address (page, x, y) and the camera, then the panning at the next retrace; CGA copies the page to B800 line by line (`VT_ROWS` after each line) |
+| `VT_FOREIGN` | anything else | pictures, the setup screen, text and the weapon menu drawn on the screen, a cleared page: the page (or the screen) is unknown |
+
+Each tap is made right after the memory it describes is written, so a display frame that ends
+between two writes sees the scene as the screen does (the scroll copy's tap comes before the
+mask copy's time is spent; the bar's panning is a separate event because a frame can end between
+the start address and the panning). The decoders read memory directly, never through the video
+devices (an `M8` of A000 would load the EGA latches). The game, its timing and the verifier are
+untouched: the hook only reads, and `tools/c_calls.py`'s output is unchanged. The client sets
+the hook whatever the settings, so the scene is ready when the Renderer is switched on mid-game.
+
+**The scene** (`engine/scene.c`) keeps each page as a grid of tiles (the tile drawn last in each
+cell, and the tile whose mask the page's mask copy holds), with the sprites, bars and late tiles
+drawn on it in order. A copy moves the grid a tile; cells the copy cannot describe (the edge,
+cells with sprites on them) are unknown until a tile is drawn there. A tile drawn over a sprite
+is kept in the order drawn. When a page is shown its state is the frame on the screen (CGA: the
+lines copied so far, the rest from the frame before). A frame is rebuilt only when every cell it
+needs is known, every sprite image is known and nothing has drawn on the shown page since
+(EGA); otherwise the Original picture is shown, frame by frame.
+
+**Self-check** (`--selfcheck`, `--selfcheck-dump prefix`): every display frame, the frame rebuilt
+at 1:1 (320 across, 4-pixel steps, the card's colours) is compared with the Original path's RGB
+over the lines the game shows (MM1 192: the device model shows the 8 lines below from the next
+page's memory, which the original's CRTC setting hides; MM3 200). Result: **0 mismatched frames
+on all 99 scripts** (table below). Faults it found and that were fixed: the panning a frame
+late; a scroll copy into the shown page in MM1's death frame with the tap after the mask copy's
+time; MM3 redraws overflowing the overlay list.
+
+What falls back to Original, and why:
+
+- Pictures (the titles, the stage select, the "got weapon" and game over pictures, Wily's castle,
+  the endings), the setup screens and the joystick calibration: loaded a row at a time as
+  pixels, not tiles.
+- The weapon menu and the PAUSE and "Exit to DOS?" messages: tiles, bars and sprites drawn
+  straight on the screen.
+- The first frames of a stage while its view is drawn, and a page after anything foreign was
+  drawn on it, until each cell has had a tile again.
+- The Tandy drivers of both games: never used by the games as shipped (the setup screens'
+  Tandy choice runs the CGA driver; `mm1_p1_tandy` patches the start-up call, which only the rig
+  does), so not tapped.
+- Five MM3 scripts (`mm3_loop_ending`, `mm3_loop_exit_select`, `mm3_loop_joystick`,
+  `mm3_loop_wily`, `mm3_p1_joystick`) rely on pokes, which only the rig applies: in the client
+  they stay on a picture, so 0 frames are rebuilt.
+
+**View options** (`EngSceneView`, platform settings "Enhanced video...", `[video]`; all off by
+default and view-only):
+
+- Renderer Enhanced: the rebuilt picture where it can be, else Original.
+- Smooth scrolling: the page drawn from the camera's own x (`VT_SHOW`'s map x), sprites at their
+  map x; the energy bars stay where the game draws them.
+- Widescreen, dimmed sides: 16:9 (53 pixels a side at 4:3, 17 with square pixels). The map
+  beyond the page comes from `GameModule.video` (`map_tile`: the map from the view's top left,
+  animated tiles at their frame as the counters give it, read only; game/mm1/context.c,
+  game/mm3/context.c); `view_limits` gives the map's extent, beyond which the sides are black
+  (both games' cameras stop at the map's edges: MM1 `x_max`, `y_max`; MM3 the map's size).
+  Sprites the queue left out at the sides (`VT_CULLED`) are drawn there. The game is unchanged:
+  it plays as on its 320-pixel screen (what it does not update off the view stays so).
+- Colors: EGA's colours for a game run on the CGA driver (tiles and sprites are decoded in 16
+  colours before the CGA drivers pack them to 4).
+
+Not done (follow-ups): high-refresh interpolation (needs the camera and object positions per
+display frame; the scene has the camera and the sprites' map x only at the frames the game
+draws), sharper per-layer sprites (xBR/HQ on the sprite layer; replacement packs), Tandy.
+
+Checks: `--wav` and `--shot` byte-identical to a client built from `7c1dec1` on all 99 scripts
+with default settings; with every view option on (Enhanced, smooth, widescreen, EGA colours) the
+state trace (`--state`) equals the default run's on all 99; `tools/reference.py check` 0 of 99
+differ; `tools/c_calls.py` unchanged; `tools/check_views.py`, `tools/build.py` match; `rig -v`
+spot checks of both games pass; `make -C rig`, `make -C platform` and the CMake build without
+warnings.
+
+Self-check, every display frame of each script (`--selfcheck`, default settings):
+
+| Script | Frames | Enhanced | Original (fallback) | Mismatched |
+|---|---|---|---|---|
+| `mm1_cga` | 2575 | 487 | 2088 | 0 |
+| `mm1_ega` | 2560 | 651 | 1909 | 0 |
+| `mm1_loop_ending` | 2160 | 1685 | 475 | 0 |
+| `mm1_loop_exit` | 1310 | 835 | 475 | 0 |
+| `mm1_loop_exit_select` | 920 | 446 | 474 | 0 |
+| `mm1_loop_gameover_c` | 1360 | 885 | 475 | 0 |
+| `mm1_loop_gameover_s` | 1560 | 1086 | 474 | 0 |
+| `mm1_loop_select_dyna` | 1360 | 885 | 475 | 0 |
+| `mm1_loop_select_sonic` | 1360 | 885 | 475 | 0 |
+| `mm1_loop_select_volt` | 1360 | 885 | 475 | 0 |
+| `mm1_loop_setup_cga` | 1168 | 487 | 681 | 0 |
+| `mm1_loop_setup_ega` | 1218 | 786 | 432 | 0 |
+| `mm1_loop_setup_esc` | 0 | 0 | 0 | 0 |
+| `mm1_loop_setup_tandy` | 1194 | 487 | 707 | 0 |
+| `mm1_loop_setup_vga` | 1430 | 650 | 780 | 0 |
+| `mm1_loop_weapon_menu` | 1740 | 698 | 1042 | 0 |
+| `mm1_ovl_dyna` | 4830 | 861 | 3969 | 0 |
+| `mm1_ovl_sonic` | 5430 | 1795 | 3635 | 0 |
+| `mm1_ovl_volt` | 4830 | 2187 | 2643 | 0 |
+| `mm1_ovl_wily` | 6830 | 1974 | 4856 | 0 |
+| `mm1_p1_menu_cga` | 1475 | 663 | 812 | 0 |
+| `mm1_p1_menu_ega` | 1460 | 668 | 792 | 0 |
+| `mm1_p1_menu_tandy` | 1430 | 663 | 767 | 0 |
+| `mm1_p1_tandy` | 2530 | 487 | 2043 | 0 |
+| `mm1_p2_blocks` | 2110 | 1636 | 474 | 0 |
+| `mm1_p2_boss` | 2260 | 1785 | 475 | 0 |
+| `mm1_p2_death` | 1660 | 1186 | 474 | 0 |
+| `mm1_p2_drop` | 1260 | 786 | 474 | 0 |
+| `mm1_p2_dyna` | 1260 | 786 | 474 | 0 |
+| `mm1_p2_sonic` | 1260 | 786 | 474 | 0 |
+| `mm1_p2_volt` | 1260 | 786 | 474 | 0 |
+| `mm1_tandy` | 2530 | 487 | 2043 | 0 |
+| `mm1_vga` | 2545 | 651 | 1894 | 0 |
+| `mm3_bitman` | 3192 | 1721 | 1471 | 0 |
+| `mm3_cga` | 2992 | 1527 | 1465 | 0 |
+| `mm3_gap_cga_weapons` | 3592 | 1967 | 1625 | 0 |
+| `mm3_loop_ending` | 3092 | 0 | 3092 | 0 |
+| `mm3_loop_exit_select` | 1592 | 0 | 1592 | 0 |
+| `mm3_loop_exit_setup` | 0 | 0 | 0 | 0 |
+| `mm3_loop_fatal` | 2092 | 621 | 1471 | 0 |
+| `mm3_loop_gameover` | 4692 | 1721 | 2971 | 0 |
+| `mm3_loop_got_weapon` | 3792 | 2321 | 1471 | 0 |
+| `mm3_loop_joystick` | 2702 | 0 | 2702 | 0 |
+| `mm3_loop_quit` | 2692 | 1221 | 1471 | 0 |
+| `mm3_loop_select` | 2692 | 1169 | 1523 | 0 |
+| `mm3_loop_setup` | 2492 | 1119 | 1373 | 0 |
+| `mm3_loop_weapons` | 3542 | 1121 | 2421 | 0 |
+| `mm3_loop_wily` | 4392 | 0 | 4392 | 0 |
+| `mm3_p1_cga_options` | 4492 | 993 | 3499 | 0 |
+| `mm3_p1_death` | 3992 | 1219 | 2773 | 0 |
+| `mm3_p1_joystick` | 1102 | 0 | 1102 | 0 |
+| `mm3_p1_menus` | 3292 | 1621 | 1671 | 0 |
+| `mm3_p1_options` | 3162 | 1701 | 1461 | 0 |
+| `mm3_p1_tandy` | 4492 | 1005 | 3487 | 0 |
+| `mm3_p2_boss_door` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_jumper_a` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_jumper_a_kill` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_jumper_b` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_jumper_b_kill` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_jumper_c` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_jumper_c_kill` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_jumper_d` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_jumper_d_kill` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_rain` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_rain_hurt` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_rain_kill` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_runner` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_runner_kill` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_sprayer` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_sprayer_kill` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_twin` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_boss_twin_kill` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_enemies` | 2790 | 1319 | 1471 | 0 |
+| `mm3_p2_exit_door` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p2_objects` | 3082 | 1611 | 1471 | 0 |
+| `mm3_p3_dropping_boss` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p3_gameover` | 2392 | 921 | 1471 | 0 |
+| `mm3_p3_lobbing_boss` | 2692 | 1221 | 1471 | 0 |
+| `mm3_p3_turret_homing` | 2892 | 1291 | 1601 | 0 |
+| `mm3_p4_bossend` | 1792 | 321 | 1471 | 0 |
+| `mm3_p4_death` | 2092 | 621 | 1471 | 0 |
+| `mm3_p4_hurt` | 1994 | 523 | 1471 | 0 |
+| `mm3_p4_ladder` | 1992 | 521 | 1471 | 0 |
+| `mm3_p4_scroll` | 1892 | 421 | 1471 | 0 |
+| `mm3_p4_slide` | 1900 | 429 | 1471 | 0 |
+| `mm3_p4_weapon1` | 1992 | 521 | 1471 | 0 |
+| `mm3_p4_weapon2` | 1992 | 521 | 1471 | 0 |
+| `mm3_p4_weapon3` | 1992 | 521 | 1471 | 0 |
+| `mm3_p4_weapon4` | 1992 | 521 | 1471 | 0 |
+| `mm3_p4_weapon5` | 1992 | 521 | 1471 | 0 |
+| `mm3_p4_weapon6` | 1992 | 521 | 1471 | 0 |
+| `mm3_p4_wilypart` | 1792 | 321 | 1471 | 0 |
+| `mm3_stage1` | 2992 | 1521 | 1471 | 0 |
+| `mm3_stage2` | 2992 | 1473 | 1519 | 0 |
+| `mm3_stage3` | 2992 | 1459 | 1533 | 0 |
+| `mm3_stage4` | 2992 | 1429 | 1563 | 0 |
+| `mm3_stage5` | 2992 | 1391 | 1601 | 0 |
+| `mm3_stage6` | 2992 | 1368 | 1624 | 0 |
+| `mm3_tandy` | 2962 | 1526 | 1436 | 0 |
+| all 99 | 246323 | 98305 | 148018 | 0 |
 
 Main risks
 ----------
