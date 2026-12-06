@@ -10,6 +10,7 @@
 #include "video.h"
 #include "../shared/sprites.h"
 #include "../shared/screen.h"
+#include "../digest.h"
 
 static Mm3SpriteLists *lists(void) { return mm3_sprites(); }
 _Static_assert(offsetof(Mm3Sprite, shift) == offsetof(ShSprite, shift) && offsetof(Mm3FrameSprite, image_seg) == offsetof(ShFrameSprite, image_seg)
@@ -135,6 +136,7 @@ static uint16_t frame_show_page(void)
 static void frame_finish(void)
 {
     sh_frame_end((ShScreen *)mm3_screen(), sprite_flush, frame_show_page);
+    if (mm3_frame_hook) mm3_frame_hook();           /* the state digest (game/digest.h) */
 }
 
 // @lift B839 near plain=frame_finish

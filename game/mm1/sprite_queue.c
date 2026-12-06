@@ -8,6 +8,7 @@
  * call them with their inputs in the registers. The queue, the frame end and starting a sound
  * are the same as Mega Man 3's: their work is in game/shared/ (sprites.c, screen.c, sound.c). */
 #include "stage_play.h"
+#include "../digest.h"
 
 /* ---- the register code this file calls ---- */
 
@@ -157,6 +158,7 @@ void queue_sprite(void)
 void mm1_frame_end(void)
 {
     sh_frame_end(mm1_sh_screen(), mm1_sprites_draw, vid_present);
+    if (mm1_frame_hook) mm1_frame_hook();           /* the state digest (game/digest.h) */
 }
 
 // @lift 3601 near plain=mm1_frame_end

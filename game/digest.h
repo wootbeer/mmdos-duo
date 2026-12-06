@@ -1,0 +1,34 @@
+/* digest.h - the state digest: the canonical game state at the end of each game frame, as one
+ * hash (docs/ENGINE.md, "State digest"). Each game lists the parts of its memory that make up its
+ * state (game/mm1/digest.c, game/mm3/digest.c): its variables, objects, map and tile tables,
+ * camera and screen state, sprite queue, sound pointer, random seed (and MM1's stage overlay), and
+ * not what the drivers own (tile and sprite buffers, row tables, the sprite being drawn), video
+ * memory, the stack, the LZW table or file buffers. The regions were chosen with RIG_WRITERS
+ * (rig/lift.c, tools/writers.py). The rig writes a trace of digests with -S (rig/main.c), and
+ * tools/statediff.py compares two. */
+#ifndef GAME_DIGEST_H
+#define GAME_DIGEST_H
+#include <stdint.h>
+
+/* a part of the state: seg names the game's segment ("data", "code", "ovl"; "ds", "map"),
+   off is the offset in it, lin where it is now */
+typedef struct { const char *seg; uint16_t off; uint32_t len, lin; } StateRegion;
+#define STATE_REGIONS_MAX 16
+
+/* FNV-1a, 64 bits */
+#define STATE_HASH_INIT 0xCBF29CE484222325ull
+static inline uint64_t state_hash(uint64_t h, const uint8_t *p, uint32_t n)
+{
+    while (n--) h = (h ^ *p++) * 0x100000001B3ull;
+    return h;
+}
+
+/* the regions now (n of them), and the digest over them */
+int mm1_state_regions(StateRegion *r);
+uint64_t mm1_state_digest(void);
+int mm3_state_regions(StateRegion *r);
+uint64_t mm3_state_digest(void);
+/* called at the end of each game frame (mm1_frame_end, MM3's frame_finish) when set */
+extern void (*mm1_frame_hook)(void);
+extern void (*mm3_frame_hook)(void);
+#endif
