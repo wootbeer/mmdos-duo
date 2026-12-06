@@ -5,6 +5,7 @@
  *   engine/clock     time and display frames          engine/image   memory, snapshots, the screen
  *   engine/files     game files in any case           engine/audio   speaker, effects, music, mixer
  *   engine/context   the screen shown, for music      engine/games.c the two GameModules
+ *   engine/scene     the scene tap, the Enhanced picture
  *
  * Phase 1: these are thin interfaces over today's emulated PC (rig/pc.c), and the game owns its
  * loop (run); the clock calls the host from inside it (EngineHost.frame). */
@@ -16,13 +17,13 @@
 #include "image.h"
 #include "files.h"
 #include "context.h"
+#include "scene.h"
 #include "audio/audio.h"
 #include "../game/lift.h"
 
 typedef struct Engine Engine;           /* (one engine, the running one: there is no state to pass yet) */
 typedef struct EngInput EngInput;       /* Phase 4 */
 typedef struct EngTrace EngTrace;
-typedef struct EngVideoOps EngVideoOps; /* Phase 2 */
 
 /* what the platform does for the engine */
 typedef struct EngineHost {
@@ -40,7 +41,7 @@ typedef struct GameModule {
     int  (*step)(const EngInput *in);   /* Phase 4 on: one display frame; NULL until then */
     uint64_t (*digest)(void);           /* the canonical game state (game/digest.h) */
     void (**frame_hook)(void);          /* called at each game frame end, when set */
-    const EngVideoOps *video;           /* Phase 2: its driver's operations (NULL now) */
+    const EngVideoOps *video;           /* the map and the camera's limits, for the Enhanced picture (scene.h) */
     uint16_t sound_lists;               /* where its sound lists are (words, data segment) */
     int nsounds;
     const uint8_t *sound_kinds;         /* ENG_KIND_* of each sound */

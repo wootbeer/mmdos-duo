@@ -24,7 +24,7 @@ const GameModule mm1_module = {
     .id = "mm1", .title = "Mega Man (1990)", .exe = "MM.EXE",
     .digest = mm1_state_digest, .frame_hook = &mm1_frame_hook,
     .sound_lists = 0x0246, .nsounds = 13, .sound_kinds = eng_sound_kinds, .jingles = ENG_JINGLES,
-    .context = &mm1_context_hooks,
+    .context = &mm1_context_hooks, .video = &mm1_video_ops,
     .lifted = mm1_lifted, .nlifted = &mm1_nlifted, .code_para = 0x0FFA, .data_para = 0x0FFA,
 };
 
@@ -32,7 +32,7 @@ const GameModule mm3_module = {
     .id = "mm3", .title = "Mega Man 3: The Robots are Revolting (1992)", .exe = "MM3.EXE",
     .digest = mm3_state_digest, .frame_hook = &mm3_frame_hook,
     .sound_lists = 0x0256, .nsounds = 13, .sound_kinds = eng_sound_kinds, .jingles = ENG_JINGLES,
-    .context = &mm3_context_hooks,
+    .context = &mm3_context_hooks, .video = &mm3_video_ops,
     .lifted = mm3_lifted, .nlifted = &mm3_nlifted, .code_para = 0x0000, .data_para = 0x0000,
 };
 

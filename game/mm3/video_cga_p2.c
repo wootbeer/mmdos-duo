@@ -6,6 +6,7 @@
  * +4980h; the screen at B800 is 320x200, 80 bytes a row, even rows at 0 and odd rows at 2000h.
  * Sprites are a mask byte and a pixel byte for each 4 pixels. */
 #include "video.h"
+#include "../shared/vtap.h"
 
 static Mm3Screen *scr(void) { return mm3_screen(); }
 
@@ -160,6 +161,15 @@ static VideoSprite cga_entry_draw(const Mm3Sprite *q)
     r.src = src;
     r.at = at;
     cga_sprite_put(seg, src, at);
+    if (VTAP_ON && s->cur.page == VSEG_CGA) vtap_foreign(VT_SCREEN);    /* a picture */
+    else if (VTAP_ON) {
+        VtEvent e = { 0 };
+        e.op = VT_SPRITE; e.page = s->cur.page; e.key = (uint32_t)seg << 16 | q->data;
+        e.x = (int16_t)(q->x - (s->cur.x & 0xFFF0)) & ~3; e.y = q->line / 2; e.skip = q->skip; e.rows = d->rows;
+        e.mx = q->x; e.sx = s->cur.x & 0xFFF0;
+        e.flags = ((q->facing & SPR_MIRROR) ? VT_F_MIRROR : 0) | (r.masked ? VT_F_MASK : 0);
+        vtap(&e);
+    }
 done:
     s->vflags &= ~VF_OPAQUE;
     return r;
@@ -246,13 +256,16 @@ static uint16_t cga_page_show(void)
     while ((v = inb(status)) & STATUS_VRETRACE) spend(3);
     cga_last_status = v;
     spend(2 + 4);
+    if (VTAP_ON) vtap_show(page, src % CGA_ROW * 4, src / CGA_ROW, 0, scr()->cur.x, scr()->cur.y);
     for (int k = 0; k < 100; k++) {             /* an even row, then an odd one */
         spend(2);                               /* the time row by row after each copy (rep movsw), */
         vid_copy(page, src, VSEG_CGA, dst, CGA_SCREEN_ROW);    /* so a frame that ends during it */
+        vtap_rows(2 * k + 1);
         spend(41 + 3);                          /* shows what the original's would */
         src += CGA_ROW;
         dst += CGA_SCREEN_ROW + CGA_BANK - CGA_SCREEN_ROW;
         vid_copy(page, src, VSEG_CGA, dst, CGA_SCREEN_ROW);
+        vtap_rows(2 * k + 2);
         spend(41 + 4);
         src += CGA_ROW;
         dst = (uint16_t)(dst + CGA_SCREEN_ROW - CGA_BANK);
@@ -317,6 +330,7 @@ static uint16_t cga_shown_at(uint16_t line, uint16_t col)
 static void cga_tile_put_shown(uint8_t tile, uint16_t line, uint16_t col)
 {
     uint16_t at = cga_shown_at(line, col), src = (uint16_t)(tile * CGA_TILE_BYTES);
+    vtap_foreign(VT_SCREEN);
     for (int k = 0; k < 8; k++, src += 8, at += CGA_SCREEN_ROW) {
         vid_copy(cga_tiles_seg, src, VSEG_CGA, at, 4);                      /* even row */
         vid_copy(cga_tiles_seg, (uint16_t)(src + 4), VSEG_CGA, (uint16_t)(at + CGA_BANK), 4);  /* odd row */
@@ -341,6 +355,7 @@ static void cga_bar_put_shown(uint16_t line, uint16_t col, uint8_t units, uint8_
 {
     (void)colour;
     uint16_t at = (uint16_t)(screen_row_offset(line) + (col << 2) + 3);
+    vtap_foreign(VT_SCREEN);
     SET8(VSEG_CGA, at, 0);
     SET8(VSEG_CGA, (uint16_t)(at + 1), 0);
     at += CGA_BANK - CGA_SCREEN_ROW;            /* the odd row above */
@@ -401,6 +416,7 @@ void cga_draw_sprite_shown(void)
 static void cga_page_clear(void)
 {
     uint16_t seg = scr()->cur.page;
+    vtap_foreign(seg);
     for (uint16_t at = 0; at < 2 * 0x20D0; at += 2) SET16(seg, at, 0x5555);
 }
 

@@ -13,6 +13,9 @@
  * a second (not dying) is paused. */
 #include "menus.h"
 #include "../../engine/context.h"
+#include "../../engine/scene.h"
+#define TILE_ANIM_ALT   0x10            /* Mm1Tiles.kind, as vdrv.h has them */
+#define TILE_ANIM_CYCLE 0x20
 
 #define CTX_FILE_NAME       V16(0x1222)     /* file_name_off: the last file loaded */
 #define CTX_SOUND_PTR       0x0260          /* sound_ptr */
@@ -108,3 +111,40 @@ static int mm1_ctx_sound_now(void)
 const EngContextHooks mm1_context_hooks = {
     mm1_ctx_reset, mm1_ctx_routine, mm1_ctx_game_frame, mm1_ctx_frame, mm1_ctx_sound_now,
 };
+
+/* ---- the map and the camera's limits, for the Enhanced picture's wide sides (engine/scene.h).
+   Read-only like the rest: they read the map, the tile kinds and the counters. ---- */
+
+/* the tile an animated tile shows now (what vdrv_anim_tile draws when its time comes; between
+   its times the counters still give the frame it drew last) */
+static int m1v_anim(uint8_t tile)
+{
+    const Mm1Screen *s = mm1_screen();
+    uint8_t kind = mm1_tiles()->kind[tile], f;
+    if (kind & TILE_ANIM_ALT) {
+        f = (uint8_t)((s->tick >> ((kind & 3) * 2)) + (kind >> 2));
+        f &= (kind & TILE_ANIM_CYCLE) && (f & 3) != 3 ? 3 : 1;
+    } else if (kind & TILE_ANIM_CYCLE) {
+        f = (uint8_t)(((kind >> 2) & 3) + s->phase[kind & 3]);
+        if (f >= 3) f -= 3;
+    } else return tile;
+    return (uint8_t)(tile + f);
+}
+
+static int m1v_map_tile(int col, int row)
+{
+    const Mm1Screen *s = mm1_screen();
+    if (col < 0 || row < 0 || col >= s->width || row >= s->height || row >= 200) return -1;
+    return m1v_anim(map_cell(map_row_start(row) + col));
+}
+
+/* the map: the camera stops at its edges (x_max, y_max) */
+static int m1v_limits(int *x0, int *y0, int *x1, int *y1)
+{
+    const Mm1Screen *s = mm1_screen();
+    if (!s->width || !s->height) return 0;
+    *x0 = 0; *y0 = 0; *x1 = s->width * 16; *y1 = s->height * 16;
+    return 1;
+}
+
+const EngVideoOps mm1_video_ops = { m1v_map_tile, m1v_limits };

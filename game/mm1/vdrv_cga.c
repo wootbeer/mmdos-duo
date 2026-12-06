@@ -11,6 +11,7 @@
  * code. All the routines are reached through the game's table, so the wrappers are exact; this
  * driver leaves more of what came in (dx, ah) than the EGA one, and the wrappers keep it. */
 #include "vdrv.h"
+#include "../shared/vtap.h"
 
 #define ROW             0x54            /* bytes a row */
 #define TILE_ROWS       (16 * ROW)
@@ -36,6 +37,7 @@ static uint16_t cga_pixels(uint8_t p0, uint8_t p1)
 static void cga_row_load(void)
 {
     uint16_t buf = scr()->shown.mem, at = load_ptr;
+    vtap_foreign(buf);
     for (int i = 0; i < 40; i++) {
         uint16_t px = cga_pixels(V8(file_buf + i), V8(file_buf + 40 + i));
         SET8(buf, at++, (uint8_t)(px >> 8));
@@ -68,6 +70,7 @@ void cga_load_row(void)
 static void cga_sprite_prep(uint16_t seg)
 {
     uint16_t n = load_units;
+    vtap_sprite_units(seg, load_ptr, load_cols_w, load_rows_w);
     spend(12 + 90 * (n ? n : 0x10000));
     uint16_t src = load_ptr, dst = src;
     SET8(seg, (uint16_t)(src - 5), (uint8_t)(M8(seg, (uint16_t)(src - 5)) << 1));   /* the header's cols: now bytes a row */
@@ -98,6 +101,7 @@ void cga_prep_sprite(void)
 /* a tile from file_buf (rows of planes 0 and 1, 2 bytes each) to the data segment at 190h + at */
 static uint16_t cga_tile_load(uint16_t at)
 {
+    vtap_tile_planar(at / TILE_BYTES, &V8(file_buf));
     for (int r = 0; r < 16; r++) {
         uint16_t p0 = (uint16_t)(V8(file_buf + r * 8) << 8 | V8(file_buf + r * 8 + 1));
         uint16_t p1 = (uint16_t)(V8(file_buf + r * 8 + 2) << 8 | V8(file_buf + r * 8 + 3));
@@ -134,6 +138,7 @@ void cga_load_tile(void)
 /* a tile's mask from file_buf to the data segment at 4190h + at, as bit pairs */
 static uint16_t cga_mask_load(uint16_t at)
 {
+    vtap_tile_mask(at / TILE_BYTES, &V8(file_buf));
     for (int i = 0; i < 32; i++) {
         uint16_t m = mask_pairs(V8(file_buf + i)), to = (uint16_t)(cga_tile_masks + at + 2 * i);
         D8(to) = (uint8_t)(m >> 8); D8((uint16_t)(to + 1)) = (uint8_t)m;
@@ -161,6 +166,7 @@ static void cga_tile_draw(uint16_t buf, uint8_t tile, uint16_t at)
 {
     uint16_t src = (uint16_t)(tile * TILE_BYTES + cga_tiles);
     int masked = !(scr()->vflags & VF_NO_MASKING);
+    uint16_t at0 = at;
     spend(11 + 16 * (masked ? 8 : 4));
     for (int r = 0; r < 16; r++, src += 4, at += ROW) {
         if (masked) {
@@ -169,6 +175,7 @@ static void cga_tile_draw(uint16_t buf, uint8_t tile, uint16_t at)
         }
         for (int i = 0; i < 4; i++) SET8(buf, (uint16_t)(at + i), D8((uint16_t)(src + i)));
     }
+    vtap_tile(buf, at0, tile, masked);
 }
 
 /* what drawing a tile leaves in ax: its mask's last word, or (no masking) the tile * 64 */
@@ -239,6 +246,8 @@ static void cga_scroll_by(int16_t right, int16_t down)
     vdrv_scroll_track(right, down, 4, TILE_ROWS);
     spend(51 + scroll_track_insns(s->edges) + s->copy_count);
     vid_copy(s->shown.mem, s->copy_from, s->back.mem, s->copy_to, s->copy_count);
+    vtap_copy(s->shown.mem, s->back.mem, (s->edges & 1) ? 1 : (s->edges & 2) ? -1 : 0,
+              (s->edges & 4) ? 1 : (s->edges & 8) ? -1 : 0, !(s->vflags & VF_NO_MASKING));
     if (!(s->vflags & VF_NO_MASKING)) {
         spend(8 + s->copy_count);
         vid_copy(s->shown.mem, (uint16_t)(s->copy_from + PAGE_SIZE), s->back.mem, (uint16_t)(s->copy_to + PAGE_SIZE), s->copy_count);
@@ -296,6 +305,11 @@ static void cga_bar_draw(uint16_t x, uint8_t filled, uint8_t colour)
 {
     (void)colour;
     uint16_t buf = scr()->shown.mem, at = cga_bar_at(x);
+    if (VTAP_ON) {
+        VtEvent e = { 0 };
+        e.op = VT_BAR; e.page = buf; e.x = at % ROW * 4; e.y = at / ROW; e.units = filled; e.colour = 3;
+        vtap(&e);
+    }
     SET8(buf, at, 0);
     SET8(buf, (uint16_t)(at + 1), 0);
     at -= ROW;
@@ -419,6 +433,14 @@ static VdrvSprite cga_sprite_draw(const Mm1Sprite *q)
     r.drawn = 1; r.src = src; r.at = at; r.over = over;
     r.masked = !(s->vflags & (VF_NO_MASKING | VF_OPAQUE));
     cga_sprite_blit(seg, src, s->shown.mem, at);
+    if (VTAP_ON) {
+        VtEvent e = { 0 };
+        e.op = VT_SPRITE; e.page = s->shown.mem; e.key = (uint32_t)seg << 16 | q->data;
+        e.x = (int16_t)(q->x - (s->shown.x & 0xFFF0)) & ~3; e.y = q->line / 2; e.skip = q->skip; e.rows = d->rows;
+        e.mx = q->x; e.sx = s->shown.x & 0xFFF0;
+        e.flags = ((q->facing & SPR_MIRROR) ? VT_F_MIRROR : 0) | (r.masked ? VT_F_MASK : 0);
+        vtap(&e);
+    }
 done:
     s->vflags &= ~VF_OPAQUE;
     return r;
@@ -462,11 +484,14 @@ void cga_sprite(void)
 static void cga_copy_screen(uint16_t buf, uint16_t src, int timed)
 {
     uint16_t at = 0;
+    if (VTAP_ON) vtap_show(buf, src % ROW * 4, src / ROW, 0, scr()->shown.x, scr()->shown.y);
     for (int r = 0; r < 96; r++, src += 2 * (SCREEN_ROW + 4), at += SCREEN_ROW) {
         if (timed) spend(2);
         vid_copy(buf, src, VSEG_CGA, at, SCREEN_ROW);
+        vtap_rows(2 * r + 1);
         if (timed) spend(41 + 3);                   /* rep movsw, add, add, mov */
         vid_copy(buf, (uint16_t)(src + SCREEN_ROW + 4), VSEG_CGA, (uint16_t)(at + CGA_BANK), SCREEN_ROW);
+        vtap_rows(2 * r + 2);
         if (timed) spend(41 + 4);                   /* rep movsw, add, sub, mov, loop */
     }
 }
@@ -542,6 +567,7 @@ static uint16_t cga_screen_at(uint16_t line, uint16_t col)
 static void cga_screen_tile_put(uint8_t tile, uint16_t line, uint16_t col)
 {
     uint16_t at = cga_screen_at(line, col), src = (uint16_t)(tile * TILE_BYTES + cga_tiles);
+    vtap_foreign(VT_SCREEN);
     for (int r = 0; r < 8; r++, src += 8, at += SCREEN_ROW) {     /* two rows: one in each bank */
         for (int i = 0; i < 4; i++) SET8(VSEG_CGA, (uint16_t)(at + i), D8((uint16_t)(src + i)));
         for (int i = 0; i < 4; i++) SET8(VSEG_CGA, (uint16_t)(at + CGA_BANK + i), D8((uint16_t)(src + 4 + i)));
@@ -565,6 +591,7 @@ static void cga_screen_bar_put(uint16_t line, uint16_t col, uint8_t filled, uint
 {
     (void)colour;
     uint16_t at = (uint16_t)(cga_screen_at(line, col) + 1);
+    vtap_foreign(VT_SCREEN);
     SET8(VSEG_CGA, at, 0);
     SET8(VSEG_CGA, (uint16_t)(at + 1), 0);
     at += CGA_BANK - SCREEN_ROW;
@@ -621,6 +648,7 @@ static void cga_screen_clear(void)
     s->shown.x = 0;
     s->shown.y = 0;
     s->shown.mem = buf_seg(0);
+    vtap_foreign(s->shown.mem);
     for (uint16_t at = 0; at < PAGE_SIZE; at++) SET8(s->shown.mem, at, 0x55);
 }
 
@@ -693,6 +721,12 @@ static int cga_mode_init(void)
     s->shown.mem = buf_seg(0);
     s->back.mem = buf_seg(1);
     vdrv_install(cga_entries);
+    if (VTAP_ON) {
+        VtEvent e = { 0 };
+        e.op = VT_MODE; e.card = VT_CARD_CGA; e.cols = VIEW_COLS; e.rows_v = VIEW_ROWS; e.lines = 192;
+        e.row_bytes = ROW; e.col_bytes = 4; e.tile_rows_bytes = TILE_ROWS; e.page_bytes = PAGE_SIZE;
+        vtap(&e);
+    }
     return 1;
 }
 
