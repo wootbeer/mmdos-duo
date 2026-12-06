@@ -1,386 +1,421 @@
 /* player_weapons.c - Mega Man 3: firing the Mega Buster and the six weapons, moving the
- * shots, shots breaking blocks, items, and enemies touching the player or being shot. */
-#include "player_control.h"
+ * shots, shots breaking blocks, items, and enemies touching the player or being shot.
+ *
+ * Plain C, with @lift wrappers for register code (see player_move.c). Where what the original
+ * leaves in the registers comes from the last turn of a loop (the shots), the wrapper runs the
+ * loop itself, a plain call a turn, and sets the registers after each as the original does. */
+#include "player.h"
 
-/* set up shot s: physics, animation, facing, speed, at (dx, cx) */
-static void shot_place(uint16_t s, uint8_t phys, uint16_t anim, uint8_t facing, uint16_t vx, uint16_t vy)
+/* ---- firing ---- */
+
+/* the weapons: the energy a shot costs, three shots at once (and their y speeds), the shot's
+   phys bits and animation */
+typedef struct { uint8_t cost, three, phys; uint16_t anim; int16_t vy[3]; } Weapon;
+static const Weapon weapons[7] = {
+    { 0, 0, 0, ANIM_BUSTER, { 0 } },            /* the Mega Buster: any free slot, free */
+    { 3, 0, 0, ANIM_SHOT1, { 0 } },
+    { 3, 0, 0, ANIM_SHOT2, { 0 } },             /* swings back and forth */
+    { 2, 1, PHYS_GRAVITY, ANIM_SHOT3, { -6, -3, 0 } },     /* three, falling */
+    { 2, 0, 0, ANIM_SHOT4, { 0 } },
+    { 4, 1, 0, ANIM_SHOT5, { 0, -2, -4 } },     /* three, spreading up */
+    { 2, 0, 0, ANIM_SHOT6, { 0 } },
+};
+static int weapon_index(void) { return weapon < 6 ? weapon : 6; }
+
+/* where a shot leaves the player (from his hot spot): 18h in front, at the gun's height for
+   what he is doing; and its speed, 12 his way */
+typedef struct { int16_t speed, x, y; } Gun;
+static Gun gun_of(const Mm3Obj *p)
 {
-    OB(s, O_FLAGS) |= FL_ACTIVE;
-    OB(s, O_PHYS) = phys;
-    OB(s, O_FACING) = facing;
-    OW(s, O_ANIM) = anim;
-    OW(s, O_VX) = vx;
-    OW(s, O_VY) = vy;
-    OW(s, O_Y) = cx;
-    OW(s, O_X) = dx;
+    Gun g = { 0xC, 0x18, -5 };
+    if (p->state & STATE_AIR) g.y = -5;
+    else if (p->state & STATE_ON_LADDER) g.y = -8;
+    else if (p->state & STATE_SLIDE) g.y = 9;
+    if (p->facing & 0x80) { g.speed = -g.speed; g.x = -g.x; }
+    return g;
 }
 
-/* the box of shot s from its animation, as 8143 does */
-static void shot_box(uint16_t s)
+/* a single shot's speed for weapon w */
+static int16_t shot_speed(int w, int16_t speed)
 {
-    si = s;
-    di = OW(si, O_ANIM);
-    call_asm(0x8143);
+    return w == 1 ? speed >> 1 : w == 2 ? (speed >> 3) * 2 : speed;
 }
 
-/* fire one shot from slot s (si = the player) */
-static void fire_one(uint16_t s, uint8_t phys, uint16_t anim, uint16_t vx)
+static void shot_launch(Mm3Obj *s, const Weapon *wp, uint16_t x, uint16_t y, int16_t vx, int16_t vy)
 {
-    cx += OW(si, O_Y);
-    dx += OW(si, O_X);
-    shot_place(s, phys, anim, bh, vx, 0);
+    s->flags |= OBJ_ACTIVE;
+    s->phys = wp->phys;
+    s->facing = vx < 0 ? 0xFF : 0;
+    s->anim = wp->anim;
+    s->vx = vx;
+    s->vy = vy;
+    s->y = y;
+    s->x = x;
 }
 
-/* fire three shots at once, the second and third slower by a quarter each, rising by
-   vy1/vy2/vy3; uses all three slots */
-static void fire_three(uint8_t phys, uint16_t anim, uint16_t vy1, uint16_t vy2, uint16_t vy3)
+/* the shot's box from its animation (the routine 8143, charged as when the original calls it) */
+static void shot_box(Mm3Obj *s)
 {
-    uint8_t facing = bh;
-    ax = sar16(bx, 2);
-    cx += OW(si, O_Y);
-    dx += OW(si, O_X);
-    shot_place(SHOT0, phys, anim, facing, bx, vy1);
-    bx -= ax;
-    shot_place(SHOT0 + OBJ_SIZE, phys, anim, facing, bx, vy2);
-    bx -= ax;
-    shot_place(SHOT0 + 2 * OBJ_SIZE, phys, anim, facing, bx, vy3);
-    for (int k = 0; k < 3; k++) OB(SHOT0 + k * OBJ_SIZE, O_STEP) = 6;
-    for (int k = 0; k < 3; k++) shot_box(SHOT0 + k * OBJ_SIZE);
+    CHARGED(obj_set_box, obj_box_from_frame(s, s->anim));
 }
 
-/* weapon w needs the first slot free (di) and this much energy; flags as the failed test */
-static int can_fire(int w, uint8_t cost)
+enum { SHOT_NO_ROOM = 0, SHOT_FIRED = 1, SHOT_NO_ENERGY = -1 };
+
+/* fire the current weapon from the player into shot slot k (a free one). The weapons other
+   than the Mega Buster need the first slot (the three-shot ones all three) and energy */
+static int weapon_shoot(Mm3Obj *p, int k)
 {
-    flags_cmp16(di, SHOT0);
-    if (di != SHOT0) return 0;
-    flags_cmp8(weapon_energy(w - 1), cost);
-    if (weapon_energy(w - 1) < cost) return 0;
-    weapon_energy(w - 1) -= cost;
-    return 1;
+    int w = weapon_index();
+    const Weapon *wp = &weapons[w];
+    if (w != 0) {
+        if (k != 0) return SHOT_NO_ROOM;
+        if (wp->three && ((shot_obj(1)->flags & OBJ_ACTIVE) || (shot_obj(2)->flags & OBJ_ACTIVE))) return SHOT_NO_ROOM;
+        if (weapon_energy(w) < wp->cost) return SHOT_NO_ENERGY;
+        weapon_energy(w) -= wp->cost;
+    }
+    Gun g = gun_of(p);
+    uint16_t x = p->x + g.x, y = p->y + g.y;
+    if (wp->three) {                        /* each a quarter slower than the one before */
+        int16_t slower = g.speed >> 2;
+        for (int i = 0; i < 3; i++) shot_launch(shot_obj(i), wp, x, y, (int16_t)(g.speed - i * slower), wp->vy[i]);
+        for (int i = 0; i < 3; i++) shot_obj(i)->step = 6;
+        for (int i = 0; i < 3; i++) shot_box(shot_obj(i));
+    } else {
+        Mm3Obj *s = shot_obj(k);
+        shot_launch(s, wp, x, y, shot_speed(w, g.speed), 0);
+        if (w == 2) { s->swing = s->vx; s->step = 6; s->count = 2; }
+        shot_box(s);
+    }
+    sound_start(SOUND_SHOT);
+    return SHOT_FIRED;
 }
 
-/* a three-shot weapon needs all three slots free */
-static int can_fire_three(int w, uint8_t cost)
-{
-    flags_cmp16(di, SHOT0);
-    if (di != SHOT0) return 0;
-    set_cf(0); set_zf(0);
-    if (OB(SHOT0 + OBJ_SIZE, O_FLAGS) & FL_ACTIVE) return 0;
-    if (OB(SHOT0 + 2 * OBJ_SIZE, O_FLAGS) & FL_ACTIVE) return 0;
-    flags_cmp8(weapon_energy(w - 1), cost);
-    if (weapon_energy(w - 1) < cost) return 0;
-    weapon_energy(w - 1) -= cost;
-    return 1;
-}
-
-// @lift C485 near
-/* fire the current weapon from the player (si) into the free shot slot di */
+// @lift C485 near plain=weapon_shoot
+/* si = the player, di = the free shot slot */
 void weapon_fire(void)
 {
-    uint16_t state = OW(si, O_STATE);
-    bx = 0xC;                               /* speed */
-    dx = 0x18;                              /* in front of the player */
-    if (state & 0x1F) cx = (uint16_t)-5;    /* height of the gun: in the air */
-    else if (state & ST_LADDER) cx = (uint16_t)-8;
-    else if (state & ST_SLIDE) cx = 9;
-    else cx = (uint16_t)-5;
-    if (OB(si, O_FACING) & 0x80) { bx = -bx; dx = -dx; }
-
-    int w = weapon < 6 ? weapon : 6;
-    ax = weapon < 6 ? (uint16_t)-1 : weapon - 6;   /* what the original's count down leaves */
-    switch (w) {
-    case 0:                                 /* Mega Buster: any free slot */
-        fire_one(di, 0, 0xCD1, bx);
-        shot_box(di);
-        break;
-    case 1:
-        if (!can_fire(w, 3)) return;
-        bx = sar16(bx, 1);
-        fire_one(SHOT0, 0, 0xBC3, bx);
-        shot_box(di);
-        break;
-    case 2:                                 /* swings back and forth */
-        if (!can_fire(w, 3)) return;
-        bx = (uint16_t)(sar16(bx, 3) << 1);
-        fire_one(SHOT0, 0, 0xBE7, bx);
-        OW(SHOT0, O_SPEED) = bx;
-        OB(SHOT0, O_STEP) = 6;
-        OB(SHOT0, O_COUNT) = 2;
-        shot_box(di);
-        break;
-    case 3:                                 /* three, falling */
-        if (!can_fire_three(w, 2)) return;
-        fire_three(4, 0xC1D, (uint16_t)-6, (uint16_t)-3, 0);
-        break;
-    case 4:
-        if (!can_fire(w, 2)) return;
-        fire_one(SHOT0, 0, 0xC53, bx);
-        shot_box(di);
-        break;
-    case 5:                                 /* three, spreading up */
-        if (!can_fire_three(w, 4)) return;
-        fire_three(0, 0xC77, 0, (uint16_t)-2, (uint16_t)-4);
-        break;
-    default:
-        if (!can_fire(w, 2)) return;
-        fire_one(SHOT0, 0, 0xCAD, bx);
-        shot_box(di);
-        break;
-    }
-    ax = 1;
-    sound_play();
+    weapon_shoot(obj_at(si), (di - SHOT0) / OBJ_SIZE);
 }
 
-// @lift C816 near
-/* Space pressed: fire into the first free shot slot (not while pushed back by a hit) */
+/* the first free shot slot, SHOTS if none */
+static int free_shot(void)
+{
+    int k = 0;
+    while (k < SHOTS && (shot_obj(k)->flags & OBJ_ACTIVE)) k++;
+    return k;
+}
+
+/* fire pressed: fire into the first free shot slot (not while pushed back by a hit).
+   SHOT_FIRED, or why not */
+int fire_pressed(void)
+{
+    if (!(input_bits & INPUT_FIRE_PRESSED)) return SHOT_NO_ROOM;
+    input_bits &= ~INPUT_FIRE_PRESSED;
+    Mm3Obj *p = player_obj();
+    if ((p->flags & OBJ_HURT) && !(p->timer & 0x10)) return SHOT_NO_ROOM;
+    int k = free_shot();
+    return k < SHOTS ? weapon_shoot(p, k) : SHOT_NO_ROOM;
+}
+
+// @lift C816 near plain=fire_pressed
+/* as the original leaves the registers: es = si = the map segment if fire was not pressed
+   (or the player is pushed back); else si = the player, di = the slot (DEBRIS: none free), bx =
+   the speed, dx, cx = the shot's place (from the player, if it did not fire); after a shot si,
+   di = the last shot boxed and its frame, ax as sound_play leaves it */
 void fire_button(void)
 {
-    si = map_seg();
-    es = si;
-    set_cf(0); set_zf(!(input_bits & 0x80));
-    if (!(input_bits & 0x80)) return;
-    input_bits &= 0x7F;
-    if (OB(PLAYER, O_FLAGS) & FL_HURT) {
-        set_cf(0); set_zf(!(OB(PLAYER, O_TIMER) & 0x10));
-        if (!(OB(PLAYER, O_TIMER) & 0x10)) return;
-    }
+    Mm3Obj *p = player_obj();
+    int pressed = input_bits & INPUT_FIRE_PRESSED;
+    int pushed = (p->flags & OBJ_HURT) && !(p->timer & 0x10);
+    int k = free_shot(), w = weapon_index();
+    Gun g = gun_of(p);
+    es = map_seg();
+    int r = fire_pressed();
+    if (!pressed || pushed) { si = es; set_cf(0); set_zf(1); return; }
     si = PLAYER;
-    for (di = SHOT0; di <= SHOT_LAST; di += OBJ_SIZE)
-        if (!(OB(di, O_FLAGS) & FL_ACTIVE)) { weapon_fire(); return; }
-    set_cf(0); set_zf(0);
+    if (k == SHOTS) { di = DEBRIS; set_cf(0); set_zf(0); return; }
+    di = obj_off(shot_obj(k));
+    ax = weapon < 6 ? 0xFFFF : weapon - 6;  /* what its count down to the weapon leaves */
+    if (r != SHOT_FIRED) {
+        bx = (uint16_t)g.speed; dx = (uint16_t)g.x; cx = (uint16_t)g.y;
+        set_cf(r == SHOT_NO_ENERGY); set_zf(0);
+        return;
+    }
+    dx = p->x + g.x; cx = p->y + g.y;
+    if (weapons[w].three) { bx = (uint16_t)(g.speed - 2 * (g.speed >> 2)); k = 2; }
+    else bx = (uint16_t)shot_speed(w, g.speed);
+    si = obj_off(shot_obj(k)); di = shot_obj(k)->anim;
+    sound_regs(SOUND_SHOT);
+    set_cf(0); set_zf(!sound_on);
 }
 
-// @lift C850 near
-/* a block breaks: five pieces fly out from the shot's place (si) for 1Ch frames
-   - not reached by the tests */
+/* ---- the shots ---- */
+
+/* a block breaks: five pieces fly out from (x, y) for 1Ch frames - not reached by the tests */
+static void debris_burst(uint16_t x, uint16_t y)
+{
+    static const uint8_t kind[DEBRIS_PIECES] = { 0x0B, 0x0D, 0x0F, 0x11, 0x13 };
+    static const int16_t vx[DEBRIS_PIECES] = { 5, -15, 12, -12, 10 };
+    static const int16_t vy[DEBRIS_PIECES] = { -5, -7, 4, 14, -3 };
+    /* pieces 0, 2 left of the block, 1, 3 right; 0, 3 above, 1, 2 below; 4 on it */
+    static const int8_t off_x[DEBRIS_PIECES] = { -5, 5, -5, 5, 0 }, off_y[DEBRIS_PIECES] = { -5, 5, 5, -5, 0 };
+    block_debris_on = 0x1C;
+    for (int k = 0; k < DEBRIS_PIECES; k++) {
+        Mm3Obj *d = debris_obj(k);
+        d->flags = OBJ_ACTIVE;
+        d->phys = kind[k];
+        d->damage = 1;
+        d->piece_vx = vx[k];
+        d->piece_vy = vy[k];
+        d->x = x + off_x[k];
+        d->y = y + off_y[k];
+    }
+    Mm3Obj *big = debris_obj(4);            /* the last piece is big: 27h across around the block */
+    big->left = x - 0x14; big->right = x + 0x13;
+    big->top = y - 0x14; big->bottom = y + 0x13;
+    sound_start(SOUND_BLOCK_BREAKS);
+}
+
+// @lift C850 near plain=debris_burst
+/* si = the shot */
 void block_debris(void)
 {
-    static const uint8_t kind[5] = { 0x0B, 0x0D, 0x0F, 0x11, 0x13 };
-    static const uint16_t vx[5] = { 5, 0xFFF1, 0xC, 0xFFF4, 0xA };
-    static const uint16_t vy[5] = { 0xFFFB, 0xFFF9, 4, 0xE, 0xFFFD };
-    block_debris_on = 0x1C;
-    for (int k = 0; k < 5; k++) {
-        uint16_t o = DEBRIS + k * OBJ_SIZE;
-        OB(o, O_FLAGS) = 0x80;
-        OB(o, O_PHYS) = kind[k];
-        OB(o, O_DAMAGE) = 1;
-        OW(o, 0x1C) = vx[k];                /* the pieces' own speed fields */
-        OW(o, 0x1E) = vy[k];
-    }
-    /* positions: pieces 0, 2 left of the block, 1, 3 right; 0, 3 above, 1, 2 below */
-    uint16_t x = OW(si, O_X), y = OW(si, O_Y);
-    uint16_t last = DEBRIS + 4 * OBJ_SIZE;
-    OW(last, O_X) = x;
-    OW(DEBRIS, O_X) = x - 5;
-    OW(DEBRIS + 2 * OBJ_SIZE, O_X) = x - 5;
-    OW(DEBRIS + OBJ_SIZE, O_X) = x + 5;
-    OW(DEBRIS + 3 * OBJ_SIZE, O_X) = x + 5;
-    OW(last, O_Y) = y;
-    OW(DEBRIS, O_Y) = y - 5;
-    OW(DEBRIS + 3 * OBJ_SIZE, O_Y) = y - 5;
-    OW(DEBRIS + OBJ_SIZE, O_Y) = y + 5;
-    OW(DEBRIS + 2 * OBJ_SIZE, O_Y) = y + 5;
-    /* the last piece is big: its box is 27h wide and high around the block */
-    OW(last, O_LEFT) = x - 0x14;
-    OW(last, O_RIGHT) = x + 0x13;
-    OW(last, O_TOP) = y - 0x14;
-    OW(last, O_BOTTOM) = y + 0x13;
-    ax = 9;
-    sound_play();
+    debris_burst(obj_at(si)->x, obj_at(si)->y);
 }
 
-// @lift C921 near
-/* the shot si is at di = x, bx = y: a breakable column of blocks there breaks if this
-   weapon breaks it (the whole column, redrawn), other solid tiles stop the shot.
-   zf = the shot is gone */
+/* redraw the map tile at (col, row) (the video driver; ds and es kept for the register code) */
+static void vid_draw_tile(uint16_t col, uint16_t row, uint8_t tile)
+{
+    uint16_t sds = ds, ses = es;
+    ah = tile; di = col; bx = row;
+    call_vector(VID_DRAW_TILE);
+    es = ses; ds = sds;
+}
+
+/* the shot where it is: a column of breakable blocks there breaks if this weapon breaks it
+   (the whole column, each block to its next tile, redrawn) and stops the shot; so does any
+   other wall */
+static void shot_against_map(Mm3Obj *s)
+{
+    Mm3Map *m = mm3_map();
+    uint16_t col = s->x >> 4, row = s->y >> 4;
+    uint16_t i = col + map_row_start(row);
+    uint8_t t = m->cell[i];
+    if (!(m->breaks[t] & TILE_BREAKABLE)) {
+        if (m->solid[t] & (TILE_WALL_LEFT | TILE_WALL_RIGHT)) s->flags &= ~OBJ_ACTIVE;
+        return;
+    }
+    if (block_debris_on) { s->flags &= ~OBJ_ACTIVE; return; }
+    do { i -= map_stride; row--; } while (m->breaks[m->cell[i]] & TILE_BREAKABLE);
+    i += map_stride; row++;                 /* the top of the column */
+    es = map_seg(); di = i; ax = weapon;
+    call_asm(ASM_BREAKS_BLOCK);
+    if (!get_cf()) {
+        sound_start(SOUND_CLINK);
+        s->flags &= ~OBJ_ACTIVE;
+        return;
+    }
+    debris_burst(s->x, s->y);
+    for (;; i += map_stride, row++) {
+        uint8_t b = m->breaks[m->cell[i]];
+        if (!(b & TILE_BREAKABLE)) break;
+        m->cell[i] += 1 + ((b & 0xC) ? 1 + ((b & 8) ? 1 : 0) : 0);
+        vid_draw_tile(col, row, m->cell[i]);
+    }
+    s->flags &= ~OBJ_ACTIVE;
+}
+
+// @lift C921 near plain=shot_against_map
+/* si = the shot (di, bx = its x, y): zf = it is gone */
 void shot_hits_map(void)
 {
-    dx = map_seg();
-    es = dx;
-    di >>= 4;
-    cx = di;                                /* column */
-    bx = (bx & 0xFFF0) >> 3;
-    dx = bx >> 1;                           /* row */
-    di += map_row_offset(bx);
-    bx = MAP_TILE(di);
-    if (!(TILE_BREAK(bx) & 0x10)) {
-        if (TILE_SOLID(bx) & 0x30) goto stopped;
-        goto done;
-    }
-    if (block_debris_on != 0) goto stopped;
-    do {                                    /* up to the top of the column */
-        di -= map_stride;
-        dx--;
-        bl = MAP_TILE(di);
-    } while (TILE_BREAK(bx) & 0x10);
-    di += map_stride;
-    dx++;
-    ax = weapon;
-    call_asm(0x80F0);                       /* cf = this weapon breaks it */
-    if (!get_cf()) {
-        ax = 6;                             /* clink */
-        sound_play();
-        goto stopped;
-    }
-    block_debris();
-    for (;;) {                              /* each block down the column: its next tile */
-        bx = MAP_TILE(di);
-        al = TILE_BREAK(bx);
-        if (!(al & 0x10)) break;
-        bl++;
-        if (al & 0xC) { bl++; if (al & 8) bl++; }
-        SET8(es, (uint16_t)(0x400 + di), bl);
-        uint16_t scx = cx, sdx = dx, sdi = di, ssi = si, sds = ds, ses = es;
-        ah = bl;
-        di = cx;
-        bx = dx;
-        call_vector(VID_DRAW_TILE);
-        es = ses; ds = sds;
-        si = ssi; di = sdi; dx = sdx; cx = scx;
-        di += map_stride;
-        dx++;
-    }
-stopped:
-    OB(si, O_FLAGS) &= 0x7F;
-done:
-    set_cf(0); set_zf(!(OB(si, O_FLAGS) & 0x80));
+    Mm3Obj *s = obj_at(si);
+    shot_against_map(s);
+    set_cf(0); set_zf(!(s->flags & OBJ_ACTIVE));
 }
 
-/* animation of a shot: steps through three frames 12h apart, counting down from 5 */
-static void three_frames_down(void)
+/* the shot's animation: three frames 12h apart, stepping down from 5 */
+static uint16_t three_frames(Mm3Obj *s)
 {
-    di = OW(si, O_ANIM);
-    if ((int8_t)--OB(si, O_STEP) < 0) OB(si, O_STEP) = 5;
-    if (OB(si, O_STEP) >= 2) {
-        di += 0x12;
-        if (OB(si, O_STEP) >= 4) di += 0x12;
+    if ((int8_t)--s->step < 0) s->step = 5;
+    return s->anim + (s->step >= 2 ? FRAME_SIZE : 0) + (s->step >= 4 ? FRAME_SIZE : 0);
+}
+
+/* two frames, the second while the step has this bit */
+static uint16_t two_frames(Mm3Obj *s, uint8_t bit)
+{
+    return s->anim + ((++s->step & bit) ? FRAME_SIZE : 0);
+}
+
+/* the frame to draw a shot with, by the weapon; weapon 2's swings (its speed turns at 10h
+   either way, and it goes after two stops), weapon 3's fall */
+static uint16_t shot_animate(Mm3Obj *s)
+{
+    uint16_t anim;
+    switch (weapon) {
+    case 0: return s->anim;
+    case 1: return two_frames(s, 1);
+    case 2:
+        anim = three_frames(s);
+        s->vx += s->swing;
+        if (s->vx == 0 && --s->count == 0) { s->flags &= ~OBJ_ACTIVE; return anim; }
+        if (s->vx == 0x10 || s->vx == -0x10) s->swing = -s->swing;
+        return anim;
+    case 3:
+        anim = three_frames(s);
+        s->vy++;
+        return anim;
+    case 4: return two_frames(s, 2);
+    case 5: return three_frames(s);
+    default: return two_frames(s, 2);
     }
 }
 
-/* two frames, flipping every step (bit) */
-static void two_frames(uint8_t bit)
+/* how a shot's frame went */
+enum { SHOT_IDLE, SHOT_OFF_SCREEN, SHOT_STOPPED, SHOT_MOVED };
+
+/* one shot's frame: animate, draw, the map, move. A shot off the screen or stopped goes */
+static int shot_frame(Mm3Obj *s)
 {
-    di = OW(si, O_ANIM);
-    if (++OB(si, O_STEP) & bit) di += 0x12;
+    if (!(s->flags & OBJ_ACTIVE)) return SHOT_IDLE;
+    uint16_t anim = shot_animate(s);
+    if (!obj_draw(s, anim, 0)) { s->flags &= ~OBJ_ACTIVE; return SHOT_OFF_SCREEN; }
+    shot_against_map(s);
+    if (!(s->flags & OBJ_ACTIVE)) return SHOT_STOPPED;
+    s->left += s->vx; s->x += s->vx; s->right += s->vx;
+    s->top += s->vy; s->y += s->vy; s->bottom += s->vy;
+    return SHOT_MOVED;
 }
 
-// @lift C9D4 near
-/* move and draw the three shots; a shot off the screen or stopped by the map goes */
+/* the shots' frame */
+void shots_frame(void)
+{
+    for (int k = 0; k < SHOTS; k++) shot_frame(shot_obj(k));
+}
+
+// @lift C9D4 near plain=shots_frame
+/* the registers as the original leaves them, from the last shot that ran: what the sprite
+   code left; then, if it got to the map, es = the map, cx, dx = its column and row, di = the
+   map index, bx = the tile there; ax = its y speed if it moved */
 void shots_update(void)
 {
-    for (si = SHOT0; si <= SHOT_LAST; si += OBJ_SIZE) {
-        if (!(OB(si, O_FLAGS) & FL_ACTIVE)) continue;
-        ax = weapon - 1;
-        switch (weapon) {
-        case 0: di = OW(si, O_ANIM); ax = (uint16_t)-1; break;
-        case 1: two_frames(1); ax = (uint16_t)-1; break;
-        case 2:                             /* swings: the speed turns at 10h either way */
-            three_frames_down();
-            ax = OW(si, O_SPEED);
-            OW(si, O_VX) += ax;
-            if (OW(si, O_VX) == 0 && --OB(si, O_COUNT) == 0) { OB(si, O_FLAGS) &= 0x7F; break; }
-            if (OW(si, O_VX) == 0x10) OW(si, O_SPEED) = -OW(si, O_SPEED);
-            if (OW(si, O_VX) == (uint16_t)-0x10) OW(si, O_SPEED) = -OW(si, O_SPEED);
-            break;
-        case 3: three_frames_down(); OW(si, O_VY) += 1; ax = (uint16_t)-1; break;
-        case 4: two_frames(2); ax = (uint16_t)-1; break;
-        case 5: three_frames_down(); ax = (uint16_t)-1; break;
-        default: two_frames(2); ax = weapon - 6; break;
-        }
-        al = 0;
-        call_asm(0xB6FB);                   /* draw; cf = on the screen */
-        if (!get_cf()) { OB(si, O_FLAGS) &= 0x7F; continue; }
-        di = OW(si, O_X);
-        bx = OW(si, O_Y);
-        shot_hits_map();
-        if (!(OB(si, O_FLAGS) & 0x80)) continue;
-        ax = OW(si, O_VX);
-        OW(si, O_LEFT) += ax; OW(si, O_X) += ax; OW(si, O_RIGHT) += ax;
-        ax = OW(si, O_VY);
-        OW(si, O_TOP) += ax; OW(si, O_Y) += ax; OW(si, O_BOTTOM) += ax;
+    for (int k = 0; k < SHOTS; k++) {
+        Mm3Obj *s = shot_obj(k);
+        int r = shot_frame(s);
+        if (r < SHOT_STOPPED) continue;
+        uint16_t x = s->x, y = s->y;
+        if (r == SHOT_MOVED) { x -= s->vx; y -= s->vy; ax = (uint16_t)s->vy; }
+        es = map_seg();
+        cx = x >> 4; dx = y >> 4;
+        di = (x >> 4) + map_row_start(y >> 4);      /* (worked out in place, as the original) */
+        bx = mm3_map()->cell[di];
     }
+    si = DEBRIS;
     set_cf(0); set_zf(0);
 }
 
-// @lift CAF3 near
-/* the player picks up item al: 1 a life, 2 an energy tank, 3/4 health +10/+2,
-   5/6 weapon energy +10/+2 (max 8 lives and tanks, 20h energy)
-   - not reached by the tests */
-void item_pickup(void)
+/* ---- touching ---- */
+
+/* the player picks up item n (its type byte): a life or an energy tank (8 at most), health or
+   the weapon's energy, +10 or +2 (20h at most) - not reached by the tests */
+static void item_take(uint8_t n)
 {
-    switch (al) {
-    case 1: if (lives < 8) lives++; al = 0; break;
-    case 2: if (energy_tanks < 8) energy_tanks++; al = 0; break;
-    case 3:
-    case 4:
-        OB(PLAYER, O_HEALTH) += al == 3 ? 0xA : 2;
-        if (OB(PLAYER, O_HEALTH) > 0x20) OB(PLAYER, O_HEALTH) = 0x20;
-        al = 0;
+    Mm3Obj *p = player_obj();
+    switch (n) {
+    case ITEM_LIFE: if (lives < 8) lives++; break;
+    case ITEM_TANK: if (energy_tanks < 8) energy_tanks++; break;
+    case ITEM_HEALTH_BIG:
+    case ITEM_HEALTH:
+        p->health += n == ITEM_HEALTH_BIG ? 0xA : 2;
+        if (p->health > 0x20) p->health = 0x20;
         break;
     default:
-        bx = weapon - 1;
-        al -= 4;
-        if (bx & 0x8000) break;
-        al--;
-        weapon_energy(bx) += al == 0 ? 0xA : 2;
-        if (weapon_energy(bx) > 0x20) weapon_energy(bx) = 0x20;
+        if (weapon == 0) break;
+        weapon_energy(weapon) += n == ITEM_ENERGY_BIG ? 0xA : 2;
+        if (weapon_energy(weapon) > 0x20) weapon_energy(weapon) = 0x20;
         break;
     }
-    ax = 5;
-    sound_play();
+    sound_start(SOUND_ITEM);
 }
 
-/* does the box of object o overlap the enemy's (si)? Loads ax..dx with o's box, as the
-   original compares them */
-static int overlaps(uint16_t o)
+// @lift CAF3 near plain=item_take
+/* al = the item */
+void item_pickup(void)
 {
-    ax = OW(o, O_LEFT); bx = OW(o, O_RIGHT);
-    cx = OW(o, O_TOP); dx = OW(o, O_BOTTOM);
-    return !(ax > OW(si, O_RIGHT) || bx < OW(si, O_LEFT) || cx > OW(si, O_BOTTOM) || dx < OW(si, O_TOP));
+    item_take(al);
 }
 
-// @lift CB61 near
-/* the enemy si (ah = its type: 3Fh item number, 80h can be shot) against the player and the
-   shots: an item is picked up (cl = 1), the player is hurt, shots that hit go.
-   cl = shots that hit, ah = the weapon */
-void enemy_touch(void)
+/* do the boxes of a and b overlap? */
+static int boxes_meet(const Mm3Obj *a, const Mm3Obj *b)
 {
-    touch_type = ah;
-    di = PLAYER;
-    if ((ah & 0x3F) || (!(cheats & 8) && !(OB(di, O_FLAGS) & FL_HURT))) {
-        if (overlaps(di)) {
-            if (touch_type & 0x3F) {
-                al = touch_type;
-                item_pickup();
-                cl = 1;
-                return;
-            }
-            if (!(weapon == 2 && (OB(SHOT0, O_FLAGS) & FL_ACTIVE))) {   /* weapon 2 shields */
-                ax = 4;
-                sound_play();
-                OW(di, O_STATE) = ST_KNOCKBACK;
-                OB(di, O_TIMER) = 0;
-                OB(di, O_FLAGS) |= FL_HURT;
-                al = OB(si, O_DAMAGE);
-                uint8_t h = OB(di, O_HEALTH);
-                OB(di, O_HEALTH) = h - al;
-                if ((int8_t)h <= (int8_t)al) { OB(di, O_HEALTH) = 0; player_status = 0x41; }
-            }
+    return !(a->left > b->right || a->right < b->left || a->top > b->bottom || a->bottom < b->top);
+}
+
+/* the enemy e (its type: 3Fh an item number, 80h it can be shot) against the player and the
+   shots: the player picks up an item or is hurt (weapon 2's shot shields him), and shots that
+   hit it go. Returns the shots that hit, 1 for an item picked up */
+uint8_t touch_player(Mm3Obj *e, uint8_t type)
+{
+    Mm3Obj *p = player_obj();
+    touch_type = type;
+    if (((type & 0x3F) || (!(cheats & CHEAT_INVINCIBLE) && !(p->flags & OBJ_HURT))) && boxes_meet(p, e)) {
+        if (type & 0x3F) { item_take(type); return 1; }
+        if (!(weapon == 2 && (shot_obj(0)->flags & OBJ_ACTIVE))) {
+            sound_start(SOUND_HURT);
+            p->state = STATE_JUMP;
+            p->timer = 0;
+            p->flags |= OBJ_HURT;
+            if ((int8_t)p->health <= (int8_t)e->damage) { p->health = 0; player_status = STATUS_DEAD; }
+            else p->health -= e->damage;
         }
     }
-    cl = 0;
-    set_cf(0); set_zf(!(touch_type & 0x80));
-    if (!(touch_type & 0x80)) return;
-    shots_hit = cl;
-    for (di = SHOT0; di < DEBRIS; di += OBJ_SIZE) {
-        if (!(OB(di, O_FLAGS) & FL_ACTIVE)) continue;
-        if (!overlaps(di)) continue;
-        OB(di, O_FLAGS) &= 0x7F;
-        ax = 3;
-        sound_play();
+    if (!(type & 0x80)) return 0;
+    shots_hit = 0;
+    for (int k = 0; k < SHOTS; k++) {
+        Mm3Obj *s = shot_obj(k);
+        if (!(s->flags & OBJ_ACTIVE) || !boxes_meet(s, e)) continue;
+        s->flags &= ~OBJ_ACTIVE;
+        sound_start(SOUND_SHOT_HIT);
         shots_hit++;
     }
-    cl = shots_hit;
+    return shots_hit;
+}
+
+/* the registers the original's box test leaves: ax..dx = the box of o */
+static void box_regs(const Mm3Obj *o)
+{
+    ax = o->left; bx = o->right; cx = o->top; dx = o->bottom;
+}
+
+// @lift CB61 near plain=touch_player
+/* si = the enemy, ah = its type: cl = the shots that hit, ah = the weapon. As the original:
+   di = PLAYER or DEBRIS, ax..dx = the box it tested last (ax as sound_play leaves it after a
+   hit; al = the damage after hurting the player) */
+void enemy_touch(void)
+{
+    Mm3Obj *e = obj_at(si), *p = player_obj();
+    uint8_t type = ah;
+    int tests_player = (type & 0x3F) || (!(cheats & CHEAT_INVINCIBLE) && !(p->flags & OBJ_HURT));
+    int meets = tests_player && boxes_meet(p, e);
+    int shield = weapon == 2 && (shot_obj(0)->flags & OBJ_ACTIVE);
+    int active[SHOTS];
+    for (int k = 0; k < SHOTS; k++) active[k] = shot_obj(k)->flags & OBJ_ACTIVE;
+    uint8_t hits = touch_player(e, type);
+    di = PLAYER;
+    if (tests_player) box_regs(p);
+    if (meets && (type & 0x3F)) { sound_regs(SOUND_ITEM); cl = 1; return; }    /* as item_pickup leaves them */
+    if (meets && !shield) { sound_regs(SOUND_HURT); al = e->damage; }
+    cl = 0;
+    set_cf(0); set_zf(!(type & 0x80));
+    if (!(type & 0x80)) return;
+    for (int k = 0; k < SHOTS; k++) {
+        if (!active[k]) continue;
+        Mm3Obj *s = shot_obj(k);
+        box_regs(s);
+        if (!(s->flags & OBJ_ACTIVE)) sound_regs(SOUND_SHOT_HIT);     /* it hit */
+    }
+    di = DEBRIS;
+    cl = hits;
     ah = (uint8_t)weapon;
     set_cf(0); set_zf(1);
 }

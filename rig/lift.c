@@ -83,6 +83,19 @@ void lift_call(const Lifted *l)
     charge(l->post);
 }
 
+/* CHARGED (x86.h): a plain call in place of call_asm, charged as the hook would charge it */
+void lift_charge(void (*w)(void), int after)
+{
+    static const Lifted *last;
+    const Lifted *l = last && last->fn == w ? last : NULL;
+    for (int i = 0; !l && i < ntable; i++) if (table[i].fn == w) l = &table[i];
+    if (!l) { fprintf(stderr, "lift_charge: not a converted routine\n"); exit(4); }
+    last = l;
+    if (!after) { charge(l->pre); return; }
+    charge(l->post);
+    poll_interrupts();            /* what call_asm's service() does after the routine */
+}
+
 static void run_c(const Lifted *l)
 {
     int outer = jumped;           /* a C routine can run inside another one's call_asm */
@@ -406,6 +419,7 @@ void lift_report(const Lifted *t, int n)
     for (int i = 0; i < n; i++) {
         total += checks[i]; bad += fails[i];
         if (checks[i]) used++;
+        if (checks[i] && getenv("RIG_VCOUNT")) fprintf(stderr, "  %-28s %04X  %d calls checked\n", t[i].name, t[i].off, checks[i]);
         if (skipped[i]) fprintf(stderr, "  %-28s %04X  %d calls not checked (the original waits for a key)\n", t[i].name, t[i].off, skipped[i]);
         if (fails[i]) fprintf(stderr, "  %-28s %04X  %d of %d calls differ\n", t[i].name, t[i].off, fails[i], checks[i]);
     }
