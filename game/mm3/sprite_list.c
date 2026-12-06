@@ -1,163 +1,224 @@
-/* sprite_list.c - Mega Man 3: the queues of sprites drawn each frame, and the end of a frame. */
+/* sprite_list.c - Mega Man 3: the lists of sprites drawn each frame (Mm3SpriteLists at 0276,
+ * video.h), and the end of a frame.
+ *
+ * Plain C: sprite_queue, sprite_flush and frame_finish, each followed by the routine for
+ * register code (exact: spr_queue's callers keep all its arithmetic flags). The sprites are
+ * drawn through the driver table (5E19) and the page shown through 5E1D, as the original. */
 #include "level_objects.h"
+#include "video.h"
 
-// @lift B6B7 near
-/* draw the queued sprites through the video driver: the back queue, the top sprite, then
-   the front queue, and empty them. bx = the end of the front queue at the end. */
-void spr_flush(void)
+static Mm3SpriteLists *lists(void) { return mm3_sprites(); }
+
+/* draw one list entry through the driver's table, as the original (bx = the entry) */
+static void sprite_draw_entry(uint16_t entry)
 {
-    for (bx = SPR_BACK; bx < spr_back_end; bx += 0x14)
-        call_asm(drv_draw_sprite);
-    spr_back_end = SPR_BACK;
-    if (spr_top_used) {
-        bx = SPR_TOP;
-        call_asm(drv_draw_sprite);
-    }
-    spr_top_used = 0;
-    for (bx = SPR_FRONT; bx < spr_front_end; bx += 0x14)
-        call_asm(drv_draw_sprite);
-    set_cf(0);
-    set_zf(bx == spr_front_end);
-    spr_front_end = SPR_FRONT;
+    bx = entry;
+    call_asm(drv_entry(DRV_DRAW_SPRITE));
 }
 
-// @lift B6FB near
-/* queue a sprite of the object at si, frame di (x offset +8, y offset +0Ah, width +0Ch,
-   image far pointer +0Eh). al = 80h back queue, 40h the top sprite, else front queue; ah
-   becomes the object's facing. Returns cf set if it was queued (on screen and room left).
-   ax, bx, cx, dx, di are left as the original's work leaves them. */
+/* draw the listed sprites: the back list, the top sprite, then the front list, and empty them */
+static void sprite_flush(void)
+{
+    Mm3SpriteLists *l = lists();
+    for (uint16_t e = SPR_BACK; e < l->back_end; e += sizeof(Mm3Sprite)) sprite_draw_entry(e);
+    l->back_end = SPR_BACK;
+    if (l->top_used) sprite_draw_entry(SPR_TOP);
+    l->top_used = 0;
+    for (uint16_t e = SPR_FRONT; e < l->front_end; e += sizeof(Mm3Sprite)) sprite_draw_entry(e);
+    l->front_end = SPR_FRONT;
+}
+
+// @lift B6B7 near plain=sprite_flush
+/* bx = where the front list's loop stopped */
+void spr_flush(void)
+{
+    uint16_t end = lists()->front_end, e = SPR_FRONT;
+    while (e < end) e += sizeof(Mm3Sprite);
+    sprite_flush();
+    bx = e;
+    set_cf(0);
+    set_zf(e == end);
+}
+
+/* queue modes (spr_queue's al) */
+#define SPRQ_BACK       0x80            /* the back list */
+#define SPRQ_TOP        0x40            /* the top sprite */
+
+/* how a queueing went: where it stopped, and what the original's registers hold there */
+enum { SPRQ_FULL, SPRQ_RIGHT, SPRQ_LEFT, SPRQ_CLIPPED, SPRQ_BELOW, SPRQ_ABOVE, SPRQ_QUEUED };
+typedef struct {
+    int      stop;              /* SPRQ_*: SPRQ_QUEUED if it was queued */
+    uint16_t entry;             /* the list entry (not filled in if the list is full) */
+    uint16_t x, y, width;       /* map pixels: the sprite's left and top */
+    uint16_t left, top;         /* the view's, to the tile */
+    uint8_t  height;            /* rows of the image */
+    uint16_t line;              /* the screen row times 2 */
+    uint16_t skip, over;        /* rows above the screen; rows past the bottom (as a signed count) */
+    uint8_t  top_used;          /* the top sprite's count before */
+} Mm3Queued;
+
+static uint16_t sprite_list_last(uint8_t mode)
+{
+    return mode & SPRQ_BACK ? SPR_BACK_LAST : SPR_FRONT_LAST;
+}
+
+/* queue the sprite of frame frame (its Mm3FrameSprite) of the object at o: on the back list, as
+   the top sprite or on the front list (mode: SPRQ_*), if it is on screen and there is room */
+static Mm3Queued sprite_queue(uint16_t o, uint16_t frame, uint8_t mode)
+{
+    Mm3SpriteLists *l = lists();
+    const Mm3Screen *s = mm3_screen();
+    const Mm3FrameSprite *f = frame_sprite(frame);
+    Mm3Queued q = { 0 };
+    uint8_t facing = OB8(o, O_FACING);
+    q.width = f->width;
+    q.x = (uint16_t)f->off_x;
+    if (facing & SPR_MIRROR) q.x = (uint16_t)-(q.x + q.width);
+    q.x += OB16(o, O_X);
+    q.y = (uint16_t)(f->off_y + OB16(o, O_Y));
+    uint16_t img = f->image, img_seg = f->image_seg;
+
+    if (mode & SPRQ_TOP) {
+        q.entry = SPR_TOP;
+        l->clip = l->top_clip;
+    } else {
+        l->clip = 0;
+        q.entry = mode & SPRQ_BACK ? l->back_end : l->front_end;
+        if (q.entry > sprite_list_last(mode)) { q.stop = SPRQ_FULL; return q; }
+    }
+    Mm3Sprite *e = sprite_at(q.entry);
+    e->facing = facing;
+    e->vflags = mode;
+
+    q.left = s->cur.x & 0xFFF0;                 /* on screen across? */
+    if (q.x > (uint16_t)(q.left + 0x14F)) { q.stop = SPRQ_RIGHT; return q; }
+    if ((uint16_t)(q.x + q.width) <= q.left) { q.stop = SPRQ_LEFT; return q; }
+    const Mm3SpriteImage *im = sprite_image(img_seg, img);
+    q.height = im->rows;
+    if (q.height <= l->clip) { q.stop = SPRQ_CLIPPED; return q; }
+    q.top = s->cur.y & 0xFFF0;                  /* and down? */
+    if (q.y > (uint16_t)(q.top + 0xDF)) { q.stop = SPRQ_BELOW; return q; }
+    /* the original adds the width's high byte with the rows to draw as the low */
+    uint16_t tall = (uint16_t)((q.width & 0xFF00) | (uint8_t)(q.height - l->clip));
+    if ((uint16_t)(q.y + tall) <= q.top) { q.stop = SPRQ_ABOVE; return q; }
+
+    e->cols = im->cols;
+    e->stride = im->cols;
+    e->height = q.height;
+    e->shift = im->shift;
+    uint8_t rows = (uint8_t)(q.height - l->clip);
+    int16_t sy = (int16_t)(q.y - q.top);
+    uint16_t row = 0;
+    if (sy < 0) {                               /* rows above the screen */
+        q.skip = (uint16_t)-sy;
+        rows -= (uint8_t)q.skip;
+    } else {
+        row = (uint16_t)sy;
+    }
+    q.over = (uint16_t)(rows + row - 0xE0);     /* rows past the bottom (224) */
+    if ((int16_t)q.over > 0) rows -= (uint8_t)q.over;
+    q.line = (uint16_t)(row << 1);
+    e->rows = rows;
+    e->x = q.x;
+    e->line = q.line;
+    e->skip = q.skip;
+    e->data = (uint16_t)(img + sizeof(Mm3SpriteImage));
+    e->data_seg = img_seg;
+    q.top_used = l->top_used;
+    if (e->vflags & SPRQ_TOP) {
+        e->vflags &= 0x3F;
+        l->top_used++;
+    } else if (e->vflags & SPRQ_BACK) {
+        e->vflags &= 0x7F;
+        l->back_end = (uint16_t)(q.entry + sizeof(Mm3Sprite));
+    } else {
+        l->front_end = (uint16_t)(q.entry + sizeof(Mm3Sprite));
+    }
+    q.stop = SPRQ_QUEUED;
+    return q;
+}
+
+// @lift B6FB near plain=sprite_queue
+/* si = the object, di = the frame (its sprite part 8 on), al = SPRQ_* mode; ah becomes the
+   object's facing. cf set if it was queued. ax, bx, cx, dx, di and all the arithmetic flags as
+   the original's work leaves them (its callers keep them) */
 void spr_queue(void)
 {
-    uint8_t mode = al, facing = ME8(O_FACING);
-    uint16_t width = V16(di + 0x0C);
-    uint16_t x = V16(di + 0x08);
-    if (facing & 0x80) x = -(x + width);
-    x += ME16(O_X);
-    uint16_t y = V16(di + 0x0A) + ME16(O_Y);
-    uint16_t img = V16(di + 0x0E), img_seg = V16(di + 0x10);
-    uint16_t e;                                 /* the queue entry */
-
-    ah = facing;
-    bx = width;
-    cx = x;
-    dx = y;
-    if (mode & 0x40) {
-        e = SPR_TOP;
-        spr_clip = spr_top_clip;
+    uint8_t mode = al;
+    Mm3Queued q = sprite_queue(si, di, mode);
+    uint8_t clip = lists()->clip;
+    ah = OB8(si, O_FACING);
+    bx = q.width;
+    cx = q.x;
+    dx = q.y;
+    di = q.entry;
+    switch (q.stop) {
+    case SPRQ_FULL:
+        flags_sub(q.entry, sprite_list_last(mode), 1); set_cf(0);
+        return;
+    case SPRQ_RIGHT:
+        ax = (uint16_t)(q.left + 0x14F);
+        flags_sub(q.x, ax, 1); set_cf(0);
+        return;
+    case SPRQ_LEFT:
+        ax = q.left; cx = (uint16_t)(q.x + q.width);
+        flags_sub(cx, q.left, 1); set_cf(0);
+        return;
+    }
+    ax = q.left;
+    bl = (uint8_t)(q.height - clip);
+    switch (q.stop) {
+    case SPRQ_CLIPPED:
+        flags_sub(q.height, clip, 0); set_cf(0);
+        return;
+    case SPRQ_BELOW:
+        ax = (uint16_t)(q.top + 0xDF);
+        flags_sub(q.y, ax, 1); set_cf(0);
+        return;
+    case SPRQ_ABOVE:
+        ax = q.top; dx = (uint16_t)(q.y + bx);
+        flags_sub(dx, q.top, 1); set_cf(0);
+        return;
+    }
+    ax = q.over;
+    dx = q.skip;
+    bx = q.line;
+    if (mode & SPRQ_TOP) {
+        flags_add(q.top_used, 1, 0);            /* inc: cf is set below anyway */
     } else {
-        spr_clip = 0;
-        e = (mode & 0x80) ? spr_back_end : spr_front_end;
-        if (e > ((mode & 0x80) ? SPR_BACK_LAST : SPR_FRONT_LAST)) {     /* full */
-            di = e;
-            flags_sub(e, (mode & 0x80) ? SPR_BACK_LAST : SPR_FRONT_LAST, 1); set_cf(0);
-            return;
-        }
-    }
-    di = e;
-    V8(e + 1) = facing;
-    V8(e) = mode;
-
-    /* on screen across? */
-    uint16_t left = cam_x & 0xFFF0;
-    if (x > (uint16_t)(left + 0x14F)) {
-        ax = left + 0x14F;
-        flags_sub(x, ax, 1); set_cf(0);
-        return;
-    }
-    if ((uint16_t)(x + width) <= left) {
-        ax = left; cx = x + width;
-        flags_sub(cx, left, 1); set_cf(0);
-        return;
-    }
-    ax = left;
-    uint8_t h = M8(img_seg, img + 1), vis = h - spr_clip;   /* rows to draw */
-    bl = vis;
-    if (h <= spr_clip) {
-        flags_sub(h, spr_clip, 0); set_cf(0);
-        return;
-    }
-    /* and down? */
-    uint16_t top = cam_y & 0xFFF0;
-    if (y > (uint16_t)(top + 0xDF)) {
-        ax = top + 0xDF;
-        flags_sub(y, ax, 1); set_cf(0);
-        return;
-    }
-    if ((uint16_t)(y + bx) <= top) {           /* bx: the visible rows (bh from the width) */
-        ax = top; dx = y + bx;
-        flags_sub(dx, top, 1); set_cf(0);
-        return;
-    }
-
-    /* fill in the entry */
-    uint8_t w = M8(img_seg, img);
-    V8(e + 2) = w;
-    V16(e + 4) = w;
-    V16(e + 6) = h;
-    uint8_t rows = h - spr_clip;
-    uint16_t data = M16(img_seg, img + 2);
-    V16(e + 8) = data;
-    img += 5;
-    int16_t sy = (int16_t)(y - top);
-    uint16_t skip;                             /* rows above the screen */
-    if (sy < 0) {
-        bx = 0;
-        skip = -sy;
-        rows -= (uint8_t)skip;
-    } else {
-        bx = sy;
-        skip = 0;
-    }
-    uint16_t over = rows + bx;                 /* rows past the bottom (224) */
-    bx <<= 1;
-    over -= 0xE0;
-    if ((int16_t)over > 0) rows -= (uint8_t)over;
-    V8(e + 3) = rows;
-    ax = over;
-    dx = skip;
-    V16(e + 0x0A) = x;
-    V16(e + 0x0C) = bx;
-    V16(e + 0x0E) = skip;
-    V16(e + 0x10) = img;
-    V16(e + 0x12) = img_seg;
-    if (V8(e) & 0x40) {
-        V8(e) &= 0x3F;
-        flags_add(spr_top_used, 1, 0);         /* inc: cf is set below anyway */
-        spr_top_used++;
-    } else {
-        if (V8(e) & 0x80) {
-            V8(e) &= 0x7F;
-            spr_back_end = e + 0x14;
-        } else {
-            spr_front_end = e + 0x14;
-        }
-        flags_add(e, 0x14, 1);
-        di = e + 0x14;
+        flags_add(q.entry, sizeof(Mm3Sprite), 1);
+        di = (uint16_t)(q.entry + sizeof(Mm3Sprite));
     }
     set_cf(1);
 }
 
-// @lift B839 near
-/* end of a frame: draw the sprites, step the animation counters (each byte of anim_div
-   counts 2..0 and carries into the next), scroll, and make the next camera the current one.
-   bx (from the driver) becomes next_cam_map_old. */
+/* the end of a frame: draw the listed sprites, step the animation counters (a frame count, and
+   four counters of 2..0 each carrying into the next), show the draw page through the driver
+   (5E1D, which returns in bx the page to draw on next) and make the next view the current one */
+static void frame_finish(void)
+{
+    Mm3Screen *s = mm3_screen();
+    sprite_flush();
+    s->anim_clock++;
+    for (int i = 0; i < 4; i++) {
+        if ((int8_t)--s->anim_phase[i] >= 0) break;
+        s->anim_phase[i] = 2;
+    }
+    call_asm(drv_entry(DRV_SHOW_PAGE));
+    uint16_t page = bx;
+    Mm3View *c = &s->cur;
+    const Mm3View *n = &s->next;
+    c->x = n->x; c->fine_x = n->fine_x; c->col = n->col;
+    c->y = n->y; c->fine_y = n->fine_y; c->row = n->row;
+    c->map_at = n->map_at;
+    c->page = n->page;
+    s->next.page = page;
+}
+
+// @lift B839 near plain=frame_finish
+/* ax = the new draw page */
 void frame_end(void)
 {
-    spr_flush();
-    anim_ticks++;
-    for (int i = 0; i < 4; i++) {
-        if ((int8_t)--V8(anim_div + i) >= 0) break;
-        V8(anim_div + i) = 2;
-    }
-    call_asm(drv_scroll);
-    cam_x = next_cam_x;
-    cam_xfine = next_cam_xfine;
-    cam_tx = next_cam_tx;
-    cam_y = next_cam_y;
-    cam_yfine = next_cam_yfine;
-    cam_ty = next_cam_ty;
-    cam_map = next_cam_map;
-    cam_map_old = next_cam_map_old;
-    next_cam_map_old = bx;
-    ax = cam_map_old;
+    frame_finish();
+    ax = mm3_screen()->cur.page;
 }

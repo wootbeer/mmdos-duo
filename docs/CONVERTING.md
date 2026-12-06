@@ -143,7 +143,9 @@ was. Done so far: MM3's player (`game/mm3/player_move.c`, `player_weapons.c`, wi
 `player.h`), its objects' shared routines (`pickups.c`: boxes, damage, items, breakable blocks),
 the platforms and the object loop (`platform_contact.c`), and the enemies, bosses, boss doors and
 enemy shots (`enemies.c`, `enemy_walkers.c`, `robot_masters.c`, `boss_door.c`, `enemy_shots.c`,
-with `enemy.h`); MM1's player, shots and tiles
+with `enemy.h`), and its video drivers and sprite lists (`video_ega.c`, `video_cga_p1.c`,
+`video_cga_p2.c`, `cga_setup.c`, `video_tandy.c`, `sprite_list.c`, with `video.h`: an
+`Mm3VideoDriver` per driver, the screen state `Mm3Screen` and the lists `Mm3SpriteLists`); MM1's player, shots and tiles
 (`game/mm1/player_update.c`, `weapons.c`, `tile_collision.c`, `sprite_queue.c`, with `object.h`),
 its three video drivers (`vdrv_ega.c`, `vdrv_cga.c`, `vdrv_tandy.c`, `vdrv_common.c`, `vdrv.h`),
 its loaders, input and timer, screens and main loop (`asset_load.c`, `stage_files.c`, `files.h`,
@@ -267,8 +269,8 @@ The plain function's registers are whatever the register code it called left (se
 - Constants: `#define` or `enum` with names for bits (`STATE_LADDER`, `TILE_FLOOR`), frames
   (`ANIM_JUMP`), sounds (`SOUND_HURT`). Raw `V8(0x1234)` and offsets into objects go.
 - MM3's `object.h` is the one object struct, with the object list, the flag bits and the plain
-  functions of the shared object routines. `actors.h` and `level_objects.h` include it and keep,
-  for the files not converted yet (level loading, the sprite queues), their register-era accessors
+  functions of the shared object routines. `level_objects.h` includes it and keeps,
+  for the files not converted yet (level loading), their register-era accessors
   (`obj_flags(si)`, `OB16(di, O_VX)`), now defined as offsets into `Mm3Obj` (`offsetof`), with
   the same unsigned types as before: a converted routine uses `obj_at(si)->field` instead, minding
   that speeds are signed there. `player_control.h` still has its own names.
@@ -287,6 +289,13 @@ The plain function's registers are whatever the register code it called left (se
   plain functions share the name `walker_frame` across `enemies.c` and `enemy_walkers.c` so that
   `c_calls.py` and costs.txt stay as they were and `-c` runs as before; fixing that is a change of
   the timing, for its own commit (regenerate costs.txt and compare with `tools/timing.py`).
+- MM3's video drivers are reached through the table at 5E09, so every wrapper there is checked
+  and must leave all registers as the original. Where a driver's loop calls a shared routine
+  through registers (the animated tiles: `ega_anim_tile`), the plain loop sets the registers the
+  original's loop holds before each call (`video_anim_view`), and the wrappers rebuild what the
+  last call left (`video_anim_regs`, `video_scroll_regs`). The sprite lists call the driver
+  through the table too (`call_asm(drv_entry(DRV_DRAW_SPRITE))`), as the original does, so a
+  test that points the table elsewhere (the Tandy tests) still draws through it.
 - A routine whose plain function is shared by several routines (MM3's four item placers) has no
   `plain=` marker on any of them: `c_calls.py` would count each call of the plain function as a
   call of the one marked.

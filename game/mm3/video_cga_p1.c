@@ -1,271 +1,310 @@
 /* video_cga_p1.c - the first routines of Mega Man 3's CGA driver (75C5-7889; its init is at
- * 7EFA). 320x200 in 4 colours, four pixels a byte. Pages are 336x224 buffers in main memory
- * (84 bytes a row), each with its background copy 4980h bytes further in the same segment.
- * The setup screen's Tandy choice uses this driver too. */
-#include "video_p1.h"
+ * 7EFA, cga_setup.c). 320x200 in 4 colours, four pixels a byte. Pages are 336x224 buffers in
+ * main memory (84 bytes a row), each with its background copy 4980h bytes further in the same
+ * segment. The setup screen's Tandy choice uses this driver too.
+ *
+ * Plain C: a function per operation (mm3_video_cga, video_cga_p2.c), each followed by the
+ * routine for register code. All are reached through the game's table, so the wrappers are
+ * exact. */
+#include "video.h"
 
-void cga_draw_tile(void);
+static Mm3Screen *scr(void) { return mm3_screen(); }
+static int cga_masking(void) { return !(scr()->vflags & VF_NO_MASKING); }
 
-// @lift 75C5 near
-/* 5E09: put a row of 320 pixels from load_buf (a pixel a byte, low 2 bits) on the draw page at
-   load_ptr, and move load_ptr a row down. The buffer's bytes are left rotated right by 2. */
-void cga_put_row(void)
+/* ---- loading ---- */
+
+/* a row of 320 pixels from load_buf (a pixel a byte, low 2 bits) to the draw page at load_ptr,
+   and load_ptr a row down. The buffer's bytes are left rotated right by 2. */
+void cga_row_put(void)
 {
-    uint16_t sdi = di, scx = cx;
-    di = load_ptr;
-    es = draw_page;
-    si = load_buf;
-    for (int k = 0; k < 80; k++, si += 4) {
+    uint16_t seg = scr()->cur.page, at = load_ptr;
+    for (int k = 0; k < 80; k++) {
         uint8_t out = 0;
         for (int px = 3; px >= 0; px--)          /* pixel 0 ends in the top bits */
             for (int b = 0; b < 2; b++) {
-                uint8_t v = V8(si + px);
-                V8(si + px) = v >> 1 | v << 7;
-                out = out >> 1 | (v & 1) << 7;
+                uint8_t v = load_buf(k * 4 + px);
+                load_buf(k * 4 + px) = (uint8_t)(v >> 1 | v << 7);
+                out = (uint8_t)(out >> 1 | (v & 1) << 7);
             }
-        al = out;
-        SET8(es, di++, al);
+        SET8(seg, at++, out);
     }
-    flags_add16(load_ptr, 0x54);
-    load_ptr += 0x54;
-    di = sdi; cx = scx;
+    load_ptr += CGA_ROW;
 }
 
-// @lift 7609 near timed
-/* 5E0B: convert sprite graphics at es:load_ptr in place: load_count groups of a mask byte and
-   8 pixels (a byte each) become 4 bytes, mask and pixels of the left 4 pixels, then the right.
-   Also doubles the flags byte before them. (The time: the original's instructions, 105 a group) */
-void cga_convert_sprites(void)
+// @lift 75C5 near plain=cga_row_put
+/* 5E09. di, cx kept; al = the last byte */
+void cga_put_row(void)
 {
-    uint16_t ssi = si, sdi = di, scx = cx;
+    uint16_t at = load_ptr;
+    cga_row_put();
+    es = scr()->cur.page;
+    si = LOAD_BUF + 320;
+    al = M8(es, (uint16_t)(at + 79));
+    flags_add16(at, CGA_ROW);
+}
+
+/* the sprites loaded at seg:load_ptr: load_count groups of a mask byte and 8 pixels (a byte
+   each) become 4 bytes, the mask and the pixels of the left 4 pixels, then the right; the flag
+   byte before them (5 back) doubled. (The time: the original's instructions, 105 a group) */
+void cga_sprites_convert(uint16_t seg)
+{
     uint16_t n = load_count;
     spend(12 + 105 * (n ? n : 0x10000));
     uint16_t s = load_ptr, d = s;
-    SET8(es, s - 5, M8(es, s - 5) << 1);
+    SET8(seg, (uint16_t)(s - 5), (uint8_t)(M8(seg, (uint16_t)(s - 5)) << 1));
     do {
-        uint8_t m = M8(es, s);
+        uint8_t m = M8(seg, s);
         uint16_t mask = 0, pix = 0;
         for (int k = 0; k < 8; k++)              /* each mask bit covers a pixel: 2 bits */
-            mask = mask >> 2 | (m >> k & 1 ? 0xC000 : 0);
-        mask = ~mask;
-        s += 8;
-        for (int k = 0; k < 8; k++, s--) {       /* the pixels from the last */
-            dl = M8(es, s);
-            pix = pix >> 2 | (dl & 3) << 14;
-            dl >>= 2;
-        }
-        flags_add16(s, 9);
+            mask = (uint16_t)(mask >> 2 | (m >> k & 1 ? 0xC000 : 0));
+        mask = (uint16_t)~mask;
+        for (int k = 8; k >= 1; k--)             /* the pixels from the last */
+            pix = (uint16_t)(pix >> 2 | (M8(seg, (uint16_t)(s + k)) & 3) << 14);
         s += 9;
-        SET8(es, d++, mask >> 8);
-        SET8(es, d++, pix >> 8);
-        SET8(es, d++, mask);
-        SET8(es, d++, pix);
-        bx = mask; ax = pix;
+        SET8(seg, d++, (uint8_t)(mask >> 8));
+        SET8(seg, d++, (uint8_t)(pix >> 8));
+        SET8(seg, d++, (uint8_t)mask);
+        SET8(seg, d++, (uint8_t)pix);
     } while (--n);
-    set_zf(d == 0);                              /* from the last inc di */
     load_ptr = d;
-    si = ssi; di = sdi; cx = scx;
 }
 
-// @lift 765C near
-/* 5E0D: store a 16x16 tile from load_buf (a pixel a byte) at cga_tiles_seg:di,
-   4 bytes a row; di += 64 */
+// @lift 7609 near timed plain=cga_sprites_convert
+/* 5E0B: es = the sprites' segment. si, di, cx kept; bx = the last group's mask, ax its
+   pixels, dl its first pixel byte shifted right by 2 */
+void cga_convert_sprites(void)
+{
+    uint16_t start = load_ptr, n = load_count;
+    uint16_t last = (uint16_t)(start + 9 * (uint16_t)(n - 1));  /* the last group */
+    uint8_t first = M8(es, (uint16_t)(last + 1));               /* read before it is written over */
+    cga_sprites_convert(es);
+    uint16_t d = load_ptr;
+    bx = (uint16_t)(M8(es, (uint16_t)(d - 4)) << 8 | M8(es, (uint16_t)(d - 2)));
+    ax = (uint16_t)(M8(es, (uint16_t)(d - 3)) << 8 | M8(es, (uint16_t)(d - 1)));
+    dl = first >> 2;
+    set_cf((uint32_t)last + 9 > 0xFFFF);        /* the last add si, 9 */
+    set_zf(d == 0);                             /* the last inc di */
+}
+
+/* a 16x16 tile from load_buf (a pixel a byte) to the tiles' block at at, 4 bytes a row;
+   returns where the next goes */
+uint16_t cga_tile_store(uint16_t at)
+{
+    for (int k = 0; k < CGA_TILE_BYTES; k++) {
+        uint16_t lo = V16(LOAD_BUF + k * 4), hi = V16(LOAD_BUF + k * 4 + 2);
+        SET8(cga_tiles_seg, at++, (uint8_t)((lo & 3) << 6 | (lo >> 8 & 3) << 4 | (hi & 3) << 2 | (hi >> 8 & 3)));
+    }
+    return at;
+}
+
+// @lift 765C near plain=cga_tile_store
+/* 5E0D: di = where, moves on 64. si, cx kept; ah = the last pixel, dx and bx the last two
+   pixel words shifted right by 2 (each byte), al the last byte */
 void cga_store_tile(void)
 {
-    uint16_t ssi = si, scx = cx;
-    ax = cga_tiles_seg;
-    es = ax;
-    si = load_buf;
-    for (int k = 0; k < 64; k++) {
-        dx = V16(si); si += 2;
-        bx = V16(si); si += 2;
-        ax = bx;
-        al = (dl & 3) << 6 | (dh & 3) << 4 | (bl & 3) << 2 | (bh & 3);
-        dx = (dx >> 2 & 0x3F00) | (dl >> 2);
-        bx = (bx >> 2 & 0x3F00) | (bl >> 2);
-        SET8(es, di++, al);
-    }
+    di = cga_tile_store(di);
+    uint16_t lo = V16(LOAD_BUF + 252), hi = V16(LOAD_BUF + 254);
+    es = cga_tiles_seg;
+    ax = (uint16_t)((hi & 0xFF00) | M8(es, (uint16_t)(di - 1)));
+    dx = (uint16_t)((lo >> 2 & 0x3F00) | (uint8_t)(lo & 0xFF) >> 2);
+    bx = (uint16_t)((hi >> 2 & 0x3F00) | (uint8_t)(hi & 0xFF) >> 2);
     set_cf(0); set_zf(di == 0);
-    si = ssi; cx = scx;
 }
 
-// @lift 76A4 near timed
-/* 5E0F: with masking on, store the tile's mask from load_buf, each bit as a pixel of 2 bits,
-   at cga_tiles_seg:di+4000h; di += 64 */
+/* with masking on, the tile's mask from load_buf, each bit a pixel of 2 bits, to the tiles'
+   block at at + 4000h; returns where the next goes. (The time: the original's instructions) */
+uint16_t cga_tile_mask_store(uint16_t at)
+{
+    int masking = cga_masking();
+    spend(masking ? 1293 : 7);
+    if (!masking) return at;
+    for (int k = 0; k < 32; k++, at += 2) {
+        uint8_t m = load_buf(k);
+        uint16_t w = 0;
+        for (int b = 0; b < 8; b++)              /* each mask bit covers a pixel: 2 bits */
+            w = (uint16_t)(w >> 2 | (m >> b & 1 ? 0xC000 : 0));
+        SET16(cga_tiles_seg, (uint16_t)(at + CGA_TILE_MASKS), (uint16_t)(w << 8 | w >> 8));
+    }
+    return at;
+}
+
+// @lift 76A4 near timed plain=cga_tile_mask_store
+/* 5E0F: di = where, moves on 64 (with masking). si, cx kept; ax = the last word, bl = 0 */
 void cga_store_tile_mask(void)
 {
-    spend(video_flags & VF_NO_MASKING ? 7 : 1293);  /* the original's instructions */
-    if (video_flags & VF_NO_MASKING) {
-        set_cf(0); set_zf(0);
-        return;
-    }
-    uint16_t ssi = si, scx = cx;
-    ax = cga_tiles_seg;
-    es = ax;
-    si = load_buf;
-    di += 0x4000;
-    for (int k = 0; k < 32; k++) {
-        al = V8(si++);
-        bl = al;
-        ax = 0;
-        for (int b = 0; b < 8; b++)             /* each mask bit covers a pixel: 2 bits */
-            ax = ax >> 2 | (bl >> b & 1 ? 0xC000 : 0);
-        bl = 0;
-        ax = ax << 8 | ax >> 8;
-        SET16(es, di, ax);
-        di += 2;
-    }
-    flags_sub16(di, 0x4000);
-    di -= 0x4000;
-    si = ssi; cx = scx;
+    di = cga_tile_mask_store(di);
+    if (!cga_masking()) { set_cf(0); set_zf(0); return; }
+    es = cga_tiles_seg;
+    ax = M16(es, (uint16_t)(di + CGA_TILE_MASKS - 2));
+    bl = 0;
+    flags_sub16((uint16_t)(di + CGA_TILE_MASKS), CGA_TILE_MASKS);
 }
 
-// @lift 76D8 near timed
-/* 5E13: draw tile ah at es:di (a page, 84 bytes a row), and with masking on its mask in the
-   page's background copy (+4980h). di moves 16 rows down; dx = cx. (The time: the original's
-   instructions, 8 a row with the mask, 4 without, and 15) */
+/* ---- tiles ---- */
+
+/* tile at seg:at (a page), and with masking on its mask in the page's background copy.
+   (The time: the original's instructions, 8 a row with the mask, 4 without, and 15) */
+void cga_tile_put(uint8_t tile, uint16_t seg, uint16_t at)
+{
+    uint16_t src = (uint16_t)(tile * CGA_TILE_BYTES);
+    int masking = cga_masking();
+    spend(15 + 16 * (masking ? 8 : 4));
+    for (int row = 0; row < 16; row++, src += 4, at += CGA_ROW) {
+        if (masking) {
+            SET16(seg, (uint16_t)(at + CGA_PAGE_SIZE), M16(cga_tiles_seg, (uint16_t)(src + CGA_TILE_MASKS)));
+            SET16(seg, (uint16_t)(at + CGA_PAGE_SIZE + 2), M16(cga_tiles_seg, (uint16_t)(src + CGA_TILE_MASKS + 2)));
+        }
+        for (int k = 0; k < 4; k++) SET8(seg, (uint16_t)(at + k), M8(cga_tiles_seg, (uint16_t)(src + k)));
+    }
+}
+
+/* what the tile draw leaves in ax: the last mask word, without masking the tile's offset */
+uint16_t cga_tile_ax(uint8_t tile)
+{
+    uint16_t src = (uint16_t)(tile * CGA_TILE_BYTES);
+    return cga_masking() ? M16(cga_tiles_seg, (uint16_t)(src + 15 * 4 + CGA_TILE_MASKS + 2)) : src;
+}
+
+/* what the tile draw leaves, for tile at at: ax, si past the tile, di 16 rows down, dx = cx */
+static void cga_tile_regs(uint8_t tile, uint16_t at)
+{
+    ax = cga_tile_ax(tile);
+    si = (uint16_t)(tile * CGA_TILE_BYTES + CGA_TILE_BYTES);
+    di = (uint16_t)(at + CGA_TILE_ROWS);
+    dx = cx;
+    flags_add16((uint16_t)(at + 15 * CGA_ROW + 4), CGA_ROW - 4);
+}
+
+// @lift 76D8 near timed plain=cga_tile_put
+/* 5E13: tile ah at es:di (a page). ds, cx kept */
 void cga_draw_tile(void)
 {
-    uint16_t sds = ds;
-    si = cga_tiles_seg;
-    ds = si;
-    ax = (uint16_t)(ah << 8) >> 2;
-    si = ax;
-    dx = cx;
-    int masking = !(video_flags & VF_NO_MASKING);
-    spend(15 + 16 * (masking ? 8 : 4));
-    for (int row = 0; row < 16; row++) {
-        if (masking) {
-            ax = M16(ds, si + 0x4000); SET16(es, di + 0x4980, ax);
-            ax = M16(ds, si + 0x4002); SET16(es, di + 0x4982, ax);
-        }
-        for (int k = 0; k < 4; k++) SET8(es, di++, M8(ds, si++));
-        flags_add16(di, 0x50);
-        di += 0x50;
-    }
-    ds = sds;
+    uint8_t tile = ah;
+    uint16_t at = di;
+    cga_tile_put(tile, es, at);
+    cga_tile_regs(tile, at);
 }
 
-// @lift 7721 near
-/* 5E11: draw tile ah at map column di, row bx on the shown page */
+/* the next page's offset of map column col, row row */
+static uint16_t cga_map_at(uint16_t col, uint16_t row)
+{
+    const Mm3View *n = &scr()->next;
+    return (uint16_t)((col - n->col) * 4 + row_offset((uint16_t)((row - n->row) << 5)));
+}
+
+/* map tile tile at map column col, row row on the next page (when a shot breaks a block) */
+void cga_map_tile_put(uint8_t tile, uint16_t col, uint16_t row)
+{
+    cga_tile_put(tile, scr()->next.page, cga_map_at(col, row));
+}
+
+// @lift 7721 near plain=cga_map_tile_put
+/* 5E11: ah = the tile, di = map column, bx = row; es kept */
 void cga_draw_map_tile(void)
 {
-    uint16_t ses = es;
-    di = (di - scroll_tile_x) * 4;
-    bx = (bx - scroll_tile_y) << 5;
-    di += V16(row_offset + bx);
-    es = show_page;
-    cga_draw_tile();
-    es = ses;
+    uint8_t tile = ah;
+    uint16_t col = di, row = bx, at = cga_map_at(col, row);
+    cga_map_tile_put(tile, col, row);
+    bx = (uint16_t)((row - scr()->next.row) << 5);
+    cga_tile_regs(tile, at);
 }
 
-// @lift 7745 near timed
-/* 5E15: scroll by bx pixels across and cx down, as ega_scroll does, on the CGA pages. (The
-   time: the original's instructions, counted on each path; the copies are rep movsb) */
+/* ---- scrolling ---- */
+
+/* scroll the next view by right pixels across and down, as ega_scroll_by does, on the CGA
+   pages. (The time: the original's instructions, counted on each path; the copies are rep movsb) */
+void cga_scroll_view(int16_t right, int16_t down)
+{
+    Mm3Screen *s = scr();
+    s->edges = 0;
+    s->copy_from = 0;
+    s->copy_to = 0;
+    s->copy_count = CGA_PAGE_SIZE;
+    video_scroll_track(right, down, 4, CGA_TILE_ROWS, 1);
+    uint16_t from = s->cur.page, to = s->next.page;
+    spend(51 + s->copy_count);
+    vid_copy(from, s->copy_from, to, s->copy_to, s->copy_count);
+    if (cga_masking()) {                        /* the background copies */
+        spend(8 + s->copy_count);
+        vid_copy(from, (uint16_t)(s->copy_from + CGA_PAGE_SIZE), to, (uint16_t)(s->copy_to + CGA_PAGE_SIZE), s->copy_count);
+    }
+    uint16_t map = s->next.map_at, at = 0;
+    if (s->edges & (SCROLL_DOWN | SCROLL_UP)) {     /* a row: the bottom or the top */
+        spend(3 + VIEW_COLS * 5);
+        if (!(s->edges & SCROLL_UP)) { map += map_bottom_ofs; at += (CGA_VIEW_ROWS - 1) * CGA_TILE_ROWS; spend(2); }
+        for (int c = 0; c < VIEW_COLS; c++) cga_tile_put(map_byte(map + c), to, (uint16_t)(at + 4 * c));
+    }
+    map = s->next.map_at; at = 0;
+    if (s->edges & (SCROLL_RIGHT | SCROLL_LEFT)) {  /* a column: the right or the left */
+        spend(3 + CGA_VIEW_ROWS * 4);
+        if (!(s->edges & SCROLL_LEFT)) { map += VIEW_COLS - 1; at += 4 * (VIEW_COLS - 1); spend(2); }
+        for (int r = 0; r < CGA_VIEW_ROWS; r++, map += s->width)
+            cga_tile_put(map_byte(map), to, (uint16_t)(at + r * CGA_TILE_ROWS));
+    }
+}
+
+// @lift 7745 near timed plain=cga_scroll_view
+/* 5E15: bx = pixels across, cx = down. ds, es, si, di kept; cx = 0; ax, dx as the last tile
+   drawn leaves them (else ax = ds, dx = the map's width) */
 void cga_scroll(void)
 {
-    uint16_t sds = ds, ses = es, ssi = si, sdi = di;
-    scroll_dirs = 0;
-    scroll_copy_src = 0;
-    scroll_copy_dst = 0;
-    scroll_copy_len = 0x4980;
-
-    scroll_x += bx;
-    scroll_x_frac += bx;
-    uint16_t moved = scroll_x_frac & 0xFFF0;
-    scroll_x_frac &= 0xF;
-    if (moved) {
-        if (!(moved & 0x8000)) {
-            scroll_copy_src += 4; scroll_tile_x++; scroll_map++; scroll_dirs |= SCROLL_RIGHT;
-            spend(7);
-        } else {
-            scroll_copy_dst += 4; scroll_tile_x--; scroll_map--; scroll_dirs |= SCROLL_LEFT;
-            spend(6);
-        }
-        scroll_copy_len -= 4;
-    }
-    dx = map_stride;
-    scroll_y += cx;
-    scroll_y_frac += cx;
-    moved = scroll_y_frac & 0xFFF0;
-    scroll_y_frac &= 0xF;
-    if (moved) {
-        if (!(moved & 0x8000)) {
-            scroll_copy_src += 0x540; scroll_tile_y++; scroll_map += dx; scroll_dirs |= SCROLL_DOWN;
-            spend(7);
-        } else {
-            scroll_copy_dst += 0x540; scroll_tile_y--; scroll_map -= dx; scroll_dirs |= SCROLL_UP;
-            spend(6);
-        }
-        scroll_copy_len -= 0x540;
-    }
-
-    cld();
-    es = show_page;
-    ax = ds;
-    spend(51 + scroll_copy_len);
-    copy_bytes(draw_page, scroll_copy_src, show_page, scroll_copy_dst, scroll_copy_len);
-    if (!(video_flags & VF_NO_MASKING)) {        /* the background copies */
-        spend(8 + scroll_copy_len);
-        copy_bytes(draw_page, scroll_copy_src + 0x4980, show_page, scroll_copy_dst + 0x4980, scroll_copy_len);
+    uint16_t sds = ds;
+    cga_scroll_view((int16_t)bx, (int16_t)cx);
+    const Mm3Screen *s = scr();
+    uint16_t map = s->next.map_at;
+    if (s->edges & (SCROLL_RIGHT | SCROLL_LEFT)) {
+        ax = cga_tile_ax(map_byte(map + (s->edges & SCROLL_LEFT ? 0 : VIEW_COLS - 1) + (CGA_VIEW_ROWS - 1) * s->width));
+        dx = 1;
+    } else if (s->edges & (SCROLL_DOWN | SCROLL_UP)) {
+        ax = cga_tile_ax(map_byte(map + (s->edges & SCROLL_UP ? 0 : map_bottom_ofs) + VIEW_COLS - 1));
+        dx = 1;
+    } else {
+        ax = sds;
+        dx = s->width;
     }
     cx = 0;
-
-    ds = MAP_SEG;
-    if (scroll_dirs & (SCROLL_DOWN | SCROLL_UP)) {
-        bx = scroll_map;
-        di = 0;
-        spend(3 + 21 * 5);
-        if (!(scroll_dirs & SCROLL_UP)) { bx += map_bottom_ofs; di += 0x4440; spend(2); }
-        for (cx = 21; cx; cx--) {
-            ah = M8(ds, bx);
-            cga_draw_tile();
-            bx++;
-            di -= 0x53C;
-        }
-    }
-    bx = scroll_map;
-    di = 0;
-    if (scroll_dirs & (SCROLL_RIGHT | SCROLL_LEFT)) {
-        spend(3 + 14 * 4);
-        if (!(scroll_dirs & SCROLL_LEFT)) { bx += 0x14; di += 0x50; spend(2); }
-        for (cx = 14; cx; cx--) {
-            ah = M8(ds, bx);
-            cga_draw_tile();
-            flags_add16(bx, map_stride);
-            bx += map_stride;
-        }
-    } else {
-        set_cf(0); set_zf(1);
-    }
-    ds = sds; es = ses; si = ssi; di = sdi;
+    video_scroll_regs(CGA_VIEW_ROWS);
 }
 
-// @lift 7889 near
-/* 5E17: draw an energy bar on the draw page at column di (2 bytes), ch units, in colour 3 */
+/* ---- energy bars ---- */
+
+/* where a bar at column col (2 bytes) starts on the draw page */
+static uint16_t cga_bar_at(uint16_t col)
+{
+    const Mm3View *c = &scr()->cur;
+    return (uint16_t)(col * 2 + row_offset(c->fine_y * 2) + (c->fine_x >> 2 & 3));
+}
+
+/* an energy bar on the draw page at column col, units of 32, in colour 3 (colour: not used):
+   from the bottom, a lit row and a dark row a unit */
+void cga_bar_put(uint16_t col, uint8_t units, uint8_t colour)
+{
+    (void)colour;
+    uint16_t seg = scr()->cur.page, at = cga_bar_at(col);
+    SET8(seg, at, 0);
+    SET8(seg, (uint16_t)(at + 1), 0);
+    at -= CGA_ROW;
+    for (int k = 0; k < 32; k++, at -= 2 * CGA_ROW) {
+        units--;
+        uint8_t v = (units & 0x80) ? 0 : 0xFF;
+        for (int b = 0; b < 2; b++) {
+            SET8(seg, (uint16_t)(at + b), v);
+            SET8(seg, (uint16_t)(at + b - CGA_ROW), 0);
+        }
+    }
+}
+
+// @lift 7889 near plain=cga_bar_put
+/* 5E17: di = column, ch = units. es, di kept; cl = 0, bx = the last unit's (FFh lit) */
 void cga_draw_bar(void)
 {
-    uint16_t ses = es, sdi = di;
-    es = draw_page;
-    di = di * 2 + V16(row_offset + view_row * 2);
-    ax = fine_scroll >> 2 & 3;
-    di += ax;
-    SET8(es, di, 0);
-    SET8(es, di + 1, 0);
-    di -= 0x54;
-    int borrow = 0;
-    for (int k = 0; k < 32; k++) {
-        bx = 0;
-        if ((int8_t)--ch >= 0) bl = 0xFF;
-        for (int b = 0; b < 2; b++) {
-            SET8(es, di + b, bl);
-            SET8(es, di + b - 0x54, bh);
-        }
-        di++;
-        borrow = di < 0xA9;
-        di -= 0xA9;
-    }
+    uint16_t at = cga_bar_at(di);
+    uint8_t units = ch;
+    cga_bar_put(di, units, cl);
+    ax = scr()->cur.fine_x >> 2 & 3;
+    bx = (uint8_t)(units - 32) & 0x80 ? 0 : 0xFF;
+    ch = (uint8_t)(units - 32);
     cl = 0;
-    set_cf(borrow); set_zf(1);
-    es = ses; di = sdi;
+    set_cf((uint16_t)(at - CGA_ROW - 31 * 2 * CGA_ROW + 1) < 2 * CGA_ROW + 1);   /* the last move up */
+    set_zf(1);
 }
