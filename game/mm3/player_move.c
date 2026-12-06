@@ -11,18 +11,13 @@
 
 /* ---- sound ---- */
 
-#define sound_list(n)   V16(0x0256 + 2 * (n))      /* sound n: its speaker divisors */
+#define sound_list(n)   V16(SOUND_LISTS + 2 * (n))     /* sound n: its speaker divisors */
 
 /* start sound effect n on the PC speaker, if the sound is on and there is such a sound.
    1 if it started */
 int sound_start(uint16_t n)
 {
-    if (!sound_on || n > SOUND_LAST) return 0;
-    set_if(0);
-    sound_ptr = sound_list(n);
-    outb(0x61, inb(0x61) | 3);              /* speaker on, driven by the timer */
-    set_if(1);
-    return 1;
+    return sh_sound_start(&mm3_sound, n);
 }
 
 /* the registers sound_play leaves for sound n: ax = n, or if it started, ah = the high byte
@@ -44,10 +39,32 @@ void sound_play(void)
 
 /* ---- the map ---- */
 
+#define FRICTION_TABLE  0x109D          /* the friction of a kind of tile (kind bits 4-6), 8 words */
+
+/* what moving through the map is in MM3 (the shared code, game/shared/tiles.c): the map and its
+   tables in their own segment, the rest in the data segment; the restart tiles remembered; the
+   speed limits are variables (the player's state narrows them); a conveyor pushes a sixteenth
+   of its speed bits */
+static const ShTileRules mm3_tile_rules = {
+    .cells_loc = { MAP_PARA, offsetof(Mm3Map, cell) },
+    .solid_loc = { MAP_PARA, offsetof(Mm3Map, solid) },
+    .harm_loc = { MAP_PARA, offsetof(Mm3Map, harm) },
+    .kind_loc = { MAP_PARA, offsetof(Mm3Map, kind) },
+    .row_start_loc = { 0, MAP_ROW_STARTS },
+    .stride_loc = { 0, MAP_STRIDE },
+    .tick_loc = { 0, FRAME_COUNT },
+    .mark_loc = { 0, HIT_MAP_INDEX }, .mark_bit = TILE_MARK,
+    .conv_bit = KIND_CONVEYOR, .conv_shift = 4,
+    .move_dx_loc = { 0, MOVE_DX }, .move_dy_loc = { 0, MOVE_DY },
+    .friction_loc = { 0, FRICTION_TABLE },
+    .dx_limits = { 0, MOVE_DX + 2 }, .dy_limits = { 0, MOVE_DY + 2 },
+};
+#define TILE_RULES (&mm3_tile_rules)
+
 /* the map index of the tile at pixel (x, y) */
 uint16_t map_index_at(uint16_t x, uint16_t y)
 {
-    return (uint16_t)((x >> 4) + map_row_start(y >> 4));
+    return sh_map_index(TILE_RULES, x, y);
 }
 
 // @lift BABD near plain=map_index_at
@@ -59,30 +76,13 @@ void map_tile_at(void)
     set_cf(0); set_zf(1);                   /* from xor bh,bh */
 }
 
-/* n tiles from map index i, stride apart: their solid bits, the worst damage, the last tile.
-   The last one with TILE_MARK goes to hit_map_index */
-static Mm3Scan scan_tiles(uint16_t i, uint16_t n, uint16_t stride)
-{
-    Mm3Map *m = mm3_map();
-    Mm3Scan s = { 0, 0, 0, 0 };
-    do {
-        uint8_t t = m->cell[i];
-        uint8_t harm = m->harm[t] & 0x7F;
-        if (harm > s.damage) s.damage = harm;
-        s.solid |= m->solid[t];
-        if (m->solid[t] & TILE_MARK) hit_map_index = i;
-        s.last = t;
-        i += stride;
-    } while (--n);
-    s.end = i;
-    return s;
-}
+/* a shared scan as MM3 names it */
+static Mm3Scan mm3_scan(ShScan s) { return (Mm3Scan){ s.bits, s.damage, s.last, s.end }; }
 
 /* the tiles down the column at x, from the row of top to the row of bottom - 1 */
 Mm3Scan scan_down(uint16_t x, uint16_t top, uint16_t bottom)
 {
-    uint16_t rows = (uint16_t)(bottom - 1 - (top & 0xFFF0)) >> 4;
-    return scan_tiles((uint16_t)((x >> 4) + map_row_start(top >> 4)), rows + 1, map_stride);
+    return mm3_scan(sh_scan_down(TILE_RULES, x, top, bottom));
 }
 
 // @lift BB90 near plain=scan_down
@@ -96,8 +96,7 @@ void scan_column(void)
 /* the tiles along the row of y, from the column of left to that of right */
 Mm3Scan scan_across(uint16_t y, uint16_t left, uint16_t right)
 {
-    uint16_t cols = (uint16_t)(right - (left & 0xFFF0)) >> 4;
-    return scan_tiles((uint16_t)((left >> 4) + map_row_start(y >> 4)), cols + 1, 1);
+    return mm3_scan(sh_scan_across(TILE_RULES, y, left, right));
 }
 
 // @lift BCA5 near plain=scan_across
@@ -112,12 +111,8 @@ void scan_row(void)
 
 /* ---- moving an object through the map ---- */
 
-static int16_t clamp16(int16_t v, int16_t lo, int16_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 /* the flags the original's clamp leaves: from comparing v, raised to lo, with hi */
 static void clamp_flags(int16_t v, int16_t lo, int16_t hi) { flags_cmp16((uint16_t)(v < lo ? lo : v), (uint16_t)hi); }
-
-/* the friction of a kind of tile; 80h + n: 1, on the frames where frame_count & n is 0 */
-#define friction_of(kind) V16(0x109D + (((kind) & 0x70) >> 3))
 
 /* the object's x speed carries on from frame to frame. This frame's move (move_dx) adds to it,
    within the limits. Without one, or against it, it falls toward 0 by the friction of the tile
@@ -125,23 +120,9 @@ static void clamp_flags(int16_t v, int16_t lo, int16_t hi) { flags_cmp16((uint16
    and move_dx too where it changes. Returns 1 if it pushed against a move */
 static int obj_friction(Mm3Obj *o, uint8_t kind)
 {
-    int16_t want = move_dx, speed = o->vx;
-    if (speed == 0) { o->vx = want; return 0; }
-    int against = want != 0;
-    if (against && (speed ^ want) >= 0) {   /* the same way: faster */
-        o->vx = move_dx = clamp16((int16_t)(want + speed), move_dx_min, move_dx_max);
-        return 1;
-    }
-    if (kind & KIND_CONVEYOR) { o->vx = want; return against; }
-    uint16_t slow = friction_of(kind);
-    if (slow & 0x80) {                      /* only on some frames */
-        slow = !(frame_count & (slow & 0x7F));
-        if (!slow) against = 0;
-    }
-    slow += against;
-    if (speed >= 0) { speed -= slow; if (speed < 0) speed = 0; }
-    else { speed += slow; if (speed >= 0) speed = 0; }
-    o->vx = move_dx = speed;
+    int16_t v = o->vx;
+    int against = sh_friction(TILE_RULES, &v, kind, NULL);
+    o->vx = v;
     return against;
 }
 
@@ -157,10 +138,7 @@ void apply_friction(void)
 /* a conveyor (kind with KIND_CONVEYOR) pushes this frame's move by its speed (bits 4-6, 4 = none) */
 static void obj_conveyor(uint8_t kind)
 {
-    if (!(kind & KIND_CONVEYOR)) return;
-    int16_t push = (int16_t)((kind & 0x70) - 0x40);
-    if (push >= 0) push += 0x10;
-    move_dx = clamp16((int16_t)((push >> 4) + move_dx), move_dx_min, move_dx_max);
+    sh_conveyor(TILE_RULES, kind);
 }
 
 // @lift BB59 near plain=obj_conveyor
@@ -243,7 +221,7 @@ Mm3Move obj_move_x_regs(Mm3Obj *o, int16_t step)
    move_dy gets it too */
 static void obj_gravity(Mm3Obj *o, int8_t pull)
 {
-    move_dy = o->vy = clamp16((int16_t)(o->vy + pull + move_dy), move_dy_min, move_dy_max);
+    o->vy = sh_gravity(TILE_RULES, o->vy, pull);
 }
 
 // @lift BC79 near plain=obj_gravity

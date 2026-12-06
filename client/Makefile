@@ -6,7 +6,7 @@ SDL_CFLAGS := $(shell sdl2-config --cflags)
 SDL_LIBS := $(shell sdl2-config --libs)
 CORE = ../rig/machine.c ../rig/nocpu.c ../rig/exepack.c ../rig/pc.c ../rig/lift.c
 CLIENT = main.c render.c gl_api.c sound.c menu.c
-GAMESRC = $(filter-out %/lifted.c,$(wildcard ../game/mm1/*.c) $(wildcard ../game/mm3/*.c))
+GAMESRC = $(filter-out %/lifted.c,$(wildcard ../game/mm1/*.c) $(wildcard ../game/mm3/*.c)) $(wildcard ../game/shared/*.c)
 OUT ?= mmdos-duo
 
 $(OUT): $(CLIENT) client.h gl_api.h screen_filters.h font8x16.h $(CORE) $(GAMESRC) $(wildcard ../game/*/*.h) ../game/x86.h ../rig/*.h ../tools/gen_lifted.py $(wildcard ../game/*/costs.txt)

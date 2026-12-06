@@ -4,4 +4,8 @@
 #ifndef MM1_H
 #define MM1_H
 #include "../x86.h"
+#include "../shared/sound.h"
+
+/* the sound effects (the shared code, game/shared/sound.c; defined in input_timer.c) */
+extern const ShSound mm1_sound;
 #endif

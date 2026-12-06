@@ -6,12 +6,19 @@
  * (mask, then the 4 planes), with a copy shifted 4 pixels.
  *
  * First what the three drivers share (the animated tiles, the scroll's bookkeeping, DOS memory,
- * the driver table); then the EGA driver, a plain function per operation (mm3_video_ega at the
+ * the driver table: the last three, and mirroring sprites, are the same in Mega Man 1, so their
+ * work is in game/shared/screen.c); then the EGA driver, a plain function per operation (mm3_video_ega at the
  * end), each followed by the routine for register code. All the routines but 6190 and 65FC are
  * reached through the game's table, so the wrappers are exact. */
 #include "video.h"
+#include "../shared/screen.h"
 
 /* ======== what the drivers share ======== */
+
+/* the screen state as the shared code sees it (game/shared/shared.h: the same layout as MM1's) */
+_Static_assert(sizeof(Mm3Screen) == sizeof(ShScreen) && offsetof(Mm3Screen, next) == offsetof(ShScreen, next)
+               && offsetof(Mm3Screen, anim_clock) == offsetof(ShScreen, tick) && offsetof(Mm3Screen, width) == offsetof(ShScreen, width)
+               && offsetof(Mm3View, page) == offsetof(ShView, page) && offsetof(Mm3View, fine_y) == offsetof(ShView, fine_y), "ShScreen");
 
 const Mm3VideoDriver *mm3_video_driver(void)
 {
@@ -24,57 +31,23 @@ const Mm3VideoDriver *mm3_video_driver(void)
 /* the driver's routines into the game's table (0: an entry the driver leaves as it is) */
 void video_install(const uint16_t *entries)
 {
-    for (int i = 0; i < DRV_ENTRIES; i++)
-        if (entries[i]) drv_entry(i) = entries[i];
+    static const uint16_t slots[DRV_ENTRIES] = {
+#define SLOT(i) DRIVER_TABLE + 2 * (i)
+        SLOT(0), SLOT(1), SLOT(2), SLOT(3), SLOT(4), SLOT(5), SLOT(6), SLOT(7), SLOT(8), SLOT(9),
+        SLOT(10), SLOT(11), SLOT(12), SLOT(13), SLOT(14), SLOT(15), SLOT(16), SLOT(17), SLOT(18),
+#undef SLOT
+    };
+    sh_driver_install(slots, DRV_ENTRIES, entries, 1);
 }
 
-int video_dos_free(uint16_t seg)
-{
-    ah = 0x49; es = seg;
-    dos_int(0x21);
-    return get_cf();
-}
-
-int video_dos_alloc(uint16_t paras, uint16_t *seg)
-{
-    ah = 0x48; bx = paras;
-    dos_int(0x21);
-    if (get_cf()) return 0;
-    *seg = ax;
-    return 1;
-}
-
-/* the original's instructions for the tile crossings video_scroll_track found: 7 for right or
-   down, 6 for left or up */
-static int scroll_track_insns(uint8_t edges)
-{
-    return (edges & SCROLL_RIGHT ? 7 : edges & SCROLL_LEFT ? 6 : 0)
-         + (edges & SCROLL_DOWN ? 7 : edges & SCROLL_UP ? 6 : 0);
-}
+int video_dos_free(uint16_t seg) { return sh_dos_free(seg); }
+int video_dos_alloc(uint16_t paras, uint16_t *seg) { return sh_dos_alloc(paras, seg); }
 
 void video_scroll_track(int16_t right, int16_t down, uint16_t col_bytes, uint16_t row_bytes, int timed)
 {
     Mm3Screen *s = mm3_screen();
-    Mm3View *n = &s->next;
-    n->x += (uint16_t)right;
-    n->fine_x += (uint16_t)right;
-    uint16_t whole = n->fine_x & 0xFFF0;
-    n->fine_x &= 0xF;
-    if (whole) {
-        if (!(whole & 0x8000)) { s->copy_from += col_bytes; n->col++; n->map_at++; s->edges |= SCROLL_RIGHT; }
-        else { s->copy_to += col_bytes; n->col--; n->map_at--; s->edges |= SCROLL_LEFT; }
-        s->copy_count -= col_bytes;
-    }
-    n->y += (uint16_t)down;
-    n->fine_y += (uint16_t)down;
-    whole = n->fine_y & 0xFFF0;
-    n->fine_y &= 0xF;
-    if (whole) {
-        if (!(whole & 0x8000)) { s->copy_from += row_bytes; n->row++; n->map_at += s->width; s->edges |= SCROLL_DOWN; }
-        else { s->copy_to += row_bytes; n->row--; n->map_at -= s->width; s->edges |= SCROLL_UP; }
-        s->copy_count -= row_bytes;
-    }
-    if (timed) spend(scroll_track_insns(s->edges));
+    sh_scroll_track((ShScreen *)s, right, down, col_bytes, row_bytes);
+    if (timed) spend(sh_scroll_insns(s->edges));
 }
 
 /* Attribute 4: animates by anim_clock every 4^(attr & 3) frames, two frames (0, 1), or with 8
@@ -188,24 +161,7 @@ void video_anim_regs(int rows)
 void video_mirror(uint16_t seg, uint16_t data, uint16_t cols, uint16_t rows, int unit,
                   int t_start, int t_row, int t_part, int t_swap)
 {
-    SET8(seg, (uint16_t)(data - 1), (uint8_t)~M8(seg, (uint16_t)(data - 1)));
-    uint16_t span = (uint16_t)(cols * unit - unit), row = data;
-    spend(t_start);
-    do {
-        spend(t_row);
-        for (int part = 0; part < unit; part++) {
-            uint16_t a = (uint16_t)(row + part), b = (uint16_t)(row + part + span);
-            spend(t_part);
-            do {
-                spend(t_swap);
-                uint8_t va = M8(seg, a), vb = M8(seg, b);
-                SET8(seg, a, bit_reverse(vb));
-                SET8(seg, b, bit_reverse(va));
-                a += unit; b -= unit;
-            } while (a <= b);
-        }
-        row += span + unit;
-    } while (--rows);
+    sh_mirror(seg, data, cols, rows, unit, BIT_REVERSE, t_start, t_row, t_part, t_swap);
 }
 
 Mm3Sprite *video_shown_entry(uint16_t frame, uint16_t x, uint16_t y)

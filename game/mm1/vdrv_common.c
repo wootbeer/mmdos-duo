@@ -1,5 +1,6 @@
-/* vdrv_common.c - Mega Man: what the three video drivers share: the animated tiles, the scroll's
- * bookkeeping, and the table of the driver's routines. */
+/* vdrv_common.c - Mega Man: what the three video drivers share: the animated tiles and the table
+ * of the driver's routines. The scroll's bookkeeping, mirroring sprites and DOS memory are the
+ * same as in Mega Man 3: game/shared/screen.c (vdrv.h has them under MM1's names). */
 #include "vdrv.h"
 
 /* the game's table of the driver's routines, in the order of Mm1VideoDriver.entries */
@@ -13,7 +14,7 @@ const uint16_t vdrv_slots[VDRV_ENTRIES] = {
 /* put a driver's routines in the game's table */
 void vdrv_install(const uint16_t *entries)
 {
-    for (int i = 0; i < VDRV_ENTRIES; i++) V16(vdrv_slots[i]) = entries[i];
+    sh_driver_install(vdrv_slots, VDRV_ENTRIES, entries, 0);
 }
 
 const Mm1VideoDriver *mm1_video_driver(void)
@@ -141,81 +142,3 @@ void vdrv_anim_regs(uint16_t ax0, uint16_t dx0, uint16_t (*draw_ax)(uint8_t tile
     ax = rax; dx = rdx;
 }
 
-/* the data of all its frames mirrored in place, at seg:base: each row's units reversed and
-   their pixels flipped (unit bytes a unit), and its mirrored flag before it toggled. Timed with
-   the costs of the original's loop: init and row, part, swap */
-void vdrv_mirror(uint16_t seg, uint16_t base, uint16_t units, uint16_t rows, int unit,
-                        int t_init, int t_row, int t_part, int t_swap)
-{
-    SET8(seg, (uint16_t)(base - 1), (uint8_t)~M8(seg, (uint16_t)(base - 1)));
-    uint16_t len = (uint16_t)(units * unit - unit), lo = base;
-    spend(t_init);
-    do {
-        spend(t_row);
-        for (int part = 0; part < unit; part++) {
-            uint16_t a = (uint16_t)(lo + part), b = (uint16_t)(lo + len + part);
-            spend(t_part);
-            do {
-                spend(t_swap);
-                uint8_t x = M8(seg, a), y = M8(seg, b);
-                SET8(seg, a, vid_flip(y));
-                SET8(seg, b, vid_flip(x));
-                a += unit; b -= unit;
-            } while (a <= b);
-        }
-        lo += len + unit;
-    } while (--rows);
-}
-
-/* the scroll's bookkeeping, the same in the three drivers: the camera of the back page moves
-   right and down by so many pixels; when a whole tile is crossed the map position moves and the
-   page copy (copy_from, copy_to, copy_count) is set one tile over, col_bytes (a tile column in
-   the page) or row_bytes (a tile row), with edges saying which edges to draw */
-void vdrv_scroll_track(int16_t right, int16_t down, uint16_t col_bytes, uint16_t row_bytes)
-{
-    Mm1Screen *s = mm1_screen();
-    Mm1Page *p = &s->back;
-    p->x += (uint16_t)right;
-    p->fine_x += (uint16_t)right;
-    uint16_t whole = p->fine_x & 0xFFF0;
-    p->fine_x &= 0xF;
-    if (whole) {
-        if (whole & 0x8000) { s->copy_to += col_bytes; p->col--; p->map_at--; s->edges |= 2; }
-        else { s->copy_from += col_bytes; p->col++; p->map_at++; s->edges |= 1; }
-        s->copy_count -= col_bytes;
-    }
-    p->y += (uint16_t)down;
-    p->fine_y += (uint16_t)down;
-    whole = p->fine_y & 0xFFF0;
-    p->fine_y &= 0xF;
-    if (whole) {
-        if (whole & 0x8000) { s->copy_to += row_bytes; p->row--; p->map_at -= s->width; s->edges |= 8; }
-        else { s->copy_from += row_bytes; p->row++; p->map_at += s->width; s->edges |= 4; }
-        s->copy_count -= row_bytes;
-    }
-}
-
-/* DOS: free the memory at seg (ah = 49h; the registers as DOS leaves them); 0 if refused */
-int vdrv_dos_free(uint16_t seg)
-{
-    ah = 0x49; es = seg;
-    dos_int(0x21);
-    return !get_cf();
-}
-
-/* DOS: allocate paras paragraphs (ah = 48h, bx); 0 if there is not that much */
-int vdrv_dos_alloc(uint16_t paras, uint16_t *seg)
-{
-    ah = 0x48; bx = paras;
-    dos_int(0x21);
-    if (get_cf()) return 0;
-    *seg = ax;
-    return 1;
-}
-
-/* the original's instructions for the tile crossings vdrv_scroll_track found (edges): the
-   drivers' scroll routines all do them the same way, 7 for right or down and 6 for left or up */
-int scroll_track_insns(uint8_t dirs)
-{
-    return (dirs & 1 ? 7 : dirs & 2 ? 6 : 0) + (dirs & 4 ? 7 : dirs & 8 ? 6 : 0);
-}

@@ -19,10 +19,12 @@
 #ifndef MM1_OBJECT_H
 #define MM1_OBJECT_H
 #include "mm1.h"
+#include "../shared/shared.h"
 
 /* segments, as paragraphs (the program's segments relative to where it was loaded) */
 #define SEG_LOADED      ((uint16_t)(game_dseg - 0x0FFA))
 #define SEG_DATA0       SEG_LOADED                      /* 0000: the stage map, row table, scroll state */
+#define PARA_DATA0      (-0x0FFA)                       /* the same, from game_dseg (ShAddr, game/shared) */
 #define SEG_CODE0       game_dseg                       /* 0FFA: code, and the variables below */
 #define SEG_STAGE_BUF   ((uint16_t)(SEG_LOADED + 0x2FB0)) /* 2FB0: the stage overlay (.BIN) */
 #define SEG_GFX_BUF     ((uint16_t)(SEG_LOADED + 0x1FC0)) /* 1FC0: graphics (.FRM) */
@@ -216,4 +218,9 @@ _Static_assert(sizeof(Mm1Page) == 0x12, "Mm1Page");
 _Static_assert(sizeof(Mm1Screen) == 0x48, "Mm1Screen");
 #define SCREEN_AT       0x87F0
 static inline Mm1Screen *mm1_screen(void) { return (Mm1Screen *)&cpu.memory[LIN(SEG_DATA0, SCREEN_AT)]; }
+/* the same, as the shared code sees it (game/shared/shared.h: laid out the same up to the width) */
+_Static_assert(offsetof(Mm1Screen, shown) == offsetof(ShScreen, cur) && offsetof(Mm1Screen, back) == offsetof(ShScreen, next)
+               && offsetof(Mm1Screen, edges) == offsetof(ShScreen, edges) && offsetof(Mm1Screen, width) == offsetof(ShScreen, width)
+               && offsetof(Mm1Page, mem) == offsetof(ShView, page) && offsetof(Mm1Page, fine_y) == offsetof(ShView, fine_y), "ShScreen");
+static inline ShScreen *mm1_sh_screen(void) { return (ShScreen *)mm1_screen(); }
 #endif
