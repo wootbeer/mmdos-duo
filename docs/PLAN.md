@@ -7,7 +7,7 @@ Plan
 3. **Test rig** - working (`rig/`). Both games run in it from the setup screen into the stages in EGA,
    deterministic, with scripted input and screenshots. Next: check C code against it, function by function.
 4. **C version** - done (`game/`): every routine of both games, MM1's stage overlays included, runs as C;
-   no original instruction runs (the EXE is unpacked in C too). Next: plain parameters and structures. Each routine was rewritten in C at its original address and
+   no original instruction runs (the EXE is unpacked in C too). Now: plain parameters and structures, part by part (docs/CONVERTING.md, "Plain C"; done: MM3's player movement and weapons). Each routine was rewritten in C at its original address and
    checked against the original in the rig (`-v`). While the conversion runs, the C keeps the original
    interface (registers, variables at their addresses, `game/x86.h`); once a whole call tree is C, it
    moves to plain parameters and named structures. The assembly decomps stay as they are, for history.

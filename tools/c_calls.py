@@ -2,6 +2,11 @@
 function pointer it names), not through call_asm and the other ways the rig sees. Read from the
 sources, roughly: a routine's body, and the bodies of the helpers and macros it uses (not converted
 routines themselves), are searched for the names of converted routines. Used by tools/gen_costs.py.
+
+Plain C (docs/CONVERTING.md): a routine whose marker says plain=f (// @lift BBDD near plain=move_obj_x)
+has its work in the plain function f, and the @lift function is a wrapper around it. A call of f
+from anywhere but that wrapper counts as a call of the routine. What is inside CHARGED(...) is not
+a direct call: the routine charges its own time there, as with call_asm.
 """
 import glob, os, re
 
@@ -10,9 +15,21 @@ IDENT = re.compile(r'[A-Za-z_]\w*')
 
 
 def strip(src):
-    """comments, strings and character constants out"""
-    return re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
-                  lambda m: ' ' if m.group(0)[0] in '/' else '0', src, flags=re.S)
+    """comments, strings and character constants out, and what CHARGED(...) calls"""
+    src = re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
+                 lambda m: ' ' if m.group(0)[0] in '/' else '0', src, flags=re.S)
+    out, i = [], 0
+    for m in re.finditer(r'\bCHARGED\s*\(', src):
+        if m.start() < i:
+            continue
+        j, d = m.end(), 1
+        while j < len(src) and d:
+            d += {'(': 1, ')': -1}.get(src[j], 0)
+            j += 1
+        out.append(src[i:m.start()] + 'CHARGED()')
+        i = j
+    out.append(src[i:])
+    return ''.join(out)
 
 
 def lifted_names(game, flag=None):
@@ -30,6 +47,24 @@ def lifted_names(game, flag=None):
                         names.add(f.group(1))
                         break
     return names
+
+
+def plain_of(game):
+    """plain function -> the converted routine it is the work of (marker option plain=f)"""
+    out = {}
+    for path in glob.glob(os.path.join(ROOT, 'game', game, '*.c')):
+        if os.path.basename(path) == 'lifted.c':
+            continue
+        lines = open(path).read().split('\n')
+        for i, l in enumerate(lines):
+            m = re.match(r'\s*//\s*@lift\b.*\splain=(\w+)', l)
+            if m:
+                for k in range(i + 1, min(i + 10, len(lines))):
+                    f = re.match(r'\s*void\s+(\w+)\s*\(\s*void\s*\)', lines[k])
+                    if f:
+                        out[m.group(1)] = f.group(1)
+                        break
+    return out
 
 
 def nodes(game):
@@ -77,6 +112,7 @@ def nodes(game):
 def direct_calls(game):
     lifted = lifted_names(game)
     body = nodes(game)
+    plain = plain_of(game)
     result = {}
     for name in lifted:
         seen, found, todo = {name}, set(), list(body.get(name, ()))
@@ -87,6 +123,8 @@ def direct_calls(game):
             seen.add(t)
             if t in lifted:
                 found.add(t)
+            elif t in plain and plain[t] != name:
+                found.add(plain[t])          # the plain work of another routine: a call of it
             elif t in body:
                 todo.extend(body[t])
         result[name] = found

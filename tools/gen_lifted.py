@@ -10,6 +10,8 @@ A routine in another segment gives the segment too, relative to the load segment
 A routine the verifier cannot check (it waits for a key) adds nocheck: // @lift 4A67 near nocheck
 A routine in an overlay names it: // @lift 2FB0:0123 far overlay=SONIC
 A routine whose C charges its own time with spend() adds timed: // @lift B1F3 near timed
+A routine whose work is in a plain C function f, the @lift function only wrapping it, adds plain=f
+(read by tools/c_calls.py): // @lift BBDD near plain=move_obj_x
 The time each other routine charges when it runs as C comes from game/<game>/costs.txt (tools/gen_costs.py).
 """
 import glob, os, re, sys
@@ -27,7 +29,7 @@ def main():
             continue
         lines = open(path).read().split('\n')
         for i, l in enumerate(lines):
-            m = re.match(r'\s*//\s*@lift\s+(?:([0-9A-Fa-f]{1,4}):)?([0-9A-Fa-f]{1,4})\s+(near|far|iret)\b((?:\s+(?:nocheck|timed|overlay=\w+))*)\s*$', l)
+            m = re.match(r'\s*//\s*@lift\s+(?:([0-9A-Fa-f]{1,4}):)?([0-9A-Fa-f]{1,4})\s+(near|far|iret)\b((?:\s+(?:nocheck|timed|overlay=\w+|plain=\w+))*)\s*$', l)
             if not m:
                 if re.match(r'\s*//\s*@lift\b', l):
                     raise SystemExit('%s:%d: bad @lift marker' % (path, i + 1))
