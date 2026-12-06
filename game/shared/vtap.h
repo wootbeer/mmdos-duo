@@ -34,6 +34,8 @@ enum {
     VT_PAN,             /* the pixel panning (x) set: the screen starts x pixels further into the page */
     VT_CULLED,          /* the sprite queue left a sprite out (off the view): key, mx, my its top left (map pixels) */
     VT_MAP,             /* page: the whole view drawn from the map (a redraw), as VT_TILEs follow */
+    VT_SOURCE,          /* the next VT_SPRITE's source: key the object queued it (0: not known), mx, my its
+                           position on the map (for the Enhanced picture's interpolation) */
 };
 #define VT_CLEAR    0xFF            /* a sprite pixel that shows the background */
 #define VT_ALL      0xFFFF          /* VT_FOREIGN: every page */
@@ -51,7 +53,8 @@ typedef struct VtEvent {
     int x, y, skip, rows;           /* pixels in the page; VT_SPRITE: rows of the image from skip */
     int w, h;                       /* VT_SPRITE_PIX */
     int dcol, drow;                 /* VT_COPY */
-    int mx, my, sx, sy;             /* map pixels: the sprite's x (VT_SPRITE), the camera and the page's top left (VT_SHOW) */
+    int mx, my, sx, sy;             /* map pixels: the sprite's x (VT_SPRITE), the camera and the page's top left (VT_SHOW);
+                                       VT_CULLED: sx, sy the source object's position, at its id */
     int units, colour;              /* VT_BAR */
     int flags;
     uint32_t key;                   /* a sprite image: its segment << 16 | the offset of its rows */
@@ -70,6 +73,14 @@ void vtap_sprite_groups(uint16_t seg, uint16_t off, int cols, int rows);
 /* a 16x16 tile in rows of the 4 planes, 2 bytes each (VT_TILE_PIX); a tile's mask (VT_TILE_MASK) */
 void vtap_tile_planar(int tile, const uint8_t *buf);
 void vtap_tile_mask(int tile, const uint8_t *mask);
+/* the source of the sprites queued (VT_SOURCE): the wrappers name the object whose sprite is
+   queued next (vtap_source, an id: its address), the queue takes it (vtap_take_source) and keeps
+   it with the entry (vtap_queued), the flush reports it before the entry is drawn (vtap_drawing).
+   Only C variables of the tap: nothing of the game's memory or time */
+void vtap_source(uint32_t obj);
+uint32_t vtap_take_source(void);
+void vtap_queued(uint16_t slot, uint32_t obj, uint16_t x, uint16_t y);
+void vtap_drawing(uint16_t slot);
 /* a page shown from its pixel x, y (rows: VT_SHOW), the camera at mx, my; the lines shown so far */
 void vtap_show(uint16_t page, int x, int y, int rows, int mx, int my);
 void vtap_rows(int rows);

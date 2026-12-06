@@ -9,6 +9,7 @@
  * are the same as Mega Man 3's: their work is in game/shared/ (sprites.c, screen.c, sound.c). */
 #include "stage_play.h"
 #include "../digest.h"
+#include "../shared/vtap.h"
 
 /* ---- the register code this file calls ---- */
 
@@ -67,6 +68,7 @@ void draw_queued_sprites(void)
 Mm1Queued mm1_sprite_queue(uint16_t seg, const Mm1Obj *o, uint16_t frame, uint8_t mode)
 {
     const ShFrameSprite *f = (const ShFrameSprite *)((const uint8_t *)mm1_frame(seg, frame) + offsetof(Mm1Frame, spr_x));
+    vtap_source((uint32_t)((const uint8_t *)o - cpu.memory));    /* the scene tap: which object (read only) */
     return sh_sprite_queue(&mm1_queue, f, o->facing, o->x, o->y, mode);
 }
 
