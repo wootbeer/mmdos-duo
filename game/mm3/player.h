@@ -1,7 +1,6 @@
 /* player.h - Mega Man 3: the player's movement and weapons, and his shots (player_move.c,
  * player_weapons.c: MM3.EXE BA9B..CBE0), in plain C. Names are ours; the address is where the
- * original keeps the variable. (player_control.h has the register-era names the main loop,
- * the menus and the stage flow still use.) */
+ * original keeps the variable. */
 #ifndef MM3_PLAYER_H
 #define MM3_PLAYER_H
 #include "object.h"
