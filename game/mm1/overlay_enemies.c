@@ -1,770 +1,677 @@
 /* overlay_enemies.c - Mega Man (MM1): enemies the stage overlays share. Wily's stage (WILEY.BIN)
  * has copies of enemies from the others and the three bosses again, the same code with its own
- * addresses and frames; these take them. */
+ * addresses and frames; these take them.
+ *
+ * Plain C (overlay.h, docs/CONVERTING.md): objects are Mm1Objs, the game's routines are called
+ * through the ovl_* helpers, and what the original leaves in the registers (which reaches the
+ * enemies entry's return) is left too: by the helpers, and where the original's own code leaves
+ * something that can get there, by a line marked "(as the original ...)". */
 #include "overlay.h"
 
-static void enter(uint16_t *sds, uint16_t *sdi)
+#define SND_BOMB        5               /* the carrier's bomb bursts */
+#define WAVE_FRAME      0x0140          /* Sonicman's waves without a table: 140h-176h */
+#define WAVE_FRAME_LAST 0x0176
+#define BAR_SONICMAN    0x0D            /* the bosses' bar colours */
+#define BAR_VOLTMAN     0x07
+#define BAR_DYNAMAN     0x09
+
+/* ---- what the bosses share ---- */
+
+/* boss o faces the player. es is left at the player's segment (les), as the original */
+static void face_player(Mm1Obj *o)
 {
-    *sds = ds;
-    *sdi = di;
-    ax = OVL_SEG;
-    ds = ax;
+    o->facing = ovl_player()->x > o->x ? 0 : 0xFF;
+    es = ovl_header()->player.seg;
 }
 
-static void leave(uint16_t sds, uint16_t sdi)
+/* a boss beaten in Wily's stage bursts; then door tile `tile` goes to pending (the way opens) */
+static void rematch_burst(Mm1Obj *o, uint16_t pending, uint8_t tile)
 {
-    di = sdi;
-    ds = sds;
+    if ((int8_t)--o->timer < 0) {
+        o->flags &= ~OBJ_ACTIVE;
+        C16(pending) = tile;
+    } else if (parity_even(o->timer)) o->frame -= FRAME_SIZE;
 }
 
-/* es:bx = the player object */
-static void player_in_es_bx(void)
+/* a boss beaten in his own stage: gone, and the enemies' routine says where (cf, ax, bx) */
+static void boss_gone(Mm1Obj *o)
 {
-    es = C16(OVL_PLAYER + 2);
-    bx = C16(OVL_PLAYER);
+    o->flags &= ~OBJ_ACTIVE;
+    set_zf(o->flags == 0);
+    ax = o->x;
+    bx = o->y;
+    set_cf(1);
 }
 
-static void draw_bar(uint8_t which)
+/* an explosion piece takes units from boss o: 1 if he is beaten */
+static int boss_blast(Mm1Obj *o, uint8_t units)
 {
-    di = 0x0BF5;
-    ch = OB(si, O_ENERGY);
-    cl = which;
-    call_far(C16(OVL_DRAW_BAR + 2), C16(OVL_DRAW_BAR), 0);
+    int8_t e = (int8_t)o->energy;
+    o->energy -= units;
+    return e <= (int8_t)units;
 }
 
-/* boss si faces the player */
-static void face_player(void)
-{
-    player_in_es_bx();
-    al = 0;
-    bx = M16(es, bx);
-    if (!(bx > OW(si, O_X))) al--;
-    OB(si, O_FACE) = al;
-}
+/* the units a boss loses to a shot of the buster, of Sonic, of Volt and Dyna, and whether it
+   hurts him at all */
+typedef struct { uint8_t units[3], hurts[3]; } BossDamage;
 
-int ovl_hit_sonic_kills(void)
+/* boss o takes n shots of weapon arm: 1 if he is beaten. The original counts the weapon down
+   in ah to choose the units (al), and the shots in cx: they are left so */
+static int boss_shot(Mm1Obj *o, uint8_t n, uint8_t arm, const BossDamage *t)
 {
-    if (cl == 0) return 0;
-    if (cl & 0x80) return 1;
+    int k = arm == W_BUSTER ? 0 : arm == W_SONIC ? 1 : 2;
     ch = 0;
-    if (!(--ah & 0x80)) return (--ah & 0x80) != 0;
-    for (;;) {
-        if ((int8_t)OB(si, O_ENERGY)-- <= 1) return 1;
+    ah = arm == W_BUSTER ? 0xFF : (uint8_t)(arm - 2);
+    al = t->units[k];
+    if (!t->hurts[k]) return 0;
+    for (cx = n;; ) {
+        int8_t e = (int8_t)o->energy;
+        o->energy -= t->units[k];
+        if (e <= (int8_t)t->units[k]) return 1;
         if (--cx == 0) return 0;
     }
 }
 
-/* a rematch boss with no energy bursts; then door tile `tile` runs. 0 while he is about */
-static void rematch_burst(uint16_t pending, uint8_t tile)
+int ovl_hit_sonic_kills_obj(Mm1Obj *o, OvlHit h)
 {
-    if ((int8_t)--OB(si, O_TIMER) < 0) {
-        OB(si, O_FLAGS) &= 0x7F;
-        C16(pending) = tile;
-    } else if (parity_even(OB(si, O_TIMER))) OW(si, O_FRAME) -= 0x12;
+    if (h.hits == 0) return 0;
+    if (h.hits & HIT_BLAST) return 1;
+    ch = 0;
+    ah = (uint8_t)(h.arm - 1);
+    if (!(ah & 0x80)) return (--ah & 0x80) != 0;    /* Sonic destroys it, Volt and Dyna nothing */
+    for (cx = h.hits;; ) {                          /* the buster: a unit a hit */
+        if ((int8_t)o->energy-- <= 1) return 1;
+        if (--cx == 0) return 0;
+    }
 }
+
+/* ---- the swingers and the droppers ---- */
 
 void ovl_swingers(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t frame)
 {
-    uint16_t sds, sdi;
-    enter(&sds, &sdi);
-    for (si = first; si <= last; si += OBJ_SIZE) {
-        if (!(OB(si, O_FLAGS) & 0x80)) continue;
-        di = OW(si, O_FRAME);
-        al = 0x80;
-        queue_sprite();
-        if (C8(d->screen) & 0x80) continue;
-        if (OB(si, O_ENERGY) == 0) {
-            if (ovl_burst_drop(d) && (OB(si, O_FLAGS) & 0x40)) {
-                OB(si, O_FLAGS) |= 0x80;
-                OW(si, O_X) += ax = OW(si, 0x0A);
-                OB(si, O_ENERGY) = 1;
+    OvlSaved s = ovl_enter();
+    for (Mm1Obj *o = ovl_obj(first); o <= ovl_obj(last); o++) {
+        if (!(o->flags & OBJ_ACTIVE)) continue;
+        ovl_queue(o, o->frame, QUEUE_BACK);
+        if (ovl_frozen(d)) continue;
+        if (o->energy == 0) {
+            if (ovl_burst(d, o) && (o->flags & OBJ_AGAIN)) {     /* it comes back */
+                o->flags |= OBJ_ACTIVE;
+                o->x += o->var[0];
+                ax = o->var[0];                     /* (as the original leaves it) */
+                o->energy = 1;
             }
             continue;
         }
-        OB(si, O_ANIM)++;
-        OW(si, O_FRAME) = OB(si, O_ANIM) & 1 ? frame + 0x12 : frame;
-        OW(si, O_VX) += ax = OW(si, 0x0C);
-        ax = OW(si, O_VX);
-        if ((int16_t)ax >= 10 || (int16_t)ax <= -10) OW(si, 0x0C) = -OW(si, 0x0C);
-        OW(si, O_VY) += bx = OW(si, 0x10);
-        bx = OW(si, O_VY);
-        if ((int16_t)bx >= 10 || (int16_t)bx <= -10) OW(si, 0x10) = -OW(si, 0x10);
-        es = C16(OVL_PLAYER + 2); di = C16(OVL_PLAYER);
-        ax += 2;
-        cx = M16(es, di);
-        if (cx <= OW(si, O_X)) ax -= 4;
-        OW(si, O_X) += ax;
-        OW(si, O_Y) += bx;
-        ah = 0x80;
-        ovl_collide();
-        if (cl) ovl_kill();
+        o->frame = ++o->anim & 1 ? frame + FRAME_SIZE : frame;
+        o->vx += (int16_t)o->var[1];
+        if (o->vx >= 10 || o->vx <= -10) o->var[1] = (uint16_t)-o->var[1];
+        o->vy += (int16_t)o->var[3];
+        if (o->vy >= 10 || o->vy <= -10) o->var[3] = (uint16_t)-o->var[3];
+        o->x += (uint16_t)(o->vx + (ovl_player()->x <= o->x ? -2 : 2));
+        o->y += (uint16_t)o->vy;
+        if (ovl_collide_obj(o, HIT_SHOTS).hits) ovl_beaten(o);
     }
-    flags_zc(0, 0);
-    leave(sds, sdi);
+    ovl_loop_end(first, last);
+    ovl_leave(s);
 }
 
 void ovl_droppers(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t frame)
 {
-    uint16_t sds, sdi;
-    enter(&sds, &sdi);
-    for (si = first; si <= last; si += OBJ_SIZE) {
-        if (!(OB(si, O_FLAGS) & 0x80)) continue;
-        di = OW(si, O_FRAME);
-        al = 0x80;
-        queue_sprite();
-        if (C8(d->screen) & 0x80) continue;
-        if (OB(si, O_ENERGY) == 0) { ovl_burst_drop(d); continue; }
-        ax = OW(si, O_Y);
-        if (ax < OW(si, 0x0E)) OW(si, O_Y) += 8;
-        else {
-            OB(si, O_ANIM)++;
-            OW(si, O_FRAME) = ax = OB(si, O_ANIM) & 4 ? frame + 0x12 : frame;
-            cx = 4;
-            if (OB(si, O_FACE) & 0x80) cx = -cx;
-            move_object_x();
-            OW(si, O_X) += cx;
-            if (dl) OB(si, O_FACE) = ~OB(si, O_FACE);
+    OvlSaved s = ovl_enter();
+    for (Mm1Obj *o = ovl_obj(first); o <= ovl_obj(last); o++) {
+        if (!(o->flags & OBJ_ACTIVE)) continue;
+        ovl_queue(o, o->frame, QUEUE_BACK);
+        if (ovl_frozen(d)) continue;
+        if (o->energy == 0) { ovl_burst(d, o); continue; }
+        if (o->y < o->var[2]) o->y += 8;            /* falling to its floor */
+        else {                                      /* walking */
+            o->frame = ++o->anim & 4 ? frame + FRAME_SIZE : frame;
+            Mm1Move m = ovl_move_x(o, (o->facing & 0x80) ? -4 : 4);
+            o->x += m.move;
+            if (m.hit) o->facing = ~o->facing;
         }
-        ah = 0x80;
-        ovl_collide();
-        if (cl) ovl_kill();
+        if (ovl_collide_obj(o, HIT_SHOTS).hits) ovl_beaten(o);
     }
-    flags_zc(0, 0);
-    leave(sds, sdi);
+    ovl_loop_end(first, last);
+    ovl_leave(s);
 }
 
 /* ---- the carrier ---- */
 
-/* the bomb bursts where it landed: it and the next three pieces fly up and apart */
-static void bomb_bursts(const OvlCarrier *c)
+/* the bomb (b, three pieces after it) bursts where it landed: it and the pieces fly up and apart */
+static void bomb_bursts(const OvlCarrier *c, Mm1Obj *b)
 {
-    static const uint16_t vx[4] = { 0xFFF8, 0xFFFE, 2, 8 };
-    ax = OW(c->bomb, O_X);
-    bx = OW(c->bomb, O_Y);
+    static const int16_t vx[4] = { -8, -2, 2, 8 };
     for (int k = 0; k < 4; k++) {
-        uint16_t o = c->bomb + k * OBJ_SIZE;
-        OB(o, O_FLAGS) |= 0x80;
-        OB(o, O_DAMAGE) = 1;
-        OW(o, O_FRAME) = c->frame_bomb + (k + 1) * 0x12;
-        if (k) {
-            OW(o, O_X) = ax;
-            OW(o, O_Y) = bx;
-        }
-        OW(o, O_VX) = vx[k];
-        OW(o, O_VY) = 0xFFF1;
+        Mm1Obj *p = b + k;
+        p->flags |= OBJ_ACTIVE;
+        p->damage = 1;
+        p->frame = (uint16_t)(c->frame_bomb + (k + 1) * FRAME_SIZE);
+        p->x = b->x;
+        p->y = b->y;
+        p->vx = vx[k];
+        p->vy = -0x0F;
     }
-    ax = 5;
-    play_sound();
+    bx = b->y;                                      /* (as the original leaves it) */
+    ovl_sound(SND_BOMB);
+}
+
+/* the bomb and its pieces: 1 if the bomb burst (the rest are not moved this frame) */
+static int carrier_bomb(const OvlDrops *d, const OvlCarrier *c)
+{
+    for (Mm1Obj *p = ovl_obj(c->bomb); p <= ovl_obj(c->bomb) + 3; p++) {
+        if (!(p->flags & OBJ_ACTIVE)) continue;
+        ovl_queue(p, p->frame, QUEUE_OPAQUE);
+        if (ovl_frozen(d)) continue;
+        p->x += (uint16_t)p->vx;
+        if (p->vy == 0) {                           /* carried */
+            Mm1Obj *pl = ovl_player();
+            if ((pl->x & 0xFF80) == (p->x & 0xFF80)) {  /* over the player: it falls */
+                p->vy++;
+                p->vx = 0;
+            }
+            es = ovl_header()->player.seg;          /* (as the original leaves them) */
+            ax = pl->x & 0xFF80; bx = p->x & 0xFF80; cx = 0;
+            continue;
+        }
+        if (p->frame != c->frame_bomb) {            /* a piece: spinning */
+            p->frame += FRAME_SIZE;
+            if (p->frame > c->frame_bomb + 4 * FRAME_SIZE) p->frame = c->frame_bomb + FRAME_SIZE;
+        }
+        Mm1Move m = ovl_move_y(p, 0, 0, PULL_JUMP);
+        p->y += m.move;
+        if (m.hit == 0) {
+            ovl_collide_obj(p, 0);
+            continue;
+        }
+        if (p->frame != c->frame_bomb) {            /* a piece has landed: gone */
+            p->flags &= ~OBJ_ACTIVE;
+            continue;
+        }
+        bomb_bursts(c, ovl_obj(c->bomb));
+        return 1;
+    }
+    return 0;
+}
+
+/* the carrier flies: gone A0h past the player; the buster takes a unit a hit, Sonic and
+   explosions destroy it, and let its bomb fall */
+static void carrier_flies(const OvlDrops *d, const OvlCarrier *c, Mm1Obj *o)
+{
+    si = c->carrier;                                /* (as the original has it) */
+    if (!(o->flags & OBJ_ACTIVE)) return;
+    ovl_queue(o, o->frame, QUEUE_OPAQUE);
+    if (ovl_frozen(d)) return;
+    if (o->energy == 0) { ovl_burst(d, o); return; }
+    o->frame = ++o->anim & 1 ? c->frame_carrier : c->frame_carrier + FRAME_SIZE;
+    o->x += (uint16_t)o->vx;
+    uint16_t x = ovl_player()->x;
+    int ahead;
+    if (o->vx < 0) {                                /* flying left */
+        x -= 0xA0;
+        if (x & 0x8000) x = 0;
+        ahead = x < o->x;
+    } else {
+        x += 0xA0;
+        ahead = x > o->x;
+    }
+    if (!ahead) {                                   /* far enough past the player: gone */
+        o->flags &= ~OBJ_ACTIVE;
+        ax = (uint16_t)o->vx; cx = x;               /* (as the original leaves them) */
+        es = ovl_header()->player.seg; bx = ovl_header()->player.off;
+        return;
+    }
+    if (!ovl_hit_sonic_kills_obj(o, ovl_collide_obj(o, HIT_SHOTS | HIT_THROUGH))) return;
+    ovl_beaten(o);
+    Mm1Obj *b = ovl_obj(c->bomb);
+    if (b->vy == 0) {                               /* its bomb falls */
+        b->vy++;
+        b->vx = 0;
+    }
 }
 
 void ovl_carrier(const OvlDrops *d, const OvlCarrier *c)
 {
-    uint16_t sds, sdi;
-    uint16_t pieces_last = c->bomb + 3 * OBJ_SIZE;
-    enter(&sds, &sdi);
-    for (si = c->bomb; si <= pieces_last; si += OBJ_SIZE) {
-        if (!(OB(si, O_FLAGS) & 0x80)) continue;
-        di = OW(si, O_FRAME);
-        al = 2;
-        queue_sprite();
-        if (C8(d->screen) & 0x80) continue;
-        OW(si, O_X) += ax = OW(si, O_VX);
-        cx = OW(si, O_VY);
-        if (cx == 0) {                              /* carried */
-            player_in_es_bx();
-            ax = M16(es, bx) & 0xFF80;
-            bx = OW(si, O_X) & 0xFF80;
-            if (ax == bx) {                         /* over the player: it falls */
-                OW(si, O_VY)++;
-                OW(si, O_VX) = 0;
-            }
-            continue;
-        }
-        bx = OW(si, O_FRAME);
-        if (bx != c->frame_bomb) {                  /* a piece: spinning */
-            bx += 0x12;
-            if (bx > c->frame_bomb + 0x48) bx = c->frame_bomb + 0x12;
-        }
-        OW(si, O_FRAME) = bx;
-        bx = 0;
-        cx = 0;
-        ah = 2;
-        move_object_y();
-        OW(si, O_Y) += cx;
-        if (dl == 0) {
-            ah = 0;
-            ovl_collide();
-            continue;
-        }
-        if (OW(si, O_FRAME) != c->frame_bomb) {     /* a piece has landed: gone */
-            OB(si, O_FLAGS) &= 0x7F;
-            continue;
-        }
-        bomb_bursts(c);
-        break;
+    OvlSaved s = ovl_enter();
+    Mm1Obj *o = ovl_obj(c->carrier), *b = ovl_obj(c->bomb);
+    carrier_bomb(d, c);
+    carrier_flies(d, c, o);
+    uint8_t all = o->flags;
+    for (int k = 0; k < 4; k++) all |= b[k].flags;
+    al = all;                                       /* (as the original leaves it) */
+    if (!(all & OBJ_ACTIVE) && (o->flags & OBJ_AGAIN)) {     /* all gone: it comes again */
+        Mm1Obj *pl = ovl_player();
+        o->flags |= OBJ_ACTIVE;
+        b->flags |= OBJ_ACTIVE;
+        b->damage = 4;
+        b->frame = c->frame_bomb;
+        o->energy = 2;
+        uint16_t x = (uint16_t)(pl->x + o->var[1]);
+        if (x & 0x8000) x = 0;
+        o->x = x;
+        b->x = x;
+        o->y = (uint16_t)(pl->y - 0x38);
+        b->y = (uint16_t)(o->y + 0x0C);
+        b->vx = o->vx;
+        b->vy = 0;
+        ax = (uint16_t)o->vx;                       /* (as the original leaves them) */
+        es = ovl_header()->player.seg; bx = ovl_header()->player.off;
     }
-
-    si = c->carrier;
-    if (!(OB(si, O_FLAGS) & 0x80)) goto again;
-    di = OW(si, O_FRAME);
-    al = 2;
-    queue_sprite();
-    if (C8(d->screen) & 0x80) goto again;
-    if (OB(si, O_ENERGY) == 0) { ovl_burst_drop(d); goto again; }
-    OB(si, O_ANIM)++;
-    OW(si, O_FRAME) = ax = OB(si, O_ANIM) & 1 ? c->frame_carrier : c->frame_carrier + 0x12;
-    ax = OW(si, O_VX);
-    OW(si, O_X) += ax;
-    player_in_es_bx();
-    cx = M16(es, bx);
-    int ahead;
-    if (ax & 0x8000) {                              /* flying left */
-        cx -= 0xA0;
-        if (cx & 0x8000) cx = 0;
-        ahead = cx < OW(si, O_X);
-    } else {
-        cx += 0xA0;
-        ahead = cx > OW(si, O_X);
-    }
-    if (!ahead) {                                   /* far enough past the player: gone */
-        OB(si, O_FLAGS) &= 0x7F;
-        goto again;
-    }
-    ah = 0xC0;
-    ovl_collide();
-    if (!ovl_hit_sonic_kills()) goto again;
-    ovl_kill();
-    if (OW(c->bomb, O_VY) == 0) {                   /* its bomb falls */
-        OW(c->bomb, O_VY)++;
-        OW(c->bomb, O_VX) = 0;
-    }
-again:
-    al = OB(c->carrier, O_FLAGS);
-    for (uint16_t o = c->bomb; o <= pieces_last; o += OBJ_SIZE) al |= OB(o, O_FLAGS);
-    if (!(al & 0x80) && (OB(c->carrier, O_FLAGS) & 0x40)) {
-        player_in_es_bx();
-        OB(c->carrier, O_FLAGS) |= 0x80;
-        OB(c->bomb, O_FLAGS) |= 0x80;
-        OB(c->bomb, O_DAMAGE) = 4;
-        OW(c->bomb, O_FRAME) = c->frame_bomb;
-        OB(c->carrier, O_ENERGY) = 2;
-        ax = M16(es, bx) + OW(c->carrier, 0x0C);
-        if (ax & 0x8000) ax = 0;
-        OW(c->carrier, O_X) = ax;
-        OW(c->bomb, O_X) = ax;
-        ax = M16(es, bx + 2) - 0x38;
-        OW(c->carrier, O_Y) = ax;
-        ax += 0x0C;
-        OW(c->bomb, O_Y) = ax;
-        OW(c->bomb, O_VX) = ax = OW(c->carrier, O_VX);
-        OW(c->bomb, O_VY) = 0;
-    }
-    leave(sds, sdi);
+    ovl_leave(s);
 }
 
 /* ---- the vents ---- */
 
-/* a vent shot at ax, bx (di) */
-static void vent_shot(const OvlVents *v, uint16_t vx, uint16_t vy)
+/* vent o throws three shots, into the first lot of slots that is free: up, and up to either
+   side; a sound if the vent is on screen */
+static void vent_throws(const OvlVents *v, Mm1Obj *o, int on_screen)
 {
-    OW(di, O_X) = ax;
-    OW(di, O_Y) = bx;
-    OW(di, O_VX) = vx;
-    OW(di, O_VY) = vy;
-    OW(di, O_FRAME) = v->frame_shot;
-    OB(di, O_DAMAGE) = 2;
-    OB(di, O_FLAGS) |= 0x80;
-}
-
-/* vent si throws three shots (into the first lot of slots that is free): up, and up to either
-   side; a sound if it is on screen (cl bit 0) */
-static void vent_throws(const OvlVents *v)
-{
-    di = v->shots;
-    al = OB(di, O_FLAGS) | OB(di + 0x1C, O_FLAGS) | OB(di + 0x38, O_FLAGS);
-    if (al & 0x80) {
-        di = v->shots + 3 * OBJ_SIZE;
-        al = OB(di, O_FLAGS) | OB(di + 0x1C, O_FLAGS) | OB(di + 0x38, O_FLAGS);
-        if (al & 0x80) return;
+    static const struct { int16_t at_x, at_y, vx, vy; } shot[3] = { { 0, -0x0E, 0, -0x0F }, { -8, -0x0A, -2, -0x0E }, { 8, -0x0A, 2, -0x0E } };
+    Mm1Obj *s = ovl_obj(v->shots);
+    if ((s[0].flags | s[1].flags | s[2].flags) & OBJ_ACTIVE) {
+        s += 3;
+        if ((s[0].flags | s[1].flags | s[2].flags) & OBJ_ACTIVE) return;
     }
-    ax = OW(si, O_X);
-    bx = OW(si, O_Y) - 0x0E;
-    vent_shot(v, 0, 0xFFF1);
-    ax -= 8;
-    bx += 4;
-    di += OBJ_SIZE;
-    vent_shot(v, 0xFFFE, 0xFFF2);
-    ax += 0x10;
-    di += OBJ_SIZE;
-    vent_shot(v, 2, 0xFFF2);
-    if (cl & 1) {
-        ax = 0x0A;
-        play_sound();
+    for (int k = 0; k < 3; k++) {
+        s[k].x = (uint16_t)(o->x + shot[k].at_x);
+        s[k].y = (uint16_t)(o->y + shot[k].at_y);
+        s[k].vx = shot[k].vx;
+        s[k].vy = shot[k].vy;
+        s[k].frame = v->frame_shot;
+        s[k].damage = 2;
+        s[k].flags |= OBJ_ACTIVE;
     }
+    if (on_screen) ovl_sound(SND_THROW);
 }
 
 void ovl_vents(const OvlDrops *d, const OvlVents *v)
 {
-    uint16_t sds, sdi;
-    enter(&sds, &sdi);
-    for (si = v->first; si <= v->last; si += OBJ_SIZE) {
-        if (!(OB(si, O_FLAGS) & 0x80)) {
-            if (!(OB(si, O_FLAGS) & 0x40) || --OB(si, O_COUNT) != 0) continue;
-            OB(si, O_FLAGS) |= 0x80;
-            OW(si, O_FRAME) = v->frame;
+    OvlSaved s = ovl_enter();
+    for (Mm1Obj *o = ovl_obj(v->first); o <= ovl_obj(v->last); o++) {
+        if (!(o->flags & OBJ_ACTIVE)) {             /* gone: it comes again when its wait is over */
+            if (!(o->flags & OBJ_AGAIN) || --o->count != 0) continue;
+            o->flags |= OBJ_ACTIVE;
+            o->frame = v->frame;
         }
-        di = OW(si, O_FRAME);
-        al = 0;
-        queue_sprite();
-        if (C8(d->screen) & 0x80) continue;
-        cx = cpu.flags | 0xF002;                    /* pushf, pop cx: bit 0 = on screen */
-        ax = OW(si, O_FRAME) + 0x12;
-        if (ax > v->frame + 0x36) {                 /* it has thrown: gone for a while */
-            OB(si, O_FLAGS) &= 0x7F;
-            OB(si, O_COUNT) = v->again;
+        Mm1Queued q = ovl_queue(o, o->frame, QUEUE_FRONT);
+        if (ovl_frozen(d)) continue;
+        cx = cpu.flags | 0xF002;                    /* (pushf, pop cx: the flags stay in cx) */
+        uint16_t frame = o->frame + FRAME_SIZE;     /* growing */
+        ax = frame;                                 /* (as the original leaves it) */
+        if (frame > v->frame + 3 * FRAME_SIZE) {    /* it has thrown: gone for a while */
+            o->flags &= ~OBJ_ACTIVE;
+            o->count = v->again;
             continue;
         }
-        OW(si, O_FRAME) = ax;
-        if (ax == v->frame + 0x36) vent_throws(v);
+        o->frame = frame;
+        if (frame == v->frame + 3 * FRAME_SIZE) vent_throws(v, o, q.got == QS_QUEUED);
     }
-    for (si = v->shots; si <= v->shots + 5 * OBJ_SIZE; si += OBJ_SIZE) {
-        if (!(OB(si, O_FLAGS) & 0x80)) continue;
-        di = OW(si, O_FRAME);
-        al = 0x82;
-        queue_sprite();
-        if (!get_cf()) { OB(si, O_FLAGS) &= 0x7F; continue; }
-        if (C8(d->screen) & 0x80) continue;
-        OW(si, O_FRAME) = bx = parity_even(++OB(si, O_ANIM)) ? v->frame_shot + 0x12 : v->frame_shot;
-        OW(si, O_X) += ax = OW(si, O_VX);
-        bx = 0;
-        cx = 0;
-        ah = 1;
-        move_object_y();
-        OW(si, O_Y) += cx;
-        if (dl) { OB(si, O_FLAGS) &= 0x7F; continue; }
-        ah = 0;
-        ovl_collide();
+    for (Mm1Obj *o = ovl_obj(v->shots); o <= ovl_obj(v->shots) + 5; o++) {
+        if (!(o->flags & OBJ_ACTIVE)) continue;
+        if (ovl_queue(o, o->frame, QUEUE_BACK | QUEUE_OPAQUE).got != QS_QUEUED) { o->flags &= ~OBJ_ACTIVE; continue; }
+        if (ovl_frozen(d)) continue;
+        o->frame = parity_even(++o->anim) ? v->frame_shot + FRAME_SIZE : v->frame_shot;
+        o->x += (uint16_t)o->vx;
+        Mm1Move m = ovl_move_y(o, 0, 0, PULL_SLOW);
+        o->y += m.move;
+        if (m.hit) { o->flags &= ~OBJ_ACTIVE; continue; }   /* landed */
+        ovl_collide_obj(o, 0);
     }
-    leave(sds, sdi);
+    ovl_loop_end(v->shots, v->shots + 5 * OBJ_SIZE);
+    ovl_leave(s);
 }
 
-/* ---- the bosses ---- */
+/* ---- Sonicman ---- */
+
+/* he throws his three waves, from his place, along the way he faces */
+static void sonicman_throws(const OvlSonicman *b, Mm1Obj *o)
+{
+    static const int16_t vx[3] = { 4, 8, 0x10 };
+    ovl_sound(SND_THROW);
+    o->anim = 0;
+    Mm1Obj *w = ovl_obj(b->waves);
+    w->count = 0x14;
+    w->flags |= OBJ_ACTIVE;
+    uint16_t x = o->x, y = (uint16_t)(o->y + 8);
+    for (int k = 0; k < 3; k++) {
+        if (k == 1) { x += 0x20; y -= 0x10; }
+        if (k == 2) y += 6;
+        if (!b->wave_frames) w[k].frame = WAVE_FRAME;
+        w[k].damage = 4;
+        w[k].state = STATE_JUMP;
+        w[k].x = x;
+        w[k].y = y;
+        w[k].vx = vx[k];
+        w[k].vy = 0;
+    }
+    if (o->facing & 0x80) {
+        for (int k = 0; k < 3; k++) w[k].vx = -w[k].vx;
+        w[1].x -= 0x40;
+        w[2].x -= 0x40;
+    }
+}
+
+/* Sonicman himself: 1 if he is beaten in his own stage */
+static int sonicman_moves(const OvlDrops *d, const OvlSonicman *b, Mm1Obj *o)
+{
+    static const BossDamage damage = { { 1, 2, 2 }, { 1, 0, 1 } };
+    face_player(o);
+    ovl_queue(o, o->frame, QUEUE_OPAQUE);
+    ovl_draw_bar(BAR_BOSS, o->energy, BAR_SONICMAN);
+    if (ovl_frozen(d)) return 0;
+    if (b->pending && o->energy == 0) {
+        rematch_burst(o, b->pending, b->tile);
+        return 0;
+    }
+    o->frame = b->frame_rise;
+    if (++o->anim >= 8) o->frame = o->anim & 2 ? b->frame_b : b->frame_a;
+    o->y += (uint16_t)o->vy;
+    if (o->vy < 0) {                                /* rising: at the top he turns, aiming at the player */
+        if (o->y <= b->top) {
+            o->vy = -o->vy;
+            int16_t aim = (int16_t)(ovl_player()->x - o->x);
+            if (aim < 0) aim += 0x1F;
+            aim >>= 5;
+            o->vx = aim < -4 ? -4 : aim > 4 ? 4 : aim;
+        }
+    } else {
+        o->x += (uint16_t)o->vx;
+        if (o->y >= b->bottom) o->vy = -o->vy;
+    }
+    OvlHit h = ovl_collide_obj(o, HIT_SHOTS | HIT_THROUGH);
+    if (h.hits & HIT_BLAST) {
+        if (boss_blast(o, 0x10)) goto beaten;
+        h.hits &= ~HIT_BLAST;
+        cl = h.hits;                                /* (as the original leaves it) */
+    }
+    if (h.hits && boss_shot(o, h.hits, h.arm, &damage)) goto beaten;
+    return 0;
+beaten:
+    if (b->pending) {
+        ovl_beaten(o);
+        return 0;
+    }
+    return 1;
+}
 
 void ovl_sonicman(const OvlDrops *d, const OvlSonicman *b)
 {
-    uint16_t sds, sdi;
-    uint16_t waves_last = b->waves + 2 * OBJ_SIZE;
-    enter(&sds, &sdi);
-    si = b->boss;
-    if (!(OB(si, O_FLAGS) & 0x80)) { set_zf(1); goto done; }
-    face_player();
-    di = OW(si, O_FRAME);
-    al = 2;
-    queue_sprite();
-    draw_bar(0x0D);
-    if (C8(d->screen) & 0x80) goto waves;
-    if (b->pending && OB(si, O_ENERGY) == 0) {
-        rematch_burst(b->pending, b->tile);
-        goto waves;
+    OvlSaved s = ovl_enter();
+    Mm1Obj *o = ovl_obj(b->boss), *w = ovl_obj(b->waves);
+    si = b->boss;                                   /* (as the original has it) */
+    if (!(o->flags & OBJ_ACTIVE)) { set_zf(1); goto done; }
+    if (sonicman_moves(d, b, o)) {
+        boss_gone(o);
+        ovl_leave(s);
+        return;
     }
-    OW(si, O_FRAME) = b->frame_rise;
-    OB(si, O_ANIM)++;
-    if (OB(si, O_ANIM) >= 8) OW(si, O_FRAME) = OB(si, O_ANIM) & 2 ? b->frame_b : b->frame_a;
-    ax = OW(si, O_VY);
-    OW(si, O_Y) += ax;
-    if (ah & 0x80) {                                /* rising */
-        if (OW(si, O_Y) <= b->top) {
-            OW(si, O_VY) = -OW(si, O_VY);
-            player_in_es_bx();
-            ax = M16(es, bx) - OW(si, O_X);
-            if (ax & 0x8000) ax += 0x1F;
-            int16_t v = (int16_t)ax >> 5;
-            if (v < -4) v = -4;
-            if (v > 4) v = 4;
-            OW(si, O_VX) = ax = (uint16_t)v;
-        }
-    } else {
-        OW(si, O_X) += ax = OW(si, O_VX);
-        if (OW(si, O_Y) >= b->bottom) OW(si, O_VY) = -OW(si, O_VY);
+    if (!(w->flags & OBJ_ACTIVE)) {
+        if (o->y != b->throw_y) { set_zf(0); goto done; }
+        sonicman_throws(b, o);
     }
-    ah = 0xC0;
-    ovl_collide();
-    if (cl) {
-        if (cl & 0x80) {
-            int8_t e = (int8_t)OB(si, O_ENERGY);
-            OB(si, O_ENERGY) -= 0x10;
-            if (e <= 0x10) goto beaten;
-            cl &= 0x7F;
+    for (int k = 0; k < 3; k++) {
+        uint16_t frame = w[k].frame;
+        if (b->wave_frames) w[k].frame = frame = C16(b->wave_frames + (++w[k].anim & 6));
+        ovl_queue(&w[k], frame, QUEUE_OPAQUE);
+        if (ovl_frozen(d)) continue;
+        if (!b->wave_frames && !parity_even(++w[k].anim)) {
+            w[k].frame += FRAME_SIZE;
+            if (w[k].frame > WAVE_FRAME_LAST) w[k].frame = WAVE_FRAME;
         }
-        if (cl) {
-            ch = 0;
-            al = 1;
-            if (!(--ah & 0x80)) {
-                al = 2;
-                if (--ah & 0x80) goto waves;
-            }
-            for (;;) {
-                int8_t e = (int8_t)OB(si, O_ENERGY);
-                OB(si, O_ENERGY) -= al;
-                if (e <= (int8_t)al) goto beaten;
-                if (--cx == 0) break;
-            }
-        }
+        w[k].x += ovl_move_x(&w[k], w[k].state ? w[k].vx : 0).move;
+        w[k].y += ovl_move_y(&w[k], 0, w[k].vy, PULL_SLOW).move;
+        ovl_collide_obj(&w[k], HIT_THROUGH);
     }
-waves:
-    if (!(OB(b->waves, O_FLAGS) & 0x80)) {
-        if (OW(b->boss, O_Y) != b->throw_y) { set_zf(0); goto done; }
-        ax = 0x0A;                                  /* throw them */
-        play_sound();
-        OB(b->boss, O_ANIM) = 0;
-        OB(b->waves, O_COUNT) = 0x14;
-        ax = OW(si, O_X);
-        bx = OW(si, O_Y) + 8;
-        OB(b->waves, O_FLAGS) |= 0x80;
-        static const uint16_t vx[3] = { 4, 8, 0x10 };
-        for (int k = 0; k < 3; k++) {
-            uint16_t w = b->waves + k * OBJ_SIZE;
-            if (k == 1) { ax += 0x20; bx -= 0x10; }
-            if (k == 2) bx += 6;
-            if (!b->wave_frames) OW(w, O_FRAME) = 0x140;
-            OB(w, O_DAMAGE) = 4;
-            OW(w, O_STATE) = 0x100;
-            OW(w, O_X) = ax;
-            OW(w, O_Y) = bx;
-            OW(w, O_VX) = vx[k];
-            OW(w, O_VY) = 0;
-        }
-        if (OB(b->boss, O_FACE) & 0x80) {
-            for (int k = 0; k < 3; k++) OW(b->waves + k * OBJ_SIZE, O_VX) = -OW(b->waves + k * OBJ_SIZE, O_VX);
-            OW(b->waves + 0x1C, O_X) -= 0x40;
-            OW(b->waves + 0x38, O_X) -= 0x40;
-        }
-    }
-    for (si = b->waves; si <= waves_last; si += OBJ_SIZE) {
-        if (b->wave_frames) {
-            OB(si, O_ANIM)++;
-            bl = OB(si, O_ANIM);
-            bx &= 6;
-            di = C16(b->wave_frames + bx);
-            OW(si, O_FRAME) = di;
-        } else di = OW(si, O_FRAME);
-        al = 2;
-        queue_sprite();
-        if (C8(d->screen) & 0x80) continue;
-        if (!b->wave_frames && !parity_even(++OB(si, O_ANIM))) {
-            OW(si, O_FRAME) += 0x12;
-            if (OW(si, O_FRAME) > 0x176) OW(si, O_FRAME) = 0x140;
-        }
-        cx = 0;
-        if (OW(si, O_STATE)) cx = OW(si, O_VX);
-        move_object_x();
-        OW(si, O_X) += cx;
-        bx = 0;
-        cx = OW(si, O_VY);
-        ah = 1;
-        move_object_y();
-        OW(si, O_Y) += cx;
-        ah = 0x40;
-        ovl_collide();
-    }
-    if (OW(b->waves, O_STATE) != 0) set_zf(0);
-    else if ((int8_t)--OB(b->waves, O_COUNT) >= 0) set_zf(OB(b->waves, O_COUNT) == 0);
+    ovl_loop_end(b->waves, b->waves + 2 * OBJ_SIZE);
+    if (w->state != 0) set_zf(0);                   /* out: they go when their count is out */
+    else if ((int8_t)--w->count >= 0) set_zf(w->count == 0);
     else {
-        OB(b->waves, O_FLAGS) &= 0x7F;
-        set_zf(OB(b->waves, O_FLAGS) == 0);
+        w->flags &= ~OBJ_ACTIVE;
+        set_zf(w->flags == 0);
     }
 done:
     set_cf(0);
-    leave(sds, sdi);
-    return;
+    ovl_leave(s);
+}
+
+/* ---- Voltman ---- */
+
+/* he throws: his four bolts fly off in the four diagonals, and two shots go to the sides */
+static void voltman_throws(const OvlVoltman *b, Mm1Obj *o)
+{
+    static const int16_t bolt[4][2] = { { 8, -6 }, { -8, -6 }, { 8, 6 }, { -8, 6 } };
+    Mm1Obj *sh = ovl_obj(b->shield);
+    o->anim = 3;
+    o->frame = b->frame_stand + 2 * FRAME_SIZE;
+    for (int k = 0; k < 4; k++) {
+        sh[k].frame = b->frame_bolt + (k < 2 ? 0 : FRAME_SIZE);
+        sh[k].vx = bolt[k][0];
+        sh[k].vy = bolt[k][1];
+    }
+    for (int k = 4; k < 6; k++) {
+        sh[k].flags |= OBJ_ACTIVE;
+        sh[k].frame = FR_BURST;
+        sh[k].x = (uint16_t)(o->x + (k == 4 ? -0x18 : 0x18));
+        sh[k].y = o->y;
+        sh[k].vx = k == 4 ? -0x0C : 0x0C;
+    }
+    ovl_sound(SND_THROW);
+}
+
+/* the shield of four bolts round him, standing still */
+static void voltman_shield(const OvlVoltman *b, Mm1Obj *o)
+{
+    Mm1Obj *sh = ovl_obj(b->shield);
+    for (int k = 0; k < 4; k++) {
+        sh[k].flags |= OBJ_ACTIVE;
+        sh[k].facing = k & 1 ? 0xFF : 0;
+        sh[k].frame = b->frame_bolt + (k < 2 ? 0 : FRAME_SIZE);
+        sh[k].x = o->x;
+        sh[k].vx = 0;
+        sh[k].y = o->y;
+        sh[k].vy = 0;
+    }
+}
+
+/* Voltman himself: 1 if he is beaten in his own stage */
+static int voltman_moves(const OvlDrops *d, const OvlVoltman *b, Mm1Obj *o)
+{
+    static const BossDamage damage = { { 1, 6, 6 }, { 1, 1, 0 } };
+    Mm1Obj *sh = ovl_obj(b->shield);
+    face_player(o);
+    ovl_queue(o, o->frame, QUEUE_OPAQUE);
+    ovl_draw_bar(BAR_BOSS, o->energy, BAR_VOLTMAN);
+    if (ovl_frozen(d)) return 0;
+    if (b->pending && o->energy == 0) {
+        rematch_burst(o, b->pending, b->tile);
+        return 0;
+    }
+    if (!(o->state & OVL_IN_AIR)) {                 /* on the ground */
+        o->vx = 0;
+        if (!((sh[0].flags | sh[1].flags | sh[2].flags | sh[3].flags) & OBJ_ACTIVE)) {   /* no shield: up */
+            o->frame = b->frame_stand + FRAME_SIZE;
+            o->state = OVL_IN_AIR;
+            o->vy = -0x10;
+        } else if (sh->vx == 0) {                   /* behind his shield */
+            if ((int8_t)--o->anim >= 0) {           /* a jump */
+                o->frame = b->frame_stand + FRAME_SIZE;
+                o->state = OVL_IN_AIR;
+                int16_t vx = (int16_t)((rol16(ovl_rand_next(d->seed), 2) & 2) + 4);
+                o->vx = (o->facing & 0x80) ? -vx : vx;
+                o->vy = (int16_t)-((rol16(ovl_rand_next(d->seed), 2) & 2) + 0x0E);
+            } else {
+                o->frame = b->frame_stand;
+                if (o->anim <= 0xF5) voltman_throws(b, o);
+            }
+        }
+    } else if (o->count != 0) {                     /* landed: a new shield after a while */
+        o->frame = b->frame_stand + FRAME_SIZE;
+        if (--o->count != 0) {
+            o->frame = b->frame_stand;
+            if (o->count == 5) voltman_shield(b, o);
+            goto hit;
+        }
+    }
+    o->x += ovl_move_x(o, o->vx).move;
+    {
+        Mm1Move m = ovl_move_y(o, 0, 0, o->vx ? PULL_JUMP : PULL_SLOW);
+        o->y += m.move;
+        if (m.hit & TILE_CEILING) o->count = 0x0A;
+    }
+hit:;
+    OvlHit h = ovl_collide_obj(o, HIT_SHOTS);
+    if ((sh->flags & OBJ_ACTIVE) && sh->vx == 0) return 0;  /* the shield keeps hits off */
+    if (h.hits & HIT_BLAST) {
+        if (boss_blast(o, 2)) goto beaten;
+        h.hits &= ~HIT_BLAST;
+        cl = h.hits;                                /* (as the original leaves it) */
+    }
+    if (h.hits && boss_shot(o, h.hits, h.arm, &damage)) goto beaten;
+    return 0;
 beaten:
     if (b->pending) {
-        ovl_kill();
-        goto waves;
+        ovl_beaten(o);
+        return 0;
     }
-    OB(si, O_FLAGS) &= 0x7F;
-    set_zf(OB(si, O_FLAGS) == 0);
-    ax = OW(si, O_X);
-    bx = OW(si, O_Y);
-    set_cf(1);
-    leave(sds, sdi);
+    return 1;
 }
 
-/* Voltman throws: his four bolts fly off in the four diagonals, and two shots go to the sides */
-static void voltman_throws(const OvlVoltman *b)
+/* his bolts and shots: they fly (gone off screen); the shield's bolts stay with him, turning */
+static void voltman_shots(const OvlDrops *d, const OvlVoltman *b)
 {
-    static const struct { uint16_t vx, vy; } bolt[4] = { { 8, 0xFFFA }, { 0xFFF8, 0xFFFA }, { 8, 6 }, { 0xFFF8, 6 } };
-    uint16_t side = b->shield + 4 * OBJ_SIZE, side2 = b->shield + 5 * OBJ_SIZE;
-    OB(si, O_ANIM) = 3;
-    OW(si, O_FRAME) = b->frame_stand + 0x24;
-    for (int k = 0; k < 4; k++) {
-        uint16_t o = b->shield + k * OBJ_SIZE;
-        OW(o, O_FRAME) = b->frame_bolt + (k < 2 ? 0 : 0x12);
-        OW(o, O_VX) = bolt[k].vx;
-        OW(o, O_VY) = bolt[k].vy;
-    }
-    ax = OW(si, O_X);
-    bx = OW(si, O_Y);
-    OB(side, O_FLAGS) |= 0x80;
-    OW(side, O_FRAME) = 0x10A;
-    ax -= 0x18;
-    OW(side, O_X) = ax;
-    OW(side, O_Y) = bx;
-    OW(side, O_VX) = 0xFFF4;
-    OB(side2, O_FLAGS) |= 0x80;
-    OW(side2, O_FRAME) = 0x10A;
-    ax += 0x30;
-    OW(side2, O_X) = ax;
-    OW(side2, O_Y) = bx;
-    OW(side2, O_VX) = 0x0C;
-    ax = 0x0A;
-    play_sound();
-}
-
-/* the shield of four bolts round Voltman, standing still */
-static void voltman_shield(const OvlVoltman *b)
-{
-    ax = OW(si, O_X);
-    bx = OW(si, O_Y);
-    for (int k = 0; k < 4; k++) {
-        uint16_t o = b->shield + k * OBJ_SIZE;
-        OB(o, O_FLAGS) |= 0x80;
-        OB(o, O_FACE) = k & 1 ? 0xFF : 0;
-        OW(o, O_FRAME) = b->frame_bolt + (k < 2 ? 0 : 0x12);
-        OW(o, O_X) = ax;
-        OW(o, O_VX) = 0;
-        OW(o, O_Y) = bx;
-        OW(o, O_VY) = 0;
+    Mm1Obj *o = ovl_obj(b->boss), *sh = ovl_obj(b->shield);
+    for (int k = 0; k < 6; k++) {
+        Mm1Obj *p = &sh[k];
+        if (!(p->flags & OBJ_ACTIVE)) continue;
+        if (ovl_queue(p, p->frame, QUEUE_OPAQUE).got != QS_QUEUED) { p->flags &= ~OBJ_ACTIVE; continue; }
+        if (ovl_frozen(d)) continue;
+        p->x += (uint16_t)p->vx;
+        p->y += (uint16_t)p->vy;
+        if ((p->vx | p->vy) == 0 && k < 4) {        /* the shield: with him, turning */
+            p->x = o->x;
+            p->y = o->y;
+            uint16_t frame = p->frame + 2 * FRAME_SIZE;
+            if (frame > b->frame_bolt + 5 * FRAME_SIZE) {
+                frame -= 6 * FRAME_SIZE;
+                ovl_sound_keep_ax(SND_TURN);
+            }
+            p->frame = frame;
+        }
+        ovl_collide_obj(p, 0);
     }
 }
 
 void ovl_voltman(const OvlDrops *d, const OvlVoltman *b)
 {
-    uint16_t sds, sdi;
-    uint16_t shield = b->shield;
-    enter(&sds, &sdi);
-    si = b->boss;
-    if (!(OB(si, O_FLAGS) & 0x80)) goto shots;
-    face_player();
-    di = OW(si, O_FRAME);
-    al = 2;
-    queue_sprite();
-    draw_bar(7);
-    if (C8(d->screen) & 0x80) goto shots;
-    if (b->pending && OB(si, O_ENERGY) == 0) {
-        rematch_burst(b->pending, b->tile);
-        goto shots;
+    OvlSaved s = ovl_enter();
+    Mm1Obj *o = ovl_obj(b->boss);
+    si = b->boss;                                   /* (as the original has it) */
+    if ((o->flags & OBJ_ACTIVE) && voltman_moves(d, b, o)) {
+        boss_gone(o);
+        ovl_leave(s);
+        return;
     }
-    if (!(OW(si, O_STATE) & 0x80)) {               /* on the ground */
-        OW(si, O_VX) = 0;
-        al = OB(shield, O_FLAGS) | OB(shield + 0x1C, O_FLAGS) | OB(shield + 0x38, O_FLAGS) | OB(shield + 0x54, O_FLAGS);
-        if (!(al & 0x80)) {                         /* no shield: up */
-            OW(si, O_FRAME) = b->frame_stand + 0x12;
-            OW(si, O_STATE) = 0x80;
-            OW(si, O_VY) = 0xFFF0;
-        } else if (OW(shield, O_VX) == 0) {         /* behind his shield */
-            if ((int8_t)--OB(si, O_ANIM) >= 0) {    /* a jump */
-                OW(si, O_FRAME) = b->frame_stand + 0x12;
-                OW(si, O_STATE) = 0x80;
-                ovl_rand(d->seed);
-                ax = (rol16(ax, 2) & 2) + 4;
-                if (OB(si, O_FACE) & 0x80) ax = -ax;
-                OW(si, O_VX) = ax;
-                ovl_rand(d->seed);
-                ax = -((rol16(ax, 2) & 2) + 0x0E);
-                OW(si, O_VY) = ax;
-            } else {
-                OW(si, O_FRAME) = b->frame_stand;
-                if (OB(si, O_ANIM) <= 0xF5) voltman_throws(b);
-            }
-        }
-    } else {                                        /* in the air, or landed */
-        if (OB(si, O_COUNT) != 0) {
-            OW(si, O_FRAME) = b->frame_stand + 0x12;
-            if (--OB(si, O_COUNT) != 0) {
-                OW(si, O_FRAME) = b->frame_stand;
-                if (OB(si, O_COUNT) == 5) voltman_shield(b);
-                goto hit;
-            }
+    voltman_shots(d, b);
+    ovl_loop_end(b->shield, b->shield + 5 * OBJ_SIZE);
+    ovl_leave(s);
+}
+
+/* ---- Dynaman ---- */
+
+/* Dynaman himself: 1 if he is beaten in his own stage */
+static int dynaman_moves(const OvlDrops *d, const OvlDynaman *b, Mm1Obj *o)
+{
+    static const BossDamage damage = { { 2, 1, 6 }, { 1, 1, 1 } };
+    face_player(o);
+    ovl_queue(o, o->frame, QUEUE_OPAQUE);
+    ovl_draw_bar(BAR_BOSS, o->energy, BAR_DYNAMAN);
+    if (ovl_frozen(d)) return 0;
+    if (b->beaten_tile && o->energy == 0) {
+        rematch_burst(o, b->pending, b->beaten_tile);
+        return 0;
+    }
+    if (!(o->state & OVL_IN_AIR)) {                 /* on the ground: a jump every other frame */
+        o->frame = b->frame_stand;
+        o->vx = 0;
+        if (parity_even(++o->anim)) {
+            o->frame = b->frame_stand + FRAME_SIZE;
+            o->state = OVL_IN_AIR;
+            o->vy = (int16_t)-(((rol16(ovl_rand_next(d->seed), 2) & 3) << 1) + 7);
+            int16_t vx = (int16_t)((rol16(ovl_rand_next(d->seed), 2) & 3) + 4);
+            o->vx = (o->facing & 0x80) ? -vx : vx;
         }
     }
-    cx = OW(si, O_VX);
-    move_object_x();
-    OW(si, O_X) += cx;
-    bx = 0;
-    cx = 0;
-    ah = OW(si, O_VX) ? 2 : 1;
-    move_object_y();
-    OW(si, O_Y) += cx;
-    if (dl & 8) OB(si, O_COUNT) = 0x0A;            /* landed */
-hit:
-    ah = 0x80;
-    ovl_collide();
-    if ((OB(shield, O_FLAGS) & 0x80) && OW(shield, O_VX) == 0) goto shots;
-    if (cl == 0) goto shots;
-    if (cl & 0x80) {
-        int8_t e = (int8_t)OB(si, O_ENERGY);
-        OB(si, O_ENERGY) -= 2;
-        if (e <= 2) goto beaten;
-        cl &= 0x7F;
+    o->x += ovl_move_x(o, o->vx).move;
+    o->y += ovl_move_y(o, 0, 0, PULL_SLOW).move;
+    OvlHit h = ovl_collide_obj(o, HIT_SHOTS | HIT_THROUGH);
+    if (h.hits == 0 || (h.hits & HIT_BLAST)) return 0;     /* explosions do nothing */
+    if (!boss_shot(o, h.hits, h.arm, &damage)) return 0;
+    if (b->beaten_tile) {
+        ovl_beaten(o);
+        return 0;
     }
-    if (cl == 0) goto shots;
-    ch = 0;
-    al = 1;
-    if (!(--ah & 0x80)) {
-        al = 6;
-        if (!(--ah & 0x80)) goto shots;
-    }
-    for (;;) {
-        int8_t e = (int8_t)OB(si, O_ENERGY);
-        OB(si, O_ENERGY) -= al;
-        if (e <= (int8_t)al) goto beaten;
-        if (--cx == 0) break;
-    }
-shots:
-    for (si = shield; si <= shield + 5 * OBJ_SIZE; si += OBJ_SIZE) {
-        if (!(OB(si, O_FLAGS) & 0x80)) continue;
-        di = OW(si, O_FRAME);
-        al = 2;
-        queue_sprite();
-        if (!get_cf()) { OB(si, O_FLAGS) &= 0x7F; continue; }
-        if (C8(d->screen) & 0x80) continue;
-        OW(si, O_X) += ax = OW(si, O_VX);
-        OW(si, O_Y) += bx = OW(si, O_VY);
-        ax |= bx;
-        if (ax == 0 && si <= shield + 3 * OBJ_SIZE) {    /* the shield: with him, turning */
-            OW(si, O_X) = ax = OW(b->boss, O_X);
-            OW(si, O_Y) = bx = OW(b->boss, O_Y);
-            ax = OW(si, O_FRAME) + 0x24;
-            if (ax > b->frame_bolt + 0x5A) {
-                ax -= 0x6C;
-                uint16_t sax = ax;
-                ax = 0x0C;
-                play_sound();
-                ax = sax;
-            }
-            OW(si, O_FRAME) = ax;
+    return 1;
+}
+
+/* his bomb: when he is low enough and it is not about, it starts where he is; it falls, and
+   where it lands the game blows the door tile up; Volt and Dyna destroy it. The flags as the
+   original leaves them */
+static void dynaman_bomb(const OvlDrops *d, const OvlDynaman *b)
+{
+    Mm1Obj *o = ovl_obj(b->boss), *bomb = ovl_obj(b->bomb);
+    if (!(o->flags & OBJ_ACTIVE)) { flags_zc(1, 0); return; }
+    si = b->bomb;                                   /* (as the original has it) */
+    if (!(bomb->flags & OBJ_ACTIVE)) {
+        if (bomb->anim != 0) {                      /* its wait */
+            bomb->anim--;
+            flags_zc(bomb->anim == 0, 0);
+            return;
         }
-        ah = 0;
-        ovl_collide();
+        if (o->y > 0x480) { flags_zc(0, 0); return; }
+        bomb->flags |= OBJ_ACTIVE;
+        bomb->x = o->x;
+        bomb->y = o->y;
+        bomb->vy = 0;
+        ax = o->x; bx = o->y;                       /* (as the original leaves them) */
+        flags_zc(0, 0);
+        return;
     }
-    flags_zc(0, 0);
-    leave(sds, sdi);
-    return;
-beaten:
-    if (b->pending) {
-        ovl_kill();
-        goto shots;
+    ovl_queue(bomb, bomb->frame, QUEUE_BACK | QUEUE_OPAQUE);
+    if (ovl_frozen(d)) { flags_zc(0, 0); return; }
+    Mm1Move m = ovl_move_y(bomb, 0, 0, PULL_JUMP);
+    bomb->y += m.move;
+    if (m.hit & TILE_FLOOR) C16(b->pending) = b->landed_tile;  /* landed: the game blows it up */
+    else {
+        OvlHit h = ovl_collide_obj(bomb, HIT_SHOTS | HIT_THROUGH);
+        if (h.hits == 0) { flags_zc(1, 0); return; }
+        if (h.hits & HIT_BLAST) { flags_zc(0, 0); return; }
+        ah = (uint8_t)(h.arm - 2);               /* (as the original leaves it) */
+        if (ah & 0x80) { flags_zc(0, 0); return; }  /* the buster, Sonic: nothing */
     }
-    OB(si, O_FLAGS) &= 0x7F;
-    set_zf(OB(si, O_FLAGS) == 0);
-    ax = OW(si, O_X);
-    bx = OW(si, O_Y);
-    set_cf(1);
-    leave(sds, sdi);
+    bomb->flags &= ~OBJ_ACTIVE;
+    bomb->anim = 0x24;                              /* it comes again after a while */
+    flags_zc(bomb->flags == 0, 0);
 }
 
 void ovl_dynaman(const OvlDrops *d, const OvlDynaman *b)
 {
-    uint16_t sds, sdi;
-    enter(&sds, &sdi);
-    si = b->boss;
-    if (!(OB(si, O_FLAGS) & 0x80)) goto bomb;
-    face_player();
-    di = OW(si, O_FRAME);
-    al = 2;
-    queue_sprite();
-    draw_bar(9);
-    if (C8(d->screen) & 0x80) goto bomb;
-    if (b->beaten_tile && OB(si, O_ENERGY) == 0) {
-        rematch_burst(b->pending, b->beaten_tile);
-        goto bomb;
+    OvlSaved s = ovl_enter();
+    Mm1Obj *o = ovl_obj(b->boss);
+    si = b->boss;                                   /* (as the original has it) */
+    if ((o->flags & OBJ_ACTIVE) && dynaman_moves(d, b, o)) {
+        boss_gone(o);
+        ovl_leave(s);
+        return;
     }
-    if (!(OW(si, O_STATE) & 0x80)) {               /* on the ground */
-        OW(si, O_FRAME) = b->frame_stand;
-        OW(si, O_VX) = 0;
-        if (parity_even(++OB(si, O_ANIM))) {        /* a jump */
-            OW(si, O_FRAME) = b->frame_stand + 0x12;
-            OW(si, O_STATE) = 0x80;
-            ovl_rand(d->seed);
-            ax = -(((rol16(ax, 2) & 3) << 1) + 7);
-            OW(si, O_VY) = ax;
-            ovl_rand(d->seed);
-            ax = (rol16(ax, 2) & 3) + 4;
-            if (OB(si, O_FACE) & 0x80) ax = -ax;
-            OW(si, O_VX) = ax;
-        }
-    }
-    cx = OW(si, O_VX);
-    move_object_x();
-    OW(si, O_X) += cx;
-    bx = 0;
-    cx = 0;
-    ah = 1;
-    move_object_y();
-    OW(si, O_Y) += cx;
-    ah = 0xC0;
-    ovl_collide();
-    if (cl == 0 || (cl & 0x80)) goto bomb;
-    ch = 0;
-    al = 2;
-    if (!(--ah & 0x80)) {
-        al = 1;
-        if (!(--ah & 0x80)) al = 6;
-    }
-    for (;;) {
-        int8_t e = (int8_t)OB(si, O_ENERGY);
-        OB(si, O_ENERGY) -= al;
-        if (e <= (int8_t)al) goto beaten;
-        if (--cx == 0) break;
-    }
-bomb:
-    if (!(OB(b->boss, O_FLAGS) & 0x80)) { flags_zc(1, 0); goto done; }
-    si = b->bomb;
-    if (!(OB(si, O_FLAGS) & 0x80)) {
-        if (OB(si, O_ANIM) != 0) { OB(si, O_ANIM)--; flags_zc(OB(si, O_ANIM) == 0, 0); goto done; }
-        if (OW(b->boss, O_Y) > 0x480) { flags_zc(0, 0); goto done; }
-        OB(si, O_FLAGS) |= 0x80;
-        OW(si, O_X) = ax = OW(b->boss, O_X);
-        OW(si, O_Y) = bx = OW(b->boss, O_Y);
-        OW(si, O_VY) = 0;
-        flags_zc(0, 0);
-        goto done;
-    }
-    di = OW(si, O_FRAME);
-    al = 0x82;
-    queue_sprite();
-    if (C8(d->screen) & 0x80) { flags_zc(0, 0); goto done; }
-    bx = 0;
-    cx = 0;
-    ah = 2;
-    move_object_y();
-    OW(si, O_Y) += cx;
-    if (dl & 4) C16(b->pending) = b->landed_tile;   /* landed: the game blows it up */
-    else {
-        ah = 0xC0;
-        ovl_collide();
-        if (cl == 0) { flags_zc(1, 0); goto done; }
-        if (cl & 0x80) { flags_zc(0, 0); goto done; }
-        ah -= 2;
-        if (ah & 0x80) { flags_zc(0, 0); goto done; }   /* the buster, Sonic: nothing */
-    }
-    OB(si, O_FLAGS) &= 0x7F;
-    OB(si, O_ANIM) = 0x24;
-    flags_zc(OB(si, O_FLAGS) == 0, 0);
-done:
+    dynaman_bomb(d, b);
     set_cf(0);
-    leave(sds, sdi);
-    return;
-beaten:
-    if (b->beaten_tile) {
-        ovl_kill();
-        goto bomb;
-    }
-    OB(si, O_FLAGS) &= 0x7F;
-    set_zf(OB(si, O_FLAGS) == 0);
-    ax = OW(si, O_X);
-    bx = OW(si, O_Y);
-    set_cf(1);
-    leave(sds, sdi);
+    ovl_leave(s);
+}
+
+/* ---- register-era names (overlay.h) ---- */
+
+int ovl_hit_sonic_kills(void)
+{
+    return ovl_hit_sonic_kills_obj(ovl_obj(si), (OvlHit){ cl, ah });
 }
