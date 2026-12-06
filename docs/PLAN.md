@@ -20,3 +20,10 @@ Plan
    integer), screen filters (LCD, CRT, CRT curved, scanlines, xBR), colour looks and brightness,
    and the PC speaker as a band-limited square with optional speaker tone, soft tone, stereo
    width, reverb and bass boost. Next: Steam Deck, more quality of life options.
+7. **One engine** - after step 4's plain C is finished: pull what both games do alike into shared
+   code (objects, tile collision, the sprite queue, sound, level and file loading), then retire the
+   emulated PC: each game draws into a modern framebuffer instead of emulated EGA/CGA/Tandy memory,
+   and sound goes through a mixer instead of a speaker callback. That opens widescreen, smooth
+   scrolling, sharper sprites, richer instruments for the music and positional sound, all off by
+   default like the rest. The decomps and the call-by-call checks against them stay, for history
+   and as the reference.
