@@ -1,6 +1,7 @@
 /* pickups.c - Mega Man 3: the shared object helpers (hit box, damage, item drops), the
  * energy items, breakable tiles and a few empty handlers. si = the object throughout. */
 #include "actors.h"
+#include "object.h"
 
 // @lift 80F0 near
 /* a shot hit the breakable tile at map index di (es = map). Counts its hits down; returns cf
@@ -62,21 +63,30 @@ void handler_nothing(void)
 {
 }
 
-// @lift 8143 near
-/* set the object's hit box from its position and the frame record di, mirrored when it faces
-   left. ax, bx kept */
+/* set the object's hit box from its position and animation frame (mirrored when it faces left) */
+void obj_box_from_frame(Mm3Obj *o, uint16_t anim)
+{
+    const Mm3Frame *f = frame_at(anim);
+    o->top = o->y + f->top;
+    o->bottom = o->y + f->bottom;
+    if (!(o->facing & 0x80)) {
+        o->left = o->x + f->left;
+        o->right = o->x + f->right;
+    } else {
+        o->left = o->x - f->right;
+        o->right = o->x - f->left;
+    }
+}
+
+// @lift 8143 near plain=obj_box_from_frame
+/* si = the object, di = the frame. ax, bx kept */
 void obj_set_box(void)
 {
-    uint16_t x = obj_x(si), y = obj_y(si);
-    obj_top(si) = y + frame_top(di);
-    obj_bottom(si) = y + frame_bottom(di);
-    if (!(obj_facing(si) & 0x80)) {
-        obj_left(si) = x + frame_left(di);
-        obj_right(si) = add16_f(x, frame_right(di));
-    } else {
-        obj_left(si) = x - frame_right(di);
-        obj_right(si) = sub16_f(x, frame_left(di));
-    }
+    Mm3Obj *o = obj_at(si);
+    const Mm3Frame *f = frame_at(di);
+    obj_box_from_frame(o, di);
+    if (!(o->facing & 0x80)) add16_f(o->x, (uint16_t)f->right);    /* the flags of the last add or sub */
+    else sub16_f(o->x, (uint16_t)f->left);
 }
 
 /* the item frames, and what the player gets for each (ah for the hit check) */
