@@ -1,19 +1,17 @@
-/* pc.c - the test rig's PC: keyboard, EGA, BIOS and DOS. Time, the timer and the interrupt
- * controller are the engine's clock (engine/clock.c). Deterministic: time comes from the
- * instructions charged only. */
-#include "pc.h"
+/* pc.c - the PC's devices for now (P3.b): keyboard and joystick ports, the video cards (EGA, CGA,
+ * Tandy, text) and the video BIOS. Moving to engine/display and engine/ports (P3.c). */
+#include "../engine/display/display.h"
+#include "../engine/dos.h"
+#include "../engine/ports.h"
 #include "../engine/cpu.h"
 #include "../engine/clock.h"
 #include "../engine/machine.h"
-#include "../engine/files.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 
-typedef EngBlock Block;
-EngMachine eng_m;
 #define S eng_m
 #define mem S.mem
 #define exited S.exited
@@ -57,21 +55,17 @@ EngMachine eng_m;
 #define cursor_y S.cursor_y
 #define psp_seg S.psp_seg
 #define next_frame_us S.next_frame_us
-static char gamedir[512];
-uint16_t pc_load_seg;
 
 
 static double now_us(void) { return eng_clock_us(); }
 
 /* ---------------- keyboard ---------------- */
 
-void key_event(uint8_t sc)
+void eng_input_key(uint8_t sc)
 {
     if (kq_n < 64) kq[kq_n++] = sc;
 }
 
-static const char sc_ascii[] =
-    "\0\x1b" "1234567890-=\b\tqwertyuiop[]\r\0asdfghjkl;'`\0\\zxcvbnm,./\0*\0 ";
 
 /* ---------------- EGA ---------------- */
 
@@ -123,19 +117,19 @@ static void ega_write(uint32_t a, uint8_t v)
     }
 }
 
-static uint8_t vga_rd(uint32_t a)
+uint8_t eng_display_read(uint32_t a)
 {
     if (a < 0xB0000) return vmode >= 0x0D ? ega_read(a) : mem[a];
     return mem[a];
 }
-static void vga_wr(uint32_t a, uint8_t v)
+void eng_display_write(uint32_t a, uint8_t v)
 {
     if (a < 0xB0000) { if (vmode >= 0x0D) ega_write(a, v); else mem[a] = v; return; }
     mem[a] = v;
 }
 
 /* ---------------- ports ---------------- */
-static uint8_t in8(uint16_t p)
+uint8_t eng_port_in(uint16_t p)
 {
     switch (p) {
     case 0x20: case 0x21: return eng_pic_in(p);
@@ -152,7 +146,7 @@ static uint8_t in8(uint16_t p)
     return 0xFF;
 }
 
-static void out8(uint16_t p, uint8_t v)
+void eng_port_out(uint16_t p, uint8_t v)
 {
     switch (p) {
     case 0x20: case 0x21: eng_pic_out(p, v); return;
@@ -170,107 +164,6 @@ static void out8(uint16_t p, uint8_t v)
     case 0x3D5: crtc[crtc_idx & 31] = v; return;
     }
 }
-
-/* ---------------- files ---------------- */
-static FILE *files[32];
-
-/* a file the game asks for, in any letter case (engine/files.c) */
-static FILE *open_game_file(const char *dosname, const char *mode)
-{
-    char path[1024];
-    if (!eng_file_find(gamedir, dosname, path, sizeof path)) return NULL;
-    return fopen(path, mode);
-}
-
-/* ---------------- DOS memory ---------------- */
-#define MEM_TOP 0xA000
-
-
-static void mem_init(uint16_t start)
-{
-    nblocks = 1; blocks[0].seg = start; blocks[0].size = MEM_TOP - start; blocks[0].used = 0;
-}
-static void mem_merge(void)
-{
-    for (int i = 0; i + 1 < nblocks; i++)
-        if (!blocks[i].used && !blocks[i + 1].used) {
-            blocks[i].size += blocks[i + 1].size;
-            memmove(&blocks[i + 1], &blocks[i + 2], (nblocks - i - 2) * sizeof(Block));
-            nblocks--; i--;
-        }
-}
-static int mem_alloc(uint16_t paras, uint16_t *seg, uint16_t *largest)
-{
-    uint16_t big = 0;
-    for (int i = 0; i < nblocks; i++) {
-        if (blocks[i].used) continue;
-        if (blocks[i].size > big) big = blocks[i].size;
-        if (blocks[i].size >= paras) {
-            if (blocks[i].size > paras) {
-                memmove(&blocks[i + 2], &blocks[i + 1], (nblocks - i - 1) * sizeof(Block));
-                nblocks++;
-                blocks[i + 1].seg = blocks[i].seg + paras;
-                blocks[i + 1].size = blocks[i].size - paras;
-                blocks[i + 1].used = 0;
-                blocks[i].size = paras;
-            }
-            blocks[i].used = 1; *seg = blocks[i].seg; return 1;
-        }
-    }
-    *largest = big; return 0;
-}
-static int mem_free(uint16_t seg)
-{
-    for (int i = 0; i < nblocks; i++)
-        if (blocks[i].seg == seg && blocks[i].used) { blocks[i].used = 0; mem_merge(); return 1; }
-    return 0;
-}
-static int mem_resize(uint16_t seg, uint16_t paras, uint16_t *largest)
-{
-    for (int i = 0; i < nblocks; i++) {
-        if (blocks[i].seg != seg || !blocks[i].used) continue;
-        if (paras <= blocks[i].size) {
-            if (paras < blocks[i].size) {
-                memmove(&blocks[i + 2], &blocks[i + 1], (nblocks - i - 1) * sizeof(Block));
-                nblocks++;
-                blocks[i + 1].seg = seg + paras; blocks[i + 1].size = blocks[i].size - paras; blocks[i + 1].used = 0;
-                blocks[i].size = paras; mem_merge();
-            }
-            return 1;
-        }
-        if (i + 1 < nblocks && !blocks[i + 1].used && blocks[i].size + blocks[i + 1].size >= paras) {
-            uint16_t total = blocks[i].size + blocks[i + 1].size;
-            blocks[i].size = paras;
-            if (total > paras) { blocks[i + 1].seg = seg + paras; blocks[i + 1].size = total - paras; }
-            else { memmove(&blocks[i + 1], &blocks[i + 2], (nblocks - i - 2) * sizeof(Block)); nblocks--; }
-            return 1;
-        }
-        *largest = blocks[i].size + (i + 1 < nblocks && !blocks[i + 1].used ? blocks[i + 1].size : 0);
-        return 0;
-    }
-    *largest = 0; return 0;
-}
-
-/* ---------------- BIOS and DOS in C ---------------- */
-/* every vector points at F000:n*4, which holds 0F n CF: callback, iret */
-static uint16_t stack_flags_addr(void) { return cpu.r[SP] + 4; }
-static void set_cf(int on)
-{
-    uint32_t a = LIN(cpu.s[SS], stack_flags_addr());
-    uint16_t f = rw(a);
-    if (on) f |= F_CF; else f &= ~F_CF;
-    mem[a] = f; mem[a + 1] = f >> 8;
-}
-static void set_zf(int on)
-{
-    uint32_t a = LIN(cpu.s[SS], stack_flags_addr());
-    uint16_t f = rw(a);
-    if (on) f |= F_ZF; else f &= ~F_ZF;
-    mem[a] = f; mem[a + 1] = f >> 8;
-}
-
-
-
 
 static void set_mode(int m)
 {
@@ -291,7 +184,7 @@ static void set_mode(int m)
     cursor_x = cursor_y = 0;
 }
 
-static void bios_video(void)
+void eng_display_bios(void)
 {
     if (getenv("RIG_TRACE")) fprintf(stderr, "[%.0f ms] int10 ax=%04X bx=%04X\n", now_us() / 1000, cpu.r[AX], cpu.r[BX]);
     switch (AH) {
@@ -328,217 +221,25 @@ static void bios_video(void)
     }
 }
 
-static void bios_keyboard(void)
+void eng_ports_init(void)
 {
-    switch (AH) {
-    case 0x00: case 0x10:
-        if (!bk_n) { cpu.ip -= 2; cpu.flags |= F_IF; return; }   /* the BIOS waits with interrupts on */
-        cpu.r[AX] = bios_keys[0]; memmove(bios_keys, bios_keys + 1, --bk_n * 2); break;
-    case 0x01: case 0x11:
-        if (bk_n) { cpu.r[AX] = bios_keys[0]; set_zf(0); } else set_zf(1);
-        break;
-    case 0x02: AL = shift_state; break;
-    }
+    joy_buttons = 0xF0; joy_x = joy_y = 40;
+    cpu.in8 = eng_port_in; cpu.out8 = eng_port_out; cpu.callback = eng_bios_call;
+    cpu.rd = eng_display_read; cpu.wr = eng_display_write; cpu.io_lo = 0xA0000; cpu.io_hi = 0xC0000;
 }
-
-static int trace_dos = -1;
-static void dos(void)
+void eng_display_init(void)
 {
-    uint16_t largest;
-    if (trace_dos < 0) trace_dos = getenv("RIG_TRACE") != NULL;
-    if (trace_dos) fprintf(stderr, "[%.0f ms] int21 ax=%04X bx=%04X cx=%04X dx=%04X ds=%04X\n", now_us() / 1000, cpu.r[AX], cpu.r[BX], cpu.r[CX], cpu.r[DX], cpu.s[DS]);
-    switch (AH) {
-    case 0x02: putchar(cpu.r[DX] & 0xFF); break;
-    case 0x09: { uint32_t a = LIN(cpu.s[DS], cpu.r[DX]); while (rb(a) != '$') putchar(rb(a++)); break; }
-    case 0x19: AL = 2; break;
-    case 0x1A: break;
-    case 0x25: ww(AL * 4, cpu.r[DX]); ww(AL * 4 + 2, cpu.s[DS]); break;
-    case 0x2A: cpu.r[CX] = 1992; cpu.r[DX] = 0x0801; AL = 6; break;
-    case 0x2C: {
-        uint64_t cs = (uint64_t)(now_us() / 10000);
-        cpu.r[CX] = (uint16_t)((12 + cs / 360000 % 24) << 8 | (cs / 6000 % 60));
-        cpu.r[DX] = (uint16_t)((cs / 100 % 60) << 8 | (cs % 100)); break; }
-    case 0x30: cpu.r[AX] = 0x1E03; break;
-    case 0x35: cpu.r[BX] = rw(AL * 4); cpu.s[ES] = rw(AL * 4 + 2); break;
-    case 0x3D: {
-        char name[128]; uint32_t a = LIN(cpu.s[DS], cpu.r[DX]); int i;
-        for (i = 0; i < 127 && rb(a + i); i++) name[i] = rb(a + i);
-        name[i] = 0;
-        FILE *f = open_game_file(name, (AL & 3) ? "r+b" : "rb");
-        if (!f) { fprintf(stderr, "dos: cannot open %s\n", name); cpu.r[AX] = 2; set_cf(1); break; }
-        for (i = 5; i < 32 && files[i]; i++) ;
-        files[i] = f; cpu.r[AX] = i; set_cf(0); break; }
-    case 0x3E: if (cpu.r[BX] < 32 && files[cpu.r[BX]]) { fclose(files[cpu.r[BX]]); files[cpu.r[BX]] = NULL; } set_cf(0); break;
-    case 0x3F: {
-        FILE *f = cpu.r[BX] < 32 ? files[cpu.r[BX]] : NULL;
-        if (!f) { cpu.r[AX] = 6; set_cf(1); break; }
-        uint16_t n = cpu.r[CX], got = 0; uint8_t c;
-        while (got < n && fread(&c, 1, 1, f) == 1) { wb(LIN(cpu.s[DS], cpu.r[DX] + got), c); got++; }
-        cpu.r[AX] = got; set_cf(0); break; }
-    case 0x40: {
-        uint16_t n = cpu.r[CX];
-        if (cpu.r[BX] <= 2) { for (int i = 0; i < n; i++) putchar(rb(LIN(cpu.s[DS], cpu.r[DX] + i))); cpu.r[AX] = n; set_cf(0); break; }
-        FILE *f = cpu.r[BX] < 32 ? files[cpu.r[BX]] : NULL;
-        if (!f) { cpu.r[AX] = 6; set_cf(1); break; }
-        for (int i = 0; i < n; i++) { uint8_t c = rb(LIN(cpu.s[DS], cpu.r[DX] + i)); fwrite(&c, 1, 1, f); }
-        cpu.r[AX] = n; set_cf(0); break; }
-    case 0x42: {
-        FILE *f = cpu.r[BX] < 32 ? files[cpu.r[BX]] : NULL;
-        if (!f) { cpu.r[AX] = 6; set_cf(1); break; }
-        long off = (long)((uint32_t)cpu.r[CX] << 16 | cpu.r[DX]);
-        fseek(f, off, AL == 0 ? SEEK_SET : AL == 1 ? SEEK_CUR : SEEK_END);
-        long p = ftell(f); cpu.r[AX] = p; cpu.r[DX] = p >> 16; set_cf(0); break; }
-    case 0x48: {
-        uint16_t seg;
-        if (mem_alloc(cpu.r[BX], &seg, &largest)) { cpu.r[AX] = seg; set_cf(0); }
-        else { cpu.r[AX] = 8; cpu.r[BX] = largest; set_cf(1); }
-        break; }
-    case 0x49: if (mem_free(cpu.s[ES])) set_cf(0); else { cpu.r[AX] = 9; set_cf(1); } break;
-    case 0x4A: if (mem_resize(cpu.s[ES], cpu.r[BX], &largest)) set_cf(0); else { cpu.r[AX] = 8; cpu.r[BX] = largest; set_cf(1); } break;
-    case 0x4C: exited = 1 + AL; cpu.halted = 1; break;
-    case 0x0B: AL = bk_n ? 0xFF : 0; break;
-    default: fprintf(stderr, "int 21h ah=%02X at %04X:%04X\n", AH, rw(LIN(cpu.s[SS], cpu.r[SP] + 2)), rw(LIN(cpu.s[SS], cpu.r[SP])));
-    }
-}
-
-static void bios_timer(void)
-{
-    uint32_t t = rw(0x46C) | rw(0x46E) << 16;
-    t++; ww(0x46C, t); ww(0x46E, t >> 16);
-    out8(0x20, 0x20);
-}
-
-static void bios_kbd_irq(void)
-{
-    uint8_t sc = in8(0x60);
-    if (sc == 0x2A || sc == 0x36) shift_state |= 3;
-    else if (sc == 0xAA || sc == 0xB6) shift_state &= ~3;
-    else if (!(sc & 0x80) && bk_n < 32) {
-        char a = sc < sizeof sc_ascii ? sc_ascii[sc] : 0;
-        if ((shift_state & 3) && a >= 'a' && a <= 'z') a -= 32;
-        bios_keys[bk_n++] = sc << 8 | (uint8_t)a;
-    }
-    out8(0x20, 0x20);
-}
-
-static void callback(int n)
-{
-    switch (n) {
-    case 0x08: bios_timer(); break;
-    case 0x09: bios_kbd_irq(); break;
-    case 0x10: bios_video(); break;
-    case 0x11: cpu.r[AX] = 0x0021; break;
-    case 0x12: cpu.r[AX] = 640; break;
-    case 0x16: bios_keyboard(); break;
-    case 0x1A: if (AH == 0) { cpu.r[CX] = rw(0x46E); cpu.r[DX] = rw(0x46C); AL = 0; } break;
-    case 0x21: dos(); break;
-    case 0x1C: case 0x23: case 0x24: case 0x1B: break;
-    case 0x0A: case 0x0B: case 0x0C: case 0x0D: case 0x0E: case 0x0F: out8(0x20, 0x20); break;
-    default: break;
-    }
-}
-
-/* ---------------- setup, loading, running ---------------- */
-void pc_init(const char *dir)
-{
-    snprintf(gamedir, sizeof gamedir, "%s", dir);
-    memset(&S, 0, sizeof S);
-    vmode = 3; joy_buttons = 0xF0; joy_x = joy_y = 40;
-    cpu.memory = mem;
-    cpu.in8 = in8; cpu.out8 = out8; cpu.callback = callback;
-    cpu.rd = vga_rd; cpu.wr = vga_wr; cpu.io_lo = 0xA0000; cpu.io_hi = 0xC0000;
-    for (int n = 0; n < 256; n++) {
-        uint32_t a = 0xF0000 + n * 4;
-        mem[a] = 0x0F; mem[a + 1] = n; mem[a + 2] = 0xCF;
-        mem[n * 4] = (n * 4) & 0xFF; mem[n * 4 + 1] = (n * 4) >> 8; mem[n * 4 + 2] = 0x00; mem[n * 4 + 3] = 0xF0;
-    }
-    mem[0x410] = 0x21; mem[0x413] = 640 & 0xFF; mem[0x414] = 640 >> 8;
-    mem[0x463] = 0xD4; mem[0x464] = 0x03;          /* CRTC base port */
-    mem[0x44A] = 80; mem[0x484] = 24; mem[0x487] = 0x60; mem[0x488] = 0x09;
-    mem[0xFFFFE] = 0xFF;            /* PC machine id */
-    eng_clock_reset();
+    vmode = 3;
     set_mode(3);
-    cpu_reset();
 }
-
-int pc_load(const char *path)
-{
-    FILE *f = fopen(path, "rb");
-    if (!f) return 1;
-    static uint8_t buf[0x100000];
-    size_t n = fread(buf, 1, sizeof buf, f);
-    fclose(f);
-    if (n < 28 || buf[0] != 'M' || buf[1] != 'Z') return 2;
-    uint16_t lastp = buf[2] | buf[3] << 8, pages = buf[4] | buf[5] << 8, nrel = buf[6] | buf[7] << 8;
-    uint16_t hdrp = buf[8] | buf[9] << 8, minal = buf[10] | buf[11] << 8, maxal = buf[12] | buf[13] << 8;
-    uint16_t ss = buf[14] | buf[15] << 8, sp = buf[16] | buf[17] << 8, ip = buf[20] | buf[21] << 8, cs = buf[22] | buf[23] << 8;
-    uint16_t relo = buf[24] | buf[25] << 8;
-    size_t size = (pages - 1) * 512 + (lastp ? lastp : 512) - hdrp * 16;
-    uint16_t paras = (size + 15) / 16 + 0x10;
-    uint16_t want = paras + (maxal > minal ? maxal : minal);
-    mem_init(0x0800);
-    uint16_t largest;
-    if (!mem_alloc(want, &psp_seg, &largest)) { if (!mem_alloc(largest, &psp_seg, &largest)) return 3; }
-    uint16_t load = psp_seg + 0x10;
-    pc_load_seg = load;
-    memcpy(mem + load * 16, buf + hdrp * 16, size);
-    for (int i = 0; i < nrel; i++) {
-        uint16_t o = buf[relo + i * 4] | buf[relo + i * 4 + 1] << 8, s = buf[relo + i * 4 + 2] | buf[relo + i * 4 + 3] << 8;
-        uint32_t a = (load + s) * 16 + o;
-        uint16_t v = mem[a] | mem[a + 1] << 8; v += load;
-        mem[a] = v; mem[a + 1] = v >> 8;
-    }
-    uint32_t p = psp_seg * 16;
-    mem[p] = 0xCD; mem[p + 1] = 0x20;
-    mem[p + 2] = (MEM_TOP) & 0xFF; mem[p + 3] = MEM_TOP >> 8;
-    mem[p + 0x80] = 0; mem[p + 0x81] = 0x0D;
-    cpu.s[CS] = cs + load; cpu.ip = ip; cpu.s[SS] = ss + load; cpu.r[SP] = sp;
-    cpu.s[DS] = cpu.s[ES] = psp_seg;
-    cpu.flags = 0xF202;
-    return 0;
-}
-
-int pc_exited(void) { return exited; }
-void pc_joystick(int x, int y, int b1, int b2)
+void eng_input_joystick(int x, int y, int b1, int b2)
 {
     joy_x = 40 + x * 30; joy_y = 40 + y * 30;
     joy_buttons = 0xC0 | (b1 ? 0 : 0x10) | (b2 ? 0 : 0x20);
 }
-int pc_video_mode(void) { return vmode; }
+int eng_display_mode(void) { return vmode; }
 
 
-
-/* the BIOS "ROM": every vector points at F000:n*4, which holds 0F n (call the C service n) and
-   CF (iret). Run one of those two instructions as the interpreter would (one instruction of time
-   each), so BIOS and DOS calls need no interpreter. 0 if CS:IP is not there. */
-int pc_rom_step(void)
-{
-    if (cpu.s[CS] != 0xF000 || cpu.ip >= 0x400) return 0;
-    uint32_t a = 0xF0000 + cpu.ip;
-    if (mem[a] == 0x0F) { eng_icount++; cpu.ip += 2; callback(mem[a + 1]); return 1; }
-    if (mem[a] == 0xCF) {
-        eng_icount++;
-        cpu.ip = rw(LIN(cpu.s[SS], cpu.r[SP])); cpu.s[CS] = rw(LIN(cpu.s[SS], cpu.r[SP] + 2));
-        cpu.flags = (rw(LIN(cpu.s[SS], cpu.r[SP] + 4)) & 0x0FD5) | 0xF002;
-        cpu.r[SP] += 6;
-        return 1;
-    }
-    return 0;
-}
-
-void eng_step(void)
-{
-    if (!pc_rom_step()) cpu_step();
-}
-
-static uint32_t prof[0x10000]; static int prof_on = -1;
-static void prof_sample(void) { if (!(eng_icount & 255)) prof[cpu.ip]++; }
-void pc_prof_init(void) { if (prof_on < 0) prof_on = getenv("RIG_PROF") != NULL; if (prof_on) eng_clock_probe = prof_sample; }
-void pc_prof_dump(void)
-{
-    if (prof_on != 1) return;
-    for (int k = 0; k < 15; k++) { int best = 0; for (int i = 1; i < 0x10000; i++) if (prof[i] > prof[best]) best = i; if (!prof[best]) break; fprintf(stderr, "prof %04X: %u\n", best, prof[best]); prof[best] = 0; }
-}
 
 /* ---------------- output ---------------- */
 static void ega_rgb(uint8_t c, uint8_t *o)
@@ -548,7 +249,7 @@ static void ega_rgb(uint8_t c, uint8_t *o)
     o[2] = ((c >> 0) & 1) * 0xAA + ((c >> 3) & 1) * 0x55;
 }
 
-void pc_render(uint8_t *rgb)
+void eng_display_render(uint8_t *rgb)
 {
     if (vmode == 0x0D) {
         uint16_t start = crtc[0x0C] << 8 | crtc[0x0D];
@@ -586,12 +287,12 @@ void pc_render(uint8_t *rgb)
     } else memset(rgb, 0, 320 * 200 * 3);
 }
 
-void pc_attrs(void)
+void eng_display_attrs(void)
 {
     for (int y = 0; y < 25; y++) { int any = 0; for (int x = 0; x < 80; x++) { uint8_t a = mem[0xB8000 + (y * 80 + x) * 2 + 1]; if (a != 7) any = 1; } if (!any) continue; printf("%2d: ", y); for (int x = 24; x < 64; x++) printf("%X", mem[0xB8000 + (y * 80 + x) * 2 + 1] >> 4); printf("  "); for (int x = 24; x < 64; x++) printf("%X", mem[0xB8000 + (y * 80 + x) * 2 + 1] & 15); printf("\n"); }
 }
 
-void pc_text(char *out)
+void eng_display_text(char *out)
 {
     int k = 0;
     for (int y = 0; y < 25; y++) {
@@ -609,7 +310,7 @@ void pc_text(char *out)
     out[k] = 0;
 }
 
-void pc_debug(void)
+void eng_display_debug(void)
 {
     for (int p = 0; p < 4; p++) { int n = 0; for (int i = 0; i < 0x10000; i++) n += plane[p][i] != 0; fprintf(stderr, "plane %d: %d nonzero\n", p, n); }
     fprintf(stderr, "start %02X%02X offset %d pan %d linecmp %02X ovf %02X maxscan %02X vde %02X palette:", crtc[0x0C], crtc[0x0D], crtc[0x13], attr[0x13], crtc[0x18], crtc[0x07], crtc[0x09], crtc[0x12]);
@@ -662,52 +363,3 @@ void pc_debug(void)
 #undef psp_seg
 #undef next_frame_us
 
-/* ---------------- snapshots ---------------- */
-void *pc_snap_new(void) { return malloc(sizeof(EngMachine)); }
-void pc_snap_take(void *m)
-{
-    S.cpu = cpu; S.icount = eng_icount;
-    for (int i = 0; i < 32; i++) S.fpos[i] = files[i] ? ftell(files[i]) : -1;
-    memcpy(m, &S, sizeof S);
-}
-void pc_snap_put(const void *m)
-{
-    memcpy(&S, m, sizeof S);
-    eng_icount = S.icount; memcpy(cpu.r, S.cpu.r, sizeof cpu.r); memcpy(cpu.s, S.cpu.s, sizeof cpu.s);
-    cpu.ip = S.cpu.ip; cpu.flags = S.cpu.flags; cpu.halted = S.cpu.halted;
-    for (int i = 0; i < 32; i++) if (files[i] && S.fpos[i] >= 0) fseek(files[i], S.fpos[i], SEEK_SET);
-}
-
-/* compare the current machine with a snapshot; prints up to `max` differences, returns how many */
-int pc_snap_diff(const void *ref, uint16_t flag_mask, int max)
-{
-    const EngMachine *b = ref;
-    int n = 0;
-    S.cpu = cpu;
-    static const char *rn[] = { "ax", "cx", "dx", "bx", "sp", "bp", "si", "di" }, *sn[] = { "es", "cs", "ss", "ds" };
-#define REPORT(...) do { if (n++ < max) fprintf(stderr, "    " __VA_ARGS__); } while (0)
-    for (int i = 0; i < 8; i++) if (cpu.r[i] != b->cpu.r[i]) REPORT("%s %04X, original %04X\n", rn[i], cpu.r[i], b->cpu.r[i]);
-    for (int i = 0; i < 4; i++) if (cpu.s[i] != b->cpu.s[i]) REPORT("%s %04X, original %04X\n", sn[i], cpu.s[i], b->cpu.s[i]);
-    if (cpu.ip != b->cpu.ip) REPORT("ip %04X, original %04X\n", cpu.ip, b->cpu.ip);
-    if ((cpu.flags ^ b->cpu.flags) & flag_mask) REPORT("flags %04X, original %04X\n", cpu.flags & flag_mask, b->cpu.flags & flag_mask);
-    uint32_t stk = LIN(b->cpu.s[SS], b->cpu.r[SP]);            /* below the stack pointer is dead */
-    for (uint32_t a = 0; a < 0x100000; a++)
-        if (S.mem[a] != b->mem[a] && !(a < stk && a + 0x1000 >= stk)) { REPORT("mem %05X %02X, original %02X\n", a, S.mem[a], b->mem[a]); }
-    for (int p = 0; p < 4; p++)
-        for (int a = 0; a < 0x10000; a++)
-            if (S.plane[p][a] != b->plane[p][a]) REPORT("plane %d %04X %02X, original %02X\n", p, a, S.plane[p][a], b->plane[p][a]);
-    if (memcmp(S.latch, b->latch, 4)) REPORT("EGA latches\n");
-    if (memcmp(S.seq, b->seq, sizeof S.seq) || memcmp(S.gc, b->gc, sizeof S.gc) || memcmp(S.crtc, b->crtc, sizeof S.crtc) ||
-        memcmp(S.attr, b->attr, sizeof S.attr) || S.seq_idx != b->seq_idx || S.gc_idx != b->gc_idx || S.crtc_idx != b->crtc_idx ||
-        S.attr_idx != b->attr_idx || S.attr_ff != b->attr_ff) REPORT("EGA registers\n");
-    if (memcmp(S.pit_div, b->pit_div, sizeof S.pit_div) || S.port61 != b->port61) REPORT("timer or speaker\n");
-    if (S.pic_mask != b->pic_mask || S.pic_isr != b->pic_isr || S.pic_irr != b->pic_irr) REPORT("PIC\n");
-    if (S.kq_n != b->kq_n || S.port60 != b->port60 || S.bk_n != b->bk_n) REPORT("keyboard\n");
-    if (S.vmode != b->vmode) REPORT("video mode\n");
-    if (S.nblocks != b->nblocks || memcmp(S.blocks, b->blocks, sizeof S.blocks)) REPORT("DOS memory\n");
-    for (int i = 0; i < 32; i++) if (files[i] && ftell(files[i]) != b->fpos[i]) REPORT("file %d position\n", i);
-    if (S.exited != b->exited) REPORT("exit\n");
-#undef REPORT
-    return n;
-}
-uint8_t *pc_mem(void) { return S.mem; }

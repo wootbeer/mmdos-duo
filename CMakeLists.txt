@@ -17,11 +17,15 @@ add_custom_command(
   COMMAND ${Python3_EXECUTABLE} tools/gen_lifted.py mm3
   DEPENDS ${GAME_SRC} tools/gen_lifted.py game/mm1/costs.txt game/mm3/costs.txt
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-# the PC both share; the rig adds the 8086 interpreter (cpu.c), the program runs only C (nocpu.c)
-set(CORE rig/exepack.c rig/pc.c rig/lift.c engine/cpu.c engine/clock.c engine/files.c)
-# the engine (no SDL): game modules, clock, memory, files, sound, music
+# the engine's machine (no SDL, no sound), which the rig runs the games on too; the rig adds the
+# 8086 interpreter (cpu.c), the program runs only C (nocpu.c)
+set(MACHINE engine/cpu.c engine/clock.c engine/image.c engine/exepack.c engine/dos.c engine/files.c)
+set(CORE rig/pc.c rig/lift.c ${MACHINE})
+# the rest of the engine (no SDL): game modules, scene, context, sound, music
 file(GLOB ENGINE_SRC CONFIGURE_DEPENDS engine/*.c engine/audio/*.c)
-list(REMOVE_ITEM ENGINE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/engine/cpu.c ${CMAKE_CURRENT_SOURCE_DIR}/engine/clock.c ${CMAKE_CURRENT_SOURCE_DIR}/engine/files.c)
+foreach(f ${MACHINE})
+  list(REMOVE_ITEM ENGINE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/${f})
+endforeach()
 
 if(MSVC)
   add_compile_options(/W3 /wd4244 /wd4267 /D_CRT_SECURE_NO_WARNINGS)
