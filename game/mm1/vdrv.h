@@ -1,62 +1,39 @@
 /* vdrv.h - Mega Man's three video drivers (EGA, Tandy, CGA: vdrv_*.c) and the picture and
  * sprite file loaders that feed them (asset_load.c).
  *
- * The game calls the driver through a table of routine offsets in the code segment that the
- * driver's init routine fills in. Most of the driver state is in the data segment (load para
- * 0000, D8/D16 here); the code segment (V8/V16) has the table, the buffers' segments, the row
- * offsets and the loader's state. Names are ours. */
+ * The game calls the driver through a table of routine offsets in the code segment (drv_*) that
+ * the driver's init routine fills in. Each driver's routines are plain C (docs/CONVERTING.md,
+ * "Plain C"): a function per operation, with parameters and results, gathered in an
+ * Mm1VideoDriver (mm1_vdrv_ega, mm1_vdrv_cga, mm1_vdrv_tandy); the @lift functions are the
+ * routines as register code reaches them through that table, and leave every register as the
+ * original does. The driver's state is the Mm1Screen in the data segment (object.h); the code
+ * segment has the table, the buffers' segments, the row offsets and the loader's state.
+ * Names are ours. */
 #ifndef MM1_VDRV_H
 #define MM1_VDRV_H
-#include "mm1.h"
+#include "object.h"
 
 /* the data segment, at the load segment */
-#define DATA_SEG        ((uint16_t)(game_dseg - 0x0FFA))
+#define DATA_SEG        SEG_DATA0
 #define D8(o)           (cpu.memory[LIN(DATA_SEG, (o))])
 #define D16(o)          (*(u16a *)&cpu.memory[LIN(DATA_SEG, (o))])
-/* through whatever ds is (routines that do not set it themselves) */
+/* through whatever ds is (asset_load.c) */
 #define DS8(o)          (cpu.memory[LIN(ds, (o))])
 #define DS16(o)         (*(u16a *)&cpu.memory[LIN(ds, (o))])
 
-/* --- data segment --- */
-#define vid_flags       0x87F0          /* VF_* (setup screen choices, and the sprite being drawn) */
+/* Mm1Screen.vflags */
 #define VF_NO_MASKING   0x01            /* "Masking: OFF": sprites are drawn over everything */
 #define VF_OPAQUE       0x02            /* this sprite is drawn without its mask */
 #define VF_VGA          0x40            /* EGA driver on a VGA */
-/* the sprite being drawn, from its descriptor */
-#define spr_flags       0x87F1          /* 80h: mirror it (relative to how its data is stored now) */
-#define spr_width       0x87F2          /* columns to draw (bytes on the screen), clipped */
-#define spr_rows        0x87F3
-#define spr_all_rows    0x87F4          /* rows of all its frames (for mirroring) */
-#define spr_units       0x87F6          /* units per row in the data (8 pixels each) */
-#define spr_size        0x87F8          /* bytes of data, to the copy shifted 4 pixels */
-#define spr_src_skip    0x87FA          /* bytes from a row's end to the next, data and screen */
-#define spr_dst_skip    0x87FC
-#define map_view        0x87FE          /* the map byte at the screen's top left */
-#define page_show       0x8800          /* EGA: video offset of the page shown; Tandy/CGA: its buffer's segment */
-#define page_show_mask  0x8802          /* Tandy: segment of its tile mask buffer */
-#define scroll_x        0x8804          /* the camera, in pixels */
-#define scroll_fine     0x8808          /* the camera's pixel offset into the tiles */
-#define scroll_y        0x880A
-#define scroll_row      0x880E          /* first screen row of the page shown */
-#define map_pos         0x8810          /* map byte at the top left of the drawn area */
-#define page_back       0x8812          /* the page drawn into (offset or segment as page_show) */
-#define page_back_mask  0x8814
-#define scroll_x_total  0x8816
-#define scroll_tile_x   0x8818
-#define scroll_x_frac   0x881A          /* pixels into the tile (0-15) */
-#define scroll_y_total  0x881C
-#define scroll_tile_y   0x881E
-#define scroll_y_frac   0x8820
-#define copy_src        0x8822          /* scroll: the page copy */
-#define copy_dst        0x8824
-#define copy_len        0x8826
-#define scroll_dirs     0x8828          /* 1 right, 2 left, 4 down, 8 up: the edges to draw */
-#define anim_tick       0x8829          /* frame counter for animated tiles */
-#define anim_phase      0x882A          /* 3-phase animation counters, 4 of them */
-#define map_width       0x882E          /* map bytes per row */
-#define map_bottom      0x8836          /* map offset of the row below the screen */
-#define tile_attr       0x89F4          /* per tile: 10h/20h animated, see draw_anim_tile */
+/* Mm1SpriteDraw.mirror, Mm1Sprite.facing, Mm1SpriteData.mirrored */
+#define SPR_MIRROR      0x80
+
+/* --- data segment --- */
 #define ega_tile_masks  0x67F0          /* EGA: tile masks in the data segment (and tiles in video memory) */
+#define cga_tiles       0x0190          /* CGA: the tiles, 64 bytes each, 2 bits a pixel */
+#define cga_tile_masks  0x4190          /*      and their masks */
+#define TILE_ANIM_ALT   0x10            /* Mm1Tiles.kind: animated, alternating (see vdrv_anim_tile) */
+#define TILE_ANIM_CYCLE 0x20            /*                animated, 3 phases (or with ALT: 4 tiles) */
 
 /* --- code segment --- */
 #define file_name_off   V16(0x1222)
@@ -91,30 +68,122 @@
 #define drv_clear       0x139C
 #define drv_present     0x139E          /* copy the page to the screen */
 #define drv_free        0x13A0          /* free the driver's memory */
+#define VDRV_ENTRIES    17              /* the table's entries, in the order above */
+extern const uint16_t vdrv_slots[VDRV_ENTRIES];         /* drv_load_row ... drv_free */
 #define buf_seg(i)      V16(0x13B6 + 2 * (i))  /* Tandy and CGA: the memory they allocated */
-#define row_ofs(i)      V16(0x13C8 + (i))      /* byte offset (word index * 2) -> offset of that screen row */
-#define flip_table      0x1568          /* 256 bytes: a byte's pixels mirrored */
+#define vid_row(r)      V16((uint16_t)(0x13C8 + 2 * (r)))   /* offset of screen row r (208 rows) in a page */
+#define vid_flip(b)     V8(0x1568 + (uint8_t)(b))           /* a byte's pixels mirrored */
 #define ega_palette     0x115D
 #define tandy_palette   0x114D
 
+/* --- the hardware --- */
+#define VSEG_EGA        0xA000          /* EGA video memory */
+#define VSEG_EGA_TILES  0xA67F          /* the EGA's tiles: A000:67F0 */
+#define VSEG_CGA        0xB800          /* CGA and Tandy video memory (2000h banks of interleaved rows) */
+#define CGA_BANK        0x2000
+#define EGA_SEQ         0x3C4           /* sequencer: index, data */
+#define SEQ_MAP_MASK    0x02            /*   the planes a write goes to */
+#define EGA_GC          0x3CE           /* graphics controller */
+#define GC_SET_RESET    0x00            /*   the colour set/reset writes */
+#define GC_ENABLE_SR    0x01            /*   the planes set/reset writes */
+#define GC_MODE         0x05            /*   write mode (1: the latches) */
+#define GC_BIT_MASK     0x08            /*   the pixels a write changes (the rest from the latches) */
+#define EGA_ATTR        0x3C0           /* attribute controller */
+#define ATTR_PANNING    0x33            /*   horizontal pixel panning (13h, with the palette on) */
+#define CRTC_START_HI   0x0C            /* CRTC: display start */
+#define CRTC_START_LO   0x0D
+#define CRTC_VDE        0x12            /*   vertical display end */
+#define CRTC_OFFSET     0x13            /*   words a row */
+#define CRTC_STATUS     6               /* input status 1, from the CRTC's port (3DAh) */
+#define STATUS_VRETRACE 0x08
+#define TANDY_ARRAY     0x3DA           /* Tandy video array: index (here), data at +4 */
+#define TANDY_MODE2     0x02            /*   mode control 2 */
+#define TANDY_PALETTE   0x10            /*   the 16 palette registers */
+#define BIOS_SEG        0x40
+#define BIOS_COLUMNS    0x4A
+#define BIOS_PAGE_SIZE  0x4C
+#define BIOS_CRTC       0x63            /* the CRTC's port */
+#define BIOS_ROWS       0x84
+
+/* an indexed register (index, then value: one word out) */
+static inline void vid_reg(uint16_t port, uint8_t index, uint8_t value) { outw(port, (uint16_t)(value << 8 | index)); }
+/* wait for the vertical retrace on the status port (timed as the original's loop); the last status read */
+static inline uint8_t vid_wait_retrace(uint16_t status)
+{
+    uint8_t s;
+    do { spend(1); s = inb(status); spend(2); } while (!(s & STATUS_VRETRACE));
+    return s;
+}
+/* a forward byte copy, as rep movsb (video memory too) */
+static inline void vid_copy(uint16_t sseg, uint16_t src, uint16_t dseg, uint16_t dst, uint16_t n)
+{
+    for (; n; n--) SET8(dseg, dst++, M8(sseg, src++));
+}
 /* flags as an add or sub would leave them */
 static inline void flags_add16(uint16_t a, uint16_t b) { set_cf((uint32_t)a + b > 0xFFFF); set_zf((uint16_t)(a + b) == 0); }
 static inline void flags_sub16(uint16_t a, uint16_t b) { set_cf(a < b); set_zf(a == b); }
-
-/* rep movsb / rep movsw / rep stosb / rep stosw, a byte at a time (video memory too) */
-static inline void rep_movsb(void) { for (; cx; cx--) { SET8(es, di, M8(ds, si)); si++; di++; } }
-static inline void rep_movsw(void) { for (; cx; cx--) { SET8(es, di, M8(ds, si)); SET8(es, di + 1, M8(ds, si + 1)); si += 2; di += 2; } }
-static inline void rep_stosb(void) { for (; cx; cx--) { SET8(es, di, al); di++; } }
-static inline void rep_stosw(void) { for (; cx; cx--) { SET8(es, di, al); SET8(es, di + 1, ah); di += 2; } }
-static inline void movsw1(void) { SET8(es, di, M8(ds, si)); SET8(es, di + 1, M8(ds, si + 1)); si += 2; di += 2; }
 /* rcl by one through the carry c (0/1) */
 static inline uint8_t rcl8(uint8_t v, int *c) { int o = v >> 7; v = (uint8_t)(v << 1 | *c); *c = o; return v; }
 static inline uint16_t rcl16(uint16_t v, int *c) { int o = v >> 15; v = (uint16_t)(v << 1 | *c); *c = o; return v; }
 /* a mask byte to one bit pair (CGA) or nibble (Tandy) per pixel, bit 0 to the lowest */
 static inline uint16_t mask_pairs(uint8_t m) { uint16_t r = 0; for (int k = 0; k < 8; k++) if (m >> k & 1) r |= 3 << 2 * k; return r; }
 static inline uint16_t mask_nibbles(uint8_t m) { uint16_t r = 0; for (int k = 0; k < 4; k++) if (m >> k & 1) r |= 0xF << 4 * k; return r; }
-/* wait for the vertical retrace on port dx (al = the status read); the loop is timed */
-static inline void wait_retrace(void) { do { spend(1); al = inb(dx); spend(2); } while (!(al & 8)); }
+static inline uint16_t swap16(uint16_t v) { return (uint16_t)(v << 8 | v >> 8); }
+
+/* --- what the drivers share (vdrv_common.c) --- */
+
+/* an animated tile this frame (vdrv_anim_tile): draw it as tile, or not (skip: not its frame) */
+typedef struct {
+    uint8_t draw;               /* 1: draw tile */
+    uint8_t tile;
+    uint8_t ticks;              /* not its frame: the frame counter, shifted as far as the test went */
+    uint8_t alt;                /* an alternating tile (TILE_ANIM_ALT): the draw has count = kind >> 2 */
+} VdrvAnim;
+VdrvAnim vdrv_anim_tile(uint8_t tile, uint8_t kind);
+void vdrv_anim_view(uint16_t seg, uint16_t at, uint16_t step, uint16_t row_skip);
+void vdrv_anim_regs(uint16_t ax0, uint16_t dx0, uint16_t (*draw_ax)(uint8_t tile), int dx_count, uint16_t dx_fixed);
+void vdrv_mirror(uint16_t seg, uint16_t base, uint16_t units, uint16_t rows, int unit,
+                 int t_init, int t_row, int t_part, int t_swap);
+void vdrv_scroll_track(int16_t right, int16_t down, uint16_t col_bytes, uint16_t row_bytes);
+int scroll_track_insns(uint8_t dirs);
+void vdrv_install(const uint16_t *entries);
+/* what drawing a sprite did, for the wrappers */
+typedef struct {
+    uint8_t drawn;              /* 0: cut off at the left edge */
+    uint8_t mirrored;           /* the data was mirrored first */
+    uint8_t masked;             /* drawn behind the tiles (not VF_NO_MASKING or VF_OPAQUE) */
+    uint16_t src, at;           /* drawn: the data and the page offset the blit started from */
+    uint16_t cut;               /* not drawn: the bytes off the left edge */
+    uint16_t over;              /* drawn: its right end past the screen's (cols + column - row bytes) */
+} VdrvSprite;
+int vdrv_dos_free(uint16_t seg);
+int vdrv_dos_alloc(uint16_t paras, uint16_t *seg);
+
+/* --- a driver --- */
+typedef struct Mm1VideoDriver {
+    const char *name;
+    const uint16_t *entries;    /* its routines' offsets, for the game's table (vdrv_slots order) */
+    int (*init)(void);          /* the video mode, buffers, tables; 0: no memory */
+    int (*free)(void);          /* 0: DOS refused */
+    void (*load_row)(void);     /* a picture row from file_buf to row load_ptr; load_ptr to the next */
+    void (*prep_sprite)(uint16_t seg);  /* the sprite just loaded at seg:load_ptr to the driver's format */
+    uint16_t (*load_tile)(uint16_t at); /* a tile from file_buf; returns where the next one goes */
+    uint16_t (*load_mask)(uint16_t at); /* its mask, the same */
+    void (*map_tile)(uint8_t tile, uint16_t col, uint16_t row);     /* into the back page */
+    void (*scroll)(int16_t right, int16_t down);                    /* the back page from the shown one */
+    void (*bar)(uint16_t x, uint8_t filled, uint8_t colour);        /* an energy bar on the page shown */
+    VdrvSprite (*sprite)(const Mm1Sprite *s);                       /* a sprite queue entry */
+    uint16_t (*show)(void);     /* show the frame; returns the page (EGA) or buffer the next one is drawn in */
+    void (*anim_tiles)(void);   /* the animated tiles in view */
+    void (*screen_tile)(uint8_t tile, uint16_t line, uint16_t col); /* straight onto the screen */
+    void (*screen_bar)(uint16_t line, uint16_t col, uint8_t filled, uint8_t colour);
+    void (*redraw)(void);       /* the whole view, into the first page */
+    void (*clear)(void);
+    void (*present)(void);      /* the first page to the screen as it is */
+} Mm1VideoDriver;
+extern const Mm1VideoDriver mm1_vdrv_ega, mm1_vdrv_cga, mm1_vdrv_tandy;
+/* the driver the game's table has now (NULL before an init) */
+const Mm1VideoDriver *mm1_video_driver(void);
 
 /* asset_load.c */
 void read_packed(void);
@@ -122,8 +191,6 @@ void load_picture(void);
 void load_sprites(void);
 /* vdrv_common.c */
 void draw_anim_tile(void);
-void scroll_track(void);
-int scroll_track_insns(uint8_t dirs);
 /* vdrv_ega.c */
 void mm1_ega_blit_sprite(void);
 void mm1_ega_draw_tile(void);
