@@ -15,7 +15,11 @@
  *   -A FILE  the speaker's events: "time-us on divisor" at each change of the gate or divisor
  */
 #include "../engine/cpu.h"
-#include "pc.h"
+#include "../engine/clock.h"
+#include "../engine/image.h"
+#include "../engine/dos.h"
+#include "../engine/ports.h"
+#include "../engine/display/display.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -74,9 +78,9 @@ static void shot(const char *dir, long fr, int text)
 {
     static uint8_t rgb[320 * 200 * 3];
     char path[512];
-    if (text) { static char t[4096]; pc_text(t); printf("--- frame %ld (mode %02X)\n%s", fr, pc_video_mode(), t); if (text > 1) pc_attrs(); }
+    if (text) { static char t[4096]; eng_display_text(t); printf("--- frame %ld (mode %02X)\n%s", fr, eng_display_mode(), t); if (text > 1) eng_display_attrs(); }
     if (!dir) return;
-    pc_render(rgb);
+    eng_display_render(rgb);
     snprintf(path, sizeof path, "%s/f%06ld.ppm", dir, fr);
     FILE *f = fopen(path, "wb");
     if (!f) return;
@@ -92,8 +96,8 @@ static void hash_screen(long fr)
     static uint8_t rgb[320 * 200 * 3];
     static char t[4096];
     uint32_t h = 2166136261u;
-    if (pc_video_mode() <= 3) { pc_text(t); for (char *p = t; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u; }
-    else { pc_render(rgb); for (size_t i = 0; i < sizeof rgb; i++) h = (h ^ rgb[i]) * 16777619u; }
+    if (eng_display_mode() <= 3) { eng_display_text(t); for (char *p = t; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u; }
+    else { eng_display_render(rgb); for (size_t i = 0; i < sizeof rgb; i++) h = (h ^ rgb[i]) * 16777619u; }
     printf("H %ld %08X\n", fr, h);
 }
 
@@ -104,7 +108,7 @@ static void apply_events(long fr)
     for (int i = 0; i < nev; i++) if (evs[i].frame == fr) {
         if (evs[i].poke == 1) SET8(game_dseg, evs[i].off, evs[i].val);
         else if (evs[i].poke == 2) SET16(game_dseg, evs[i].off, evs[i].val);
-        else key_event(evs[i].down ? evs[i].sc : evs[i].sc | 0x80);
+        else eng_input_key(evs[i].down ? evs[i].sc : evs[i].sc | 0x80);
     }
     cpu_write_hook = wh;
 }
@@ -171,6 +175,14 @@ static void speaker_event(double us, int on, uint16_t div)
     fprintf(spk, "%.1f %d %u\n", us, on, div);
 }
 
+/* ---- RIG_PROF: where the time goes, sampled every 256 instructions ---- */
+static uint32_t prof[0x10000];
+static void prof_sample(void) { if (!(eng_icount & 255)) prof[cpu.ip]++; }
+static void prof_dump(void)
+{
+    for (int k = 0; k < 15; k++) { int best = 0; for (int i = 1; i < 0x10000; i++) if (prof[i] > prof[best]) best = i; if (!prof[best]) break; fprintf(stderr, "prof %04X: %u\n", best, prof[best]); prof[best] = 0; }
+}
+
 /* frame fr has just ended */
 static void on_frame(void)
 {
@@ -204,25 +216,25 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-Sraw") && i + 1 < argc) raw_file = argv[++i];
         else if (!strcmp(argv[i], "-A") && i + 1 < argc) spk_file = argv[++i];
     }
-    pc_init(argv[1]);
-    if (pc_load(argv[2])) { fprintf(stderr, "cannot load %s\n", argv[2]); return 1; }
+    eng_image_init(argv[1]);
+    if (eng_image_load(argv[2])) { fprintf(stderr, "cannot load %s\n", argv[2]); return 1; }
     if (getenv("RIG_UNPACK_CHECK")) {
         /* the C unpacking against LINK's stub run on the interpreter: the same machine at the entry? */
-        void *c = pc_snap_new();
-        if (pc_unpack() != 1) { fprintf(stderr, "not EXEPACKed\n"); return 1; }
+        void *c = eng_image_snap_new();
+        if (eng_image_unpack() != 1) { fprintf(stderr, "not EXEPACKed\n"); return 1; }
         uint16_t ecs = cpu.s[CS], eip = cpu.ip; uint64_t eic = eng_icount;
-        pc_snap_take(c);
+        eng_image_snap_take(c);
         eng_icount = 0;
-        pc_init(argv[1]);
-        pc_load(argv[2]);
+        eng_image_init(argv[1]);
+        eng_image_load(argv[2]);
         while (!(cpu.s[CS] == ecs && cpu.ip == eip)) { eng_step(); eng_clock_service(); }
-        int d = pc_snap_diff(c, 0xFFFF, 20);
+        int d = eng_image_snap_diff(c, 0xFFFF, 20);
         printf("unpack check: entry %04X:%04X, %d differences, instructions %llu (C) %llu (stub)\n", ecs, eip, d,
                (unsigned long long)eic, (unsigned long long)eng_icount);
         return d || eic != eng_icount;
     }
     /* -c runs no original code at all: the C unpacks the EXE too (RIG_STUB=1: the stub does, as in -v) */
-    if (lmode == 1 && !getenv("RIG_STUB") && pc_unpack() < 0) return 1;
+    if (lmode == 1 && !getenv("RIG_STUB") && eng_image_unpack() < 0) return 1;
     const Lifted *lt = NULL; int ln = 0;
     if (game && !strcmp(game, "mm3")) { lt = mm3_lifted; ln = mm3_nlifted; lift_init(lt, ln, 0x0000, 0x0000, lmode, strict, lim); }
     else if (game && !strcmp(game, "mm1")) { lt = mm1_lifted; ln = mm1_nlifted; lift_init(lt, ln, 0x0FFA, 0x0FFA, lmode, strict, lim); lift_measure_overlays(0x2FB0, ovl_loaded); }
@@ -250,7 +262,7 @@ int main(int argc, char **argv)
     apply_events(0);
     eng_clock_on_frame(on_frame);
     lift_on_exit(&run.done);
-    pc_prof_init();
+    if (getenv("RIG_PROF")) eng_clock_probe = prof_sample;
     int how = setjmp(run.done);
     if (!how) while (eng_clock_run_frame()) {}
     if (how != 1) printf("exited at frame %llu\n", (unsigned long long)eng_clock_frame());
@@ -258,10 +270,10 @@ int main(int argc, char **argv)
     if (st.raw) fclose(st.raw);
     if (spk) fclose(spk);
     shot(dir, frames, text);
-    pc_debug();
+    eng_display_debug();
     if (lt) lift_report(lt, ln);
-    pc_prof_dump();
+    if (getenv("RIG_PROF")) prof_dump();
     printf("frames %llu, instructions %llu, mode %02X, CS:IP %04X:%04X\n",
-           (unsigned long long)eng_clock_frame(), (unsigned long long)eng_icount, pc_video_mode(), cpu.s[CS], cpu.ip);
+           (unsigned long long)eng_clock_frame(), (unsigned long long)eng_icount, eng_display_mode(), cpu.s[CS], cpu.ip);
     return 0;
 }

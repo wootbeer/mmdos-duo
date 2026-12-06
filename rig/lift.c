@@ -8,7 +8,11 @@
  * keyboard, DOS memory and files. Then the run carries on from the original's result.
  */
 #include "../game/x86.h"
-#include "pc.h"
+#include "../engine/clock.h"
+#include "../engine/image.h"
+#include "../engine/dos.h"
+#include "../engine/ports.h"
+#include "../engine/display/display.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,7 +31,7 @@ void lift_overlay(const char *name)
     if (!by_lin) return;
     /* the overlay's routines take the place of the last one's */
     for (int i = 0; i < ntable; i++) if (table[i].fn && table[i].overlay) {
-        uint16_t seg = pc_load_seg + table[i].para;
+        uint16_t seg = eng_load_seg + table[i].para;
         const Lifted **slot = &by_lin[LIN(seg, table[i].off)];
         if (!strcmp(table[i].overlay, overlay)) *slot = &table[i];
         else if (*slot == &table[i]) *slot = NULL;
@@ -118,7 +122,7 @@ static void verify(const Lifted *l)
     rip = M16(ss, rsp);
     rcs = l->ret == RET_NEAR ? cpu.s[CS] : M16(ss, rsp + 2);
     rsp += l->ret == RET_NEAR ? 2 : l->ret == RET_FAR ? 4 : 6;
-    pc_snap_take(snap_a);
+    eng_image_snap_take(snap_a);
     busy = 1;
     uint64_t n = 0, ic0 = eng_icount;
     while (!(cpu.s[CS] == rcs && cpu.ip == rip && sp == rsp)) {
@@ -127,7 +131,7 @@ static void verify(const Lifted *l)
             /* the original waits for something that can't come with interrupts off (a key):
                this call can't be checked. Go back and run the C as in -c. */
             busy = 0;
-            pc_snap_put(snap_a);
+            eng_image_snap_put(snap_a);
             skipped[IDX(l)]++;
             run_c(l);
             return;
@@ -135,8 +139,8 @@ static void verify(const Lifted *l)
     }
     busy = 0;
     uint64_t t_orig = eng_icount - ic0;
-    pc_snap_take(snap_b);
-    pc_snap_put(snap_a);
+    eng_image_snap_take(snap_b);
+    eng_image_snap_put(snap_a);
     verifying = 1;
     vcharged = 0;
     run_c(l);
@@ -154,14 +158,14 @@ static void verify(const Lifted *l)
         if (t_c == t_orig) tc_exact[i]++;
     }
     checks[IDX(l)]++;
-    if (pc_snap_diff(snap_b, 0, 0)) {
+    if (eng_image_snap_diff(snap_b, 0, 0)) {
         fails[IDX(l)]++;
         if (fails[IDX(l)] <= 3) {
             fprintf(stderr, "MISMATCH %s (%04X) call %d:\n", l->name, l->off, checks[IDX(l)]);
-            pc_snap_diff(snap_b, flag_mask, 12);
+            eng_image_snap_diff(snap_b, flag_mask, 12);
         }
     }
-    pc_snap_put(snap_b);
+    eng_image_snap_put(snap_b);
 }
 
 static uint8_t *cov;              /* RIG_COV=file: which code offsets ran */
@@ -187,7 +191,7 @@ static uint32_t *edge_key; static uint64_t *edge_n;     /* (caller+1) << 12 | ca
 #define EDGES (1 << 16)
 static void (*overlay_probe)(void);
 static uint16_t overlay_seg;
-void lift_measure_overlays(uint16_t para, void (*probe)(void)) { overlay_seg = pc_load_seg + para; overlay_probe = probe; }
+void lift_measure_overlays(uint16_t para, void (*probe)(void)) { overlay_seg = eng_load_seg + para; overlay_probe = probe; }
 
 static void m_edge(int from, int to)
 {
@@ -280,7 +284,7 @@ static void writers_report(const Lifted *t, int n)
     FILE *f = fopen(getenv("RIG_WRITERS"), "w");
     if (!f) { perror(getenv("RIG_WRITERS")); return; }
     fprintf(f, "# RIG_WRITERS: the last writer of each byte written, in runs\n");
-    fprintf(f, "# load %04X code %04X data %04X ss %04X sp %04X frames %llu\n", pc_load_seg, code_seg, game_dseg, ss, sp,
+    fprintf(f, "# load %04X code %04X data %04X ss %04X sp %04X frames %llu\n", eng_load_seg, code_seg, game_dseg, ss, sp,
             (unsigned long long)eng_clock_frame());
     fprintf(f, "# linear rel(to load) bytes multi writer\n");
     for (uint32_t a = 0; a < 0xA0000;) {
@@ -292,7 +296,7 @@ static void writers_report(const Lifted *t, int n)
         char name[96];
         snprintf(name, sizeof name, "%s%s%s%s", w & WR_DOS ? "dos:" : "", idx < 0 ? "-" : t[idx].name,
                  idx >= 0 && t[idx].overlay ? "@" : "", idx >= 0 && t[idx].overlay ? t[idx].overlay : "");
-        long rel = (long)a - ((long)pc_load_seg << 4);
+        long rel = (long)a - ((long)eng_load_seg << 4);
         fprintf(f, "W %05X %c%05lX %u %d %s\n", a, rel < 0 ? '-' : '+', rel < 0 ? -rel : rel, b - a, wr_multi[a], name);
         a = b;
     }
@@ -325,7 +329,7 @@ static void service(void)
 {
     if (verifying || busy) return;
     eng_clock_service();
-    if (pc_exited() && exit_to) longjmp(*exit_to, 2);
+    if (eng_dos_exited() && exit_to) longjmp(*exit_to, 2);
 }
 
 /* take any interrupt that is due now and run its handler to the end, as the original would
@@ -400,22 +404,22 @@ void dos_int(int n)
 
 void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, int m, int strict_flags, int lim)
 {
-    code_seg = pc_load_seg + code_para;
-    game_dseg = pc_load_seg + data_para;
+    code_seg = eng_load_seg + code_para;
+    game_dseg = eng_load_seg + data_para;
     if (!by_lin) by_lin = calloc(1 << 20, sizeof *by_lin);
     else memset(by_lin, 0, (1 << 20) * sizeof *by_lin);
     table = t;
     if (n > 4096) { fprintf(stderr, "too many routines\n"); exit(1); }
     ntable = n;
     for (int i = 0; i < n; i++) if (t[i].fn && !t[i].overlay) {
-        uint16_t seg = t[i].para == LIFT_CODE ? code_seg : pc_load_seg + t[i].para;
+        uint16_t seg = t[i].para == LIFT_CODE ? code_seg : eng_load_seg + t[i].para;
         by_lin[LIN(seg, t[i].off)] = &t[i];
     }
     overlay[0] = 0;
     mode = m;
     if (strict_flags) flag_mask = F_CF | F_ZF | F_SF | F_OF | F_PF;
     if (lim) limit = lim;
-    if (!snap_a) { snap_a = pc_snap_new(); snap_b = pc_snap_new(); }
+    if (!snap_a) { snap_a = eng_image_snap_new(); snap_b = eng_image_snap_new(); }
     memset(checks, 0, sizeof checks); memset(fails, 0, sizeof fails); memset(skipped, 0, sizeof skipped);
     if (getenv("RIG_COV") && !cov) cov = calloc(1, 65536);
     if (getenv("RIG_ASM") && !asm_ran) asm_ran = calloc(1 << 20, sizeof *asm_ran);
