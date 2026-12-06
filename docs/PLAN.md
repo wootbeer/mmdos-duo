@@ -11,7 +11,7 @@ Plan
    Each keeps a thin wrapper at its original address, so the rig still checks it call by call against
    the original (`-v`), and the emulated time is unchanged. No original instruction runs. The assembly
    decomps stay as they are, for history.
-5. **One client** - working (`client/`): all C, built without the 8086 interpreter (the emulated PC's memory,
+5. **One program** - working (`platform/` on `engine/`): all C, built without the 8086 interpreter (the emulated PC's memory,
    registers, video, timer and DOS files remain, and the cost tables pace it); next, pace CGA by frames. Shared platform code on SDL2 (window, EGA/CGA/Tandy/VGA picture, PC speaker sound,
    input, timing, file loading), each game's logic on top, pick the game at start.
 6. **Enhancements** - all off by default. Done: gamepad and remapping, full screen, Android (touch

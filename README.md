@@ -31,17 +31,20 @@ python tools/build.py
 
 Writes `build/mm1/MM.EXE` (and MM1's five stage overlays, `build/mm1/*.BIN`) and `build/mm3/MM3.EXE` and checks them against the originals. No game files are needed for this.
 
-Playing: the mmdos-duo client
------------------------------
+Playing: mmdos-duo
+------------------
 
-`client/` is one SDL2 program for both games: pick one from the list, and it runs as it did on
+`mmdos-duo` is one SDL2 program for both games: pick one from the list, and it runs as it did on
 DOS, setup screen and all, with PC speaker sound, keyboard and gamepad. It is all C: every routine
 of both games, on the test rig's PC (memory, video, timer, keyboard, DOS files) without its 8086
 interpreter. The EXE is unpacked in C at load (`rig/exepack.c`); if original code were ever reached,
-the client stops and prints its address (`rig/nocpu.c`).
+the program stops and prints its address (`rig/nocpu.c`). It is in two parts: the engine
+(`engine/`, plain C11 without SDL: the two game modules, clock, memory, files, the sound and its
+mixer, custom music) and the platform layer (`platform/`, SDL2: window, picture, sound device,
+input, settings, ini; Android too). See [docs/ENGINE.md](docs/ENGINE.md).
 
 ```
-cmake -B build-cmake && cmake --build build-cmake       # or: make -C client
+cmake -B build-cmake && cmake --build build-cmake       # or: make -C platform
 ```
 
 On Windows, give CMake SDL2 from vcpkg or the SDL2 development zip (`-DSDL2_DIR=...\SDL2-2.x\cmake`),
@@ -64,7 +67,7 @@ over the game. Android: see [android/README.md](android/README.md); CI builds th
 
 The keyboard and the gamepad also work the PC joystick, so the games' own "Joystick ON" setting
 plays the same (then fire, not Enter, picks a stage). Extra keys and gamepad buttons can be set
-in `mmdos-duo.ini`, see [client/mmdos-duo.ini.example](client/mmdos-duo.ini.example).
+in `mmdos-duo.ini`, see [platform/mmdos-duo.ini.example](platform/mmdos-duo.ini.example).
 
 ### Settings
 
@@ -85,13 +88,70 @@ or a tap) change; Esc, B or F12 closes. They are saved to `mmdos-duo.ini` (`[vid
 - Stereo: width from a light chorus
 - Reverb: Off, Low, Medium or High
 - Bass boost
+- Sound volumes: the volume of each kind of sound (shots, hits, blasts, items, menus, other),
+  100% (the game's own) by default
+- Custom music: on or off (off by default), its volume, how far it goes down under the sound
+  effects, whether the game's jingles play under a track, the fade between tracks (see below)
 - Reset to defaults, Back to the game list, Quit (PC)
 
 The picture is drawn with OpenGL 2.1 (OpenGL ES 2 on Android). Without it (no driver, or
-`opengl = 0`) the client falls back to SDL's own renderer: the same picture, colour looks and
+`opengl = 0`) the program falls back to SDL's own renderer: the same picture, colour looks and
 brightness, but no screen filters. The PC speaker is made as a band-limited square (each edge
 placed between samples exactly, no aliasing), the same square as on DOS without the whistles
 that used to fold back from above 22 kHz; `bandlimit = 0` brings back the plain square.
+
+### Custom music
+
+Your own tracks can play over the games' screens: the title, the setup screen, the stage select,
+each stage and its boss, each part of Wily's stage, the weapon menu, pause, game over, the ending.
+It is off by default and changes nothing in the games: the engine only looks at what the game
+does (which screen it runs, which stage, whether a boss's energy bar is up) and never touches
+its state. The game's own sound effects play as ever, over the music.
+
+1. Put the tracks in a `music` folder: next to the program, in the folder you start it from, or
+   in `gamefiles/` (or give `folder = ...` in `[music]`). OGG Vorbis, MP3, FLAC and WAV play.
+2. Map them in `mmdos-duo.ini`, section `[music]` (or in `music.ini` in the music folder, the same
+   lines; the ini wins), and turn Custom music on in the settings (or `music = 1` in `[sound]`).
+
+```
+[sound]
+music = 1
+music_volume = 70
+music_duck = 60          ; the music goes down to 60% while an effect sounds (100: never)
+music_mute_jingles = 1   ; the player's burst and a boss beaten silent while a track plays
+music_fade = 1000        ; ms
+
+[music]
+title = title.ogg
+stage_select = select.mp3
+stage = stage.ogg@4.0            ; any stage not mapped below; loops back to 4.0 s at the end
+boss = boss.ogg                  ; any boss not mapped below
+mm3.stage.sewer = sewer.flac
+mm3.stage.sewer.boss = sewer-boss.ogg
+mm3.stage.wily = castle.ogg@12.5-95   ; plays to 95 s, then back to 12.5 s
+mm3.stage.wily.8 = final.ogg     ; the last part of Wily's stage
+mm1.stage.intro = intro.wav
+mm1.stage.wily.boss = final.ogg
+death = none                     ; silence while the player bursts
+game_over = gameover.ogg
+ending = ending.ogg
+```
+
+A key is `<game>.<screen>`, or `<screen>` alone for both games; the most particular one that is
+mapped wins (`mm3.stage.sewer.boss`, `stage.sewer.boss`, `mm3.boss`, `boss`, `mm3.stage.sewer`,
+`stage.sewer`, `mm3.stage.5`, ..., `stage`). The screens: `setup`, `title`, `stage_select`,
+`wily_intro` (MM1's skull, MM3's castle picture), `stage`, `stage.<name>`, `stage.<number>`,
+`stage.<name>.boss`, `boss`, `stage.wily.<part>`, `stage_clear` (a boss beaten), `death`,
+`weapon_get`, `weapon_menu`, `pause`, `game_over`, `ending`. Stage names: Mega Man `sonic`,
+`volt`, `dyna` (1-3), `intro`, `wily`; Mega Man 3 `oilrig`, `ocean`, `tanker`, `refinery`,
+`sewer`, `city` (1-6), `wily` (parts 1-8). A value is a file name (in the music folder, or a full
+path), with an optional loop point `@start` or `@start-end` in seconds (or a key `<key>.loop =
+12.5`), `none` for silence, or `keep` for "what plays, plays on". Unmapped, the weapon menu and
+pause keep the track that plays; every other screen unmapped is silent. A new screen has to hold
+for a tenth of a second before the music changes; then the old track fades out as the new one
+fades in, and the same track carries on across screens that map to it. On Android, put the
+`music` folder (with a `music.ini`) in the folder you pick: the folder picker copies it too.
+`--log-context file` writes what the engine sees, frame by frame, and the track playing.
 
 For tests: `--frames N` quits after N frames, `--shot file.bmp` saves the last frame as shown
 (screen filter, colour, touch controls and settings included), `--script file` plays key presses
@@ -113,7 +173,7 @@ test rig, call by call (`tools/verify.sh mm3`). See [docs/CONVERTING.md](docs/CO
 
 No original game code runs in either game: `RIG_ASM=1 rig/rig ... -c` shows 0 instructions (the
 EXE is unpacked in C, `rig/exepack.c`, checked against LINK's stub with `RIG_UNPACK_CHECK=1`), and
-the client is built without the 8086 interpreter. The main loops and menus wait with `idle()`
+the program is built without the 8086 interpreter. The main loops and menus wait with `idle()`
 and are checked by comparing the screens of `rig -c` runs with the original's. MM1's stage overlays
 are converted per overlay (`// @lift 2FB0:xxxx far overlay=SONIC`), swapped in when a stage loads. (`tools/inventory.py mm3` counts 212:
 it cannot place `start`, and 9B11 is the inside of the walker routine 99F0, not a routine.)
@@ -121,7 +181,7 @@ it cannot place `start`, and 9B11 is the inside of the walker routine 99F0, not 
 Game Files
 ----------
 
-Put your game folders in `gamefiles/mm1` and `gamefiles/mm3` (ignored by git). The client, the test rig and the tools that regenerate sources from the originals use them.
+Put your game folders in `gamefiles/mm1` and `gamefiles/mm3` (ignored by git). The program, the test rig and the tools that regenerate sources from the originals use them.
 
 | Game | Files |
 |---|---|
@@ -135,10 +195,11 @@ Layout
 |---|---|
 | `decomp/mm1`, `decomp/mm3` | The games' assembly source, and the EXEPACK stub each EXE carries; `decomp/mm1/overlays` MM1's stage overlays |
 | `decomp/masm.inc` | Macros so NASM writes the same encodings MASM did |
-| `client/` | The SDL2 program that plays both games: `main.c` (games, input, frame loop, ini), `render.c` (OpenGL picture and screen filters, or SDL_Renderer), `sound.c` (PC speaker sound), `menu.c` (settings) |
+| `platform/` | The SDL2 platform layer of the program that plays both games: `main.c` (games, input, frame loop, ini), `render.c` (OpenGL picture and screen filters, or SDL_Renderer), `sound.c` (the sound device), `menu.c` (settings) |
+| `engine/` | The engine (no SDL): `engine.c` and `games.c` (EngineHost, the two GameModules), `clock`, `image`, `files` (over the rig's PC for now), `context.c` (the screen shown, for custom music; the games' read-only hooks are `game/*/context.c`), `audio/` (the PC speaker as a band-limited square, the sound options, custom music, decoders, the mixer) |
 | `android/` | The same program as an Android app (Gradle, SDL2) |
 | `game/` | The games converted to C (`game/mm1`, `game/mm3`) |
-| `rig/` | Test rig: an 8086 PC in C that runs the original games and checks the C against them; the client uses its PC without the interpreter (`cpu.c`) |
+| `rig/` | Test rig: an 8086 PC in C that runs the original games and checks the C against them; the program uses its PC without the interpreter (`cpu.c`) |
 | `tests/` | Input scripts for the rig |
 | `tools/verify.sh`, `tools/inventory.py` | Check the converted routines, list conversion progress |
 | `tools/build.py` | Builds both EXEs (and MM1's overlays) and checks them |
@@ -151,17 +212,23 @@ License
 -------
 
 The project's own code and tools are MIT, see [LICENSE](LICENSE). The games remain the property of their rights holders.
-The client's text font is drawn from DejaVu Sans Mono, see [client/FONT-LICENSE](client/FONT-LICENSE).
+The program's text font is drawn from DejaVu Sans Mono, see [platform/FONT-LICENSE](platform/FONT-LICENSE).
 
 Credits
 -------
 
 The renderer, the screen filters as used here, the colour looks and the settings menu follow
 the port of [Operation Carnage](https://github.com/wootbeer/opcarnagedecomp) by the same author. Screen filters
-(`client/screen_filters.h`, with their notices):
+(`platform/screen_filters.h`, with their notices):
 
 - LCD3x, by Gigaherz (public domain)
 - CRT, by Timothy Lottes (public domain)
 - xBR-lv2, by Hyllian (MIT, see [licenses/xBR-lv2-MIT.txt](licenses/xBR-lv2-MIT.txt))
 
 The reverb follows Freeverb, by Jezar at Dreampoint (public domain).
+
+Custom music is decoded with single-file decoders (`engine/audio/vendor/`): stb_vorbis by Sean
+Barrett (public domain or MIT, see [licenses/stb_vorbis-LICENSE.txt](licenses/stb_vorbis-LICENSE.txt))
+and dr_mp3, dr_flac and dr_wav by David Reid (public domain or MIT-0, see
+[licenses/dr_libs-LICENSE.txt](licenses/dr_libs-LICENSE.txt); dr_mp3 is based on minimp3 by
+lieff, CC0).

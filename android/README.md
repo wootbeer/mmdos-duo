@@ -1,7 +1,7 @@
 Android
 =======
 
-The same client as on the PC (`client/`), built with SDL2 for Android, with touch controls
+The same program as on the PC (`platform/` on `engine/`), built with SDL2 for Android, with touch controls
 (d-pad, jump, fire, Esc, Enter) and gamepads.
 
 Build (needs the Android SDK (platform 34) and NDK, Java 17 or newer and Gradle 8):
@@ -21,10 +21,12 @@ both games in it (each game's folder is found up to two levels down, by its `MM.
 `MM3.EXE`; names in any letter case). No storage permission is asked for. The app copies what
 each game reads into its own storage (`files/mm1`: MM.EXE, *.FRM, *.BLK, *.BIN, *.SCN, *.STA;
 `files/mm3`: MM3.EXE, *.VFR, *.ZBL, *.ZSC, *.STA) and remembers the folder. To change it later,
-use "Pick the game folder..." in the game list.
+use "Pick the game folder..." in the game list. A folder named `music` in the picked folder (up
+to two levels down) is copied too, to `files/music` (its OGG, MP3, FLAC and WAV files and
+`music.ini`), for custom music (main README, "Custom music").
 
 The folder picker and the copy are Java (`MainActivity.java`), called from the game list in
-`client/main.c` through JNI; when the copy is done, the C side looks for the games again.
+`platform/main.c` through JNI; when the copy is done, the C side looks for the games again.
 
 Copying the game folders to `Android/data/io.github.mmdosduo/files/mm1` and `.../files/mm3` by
 hand (over USB, or with a file manager that can reach that folder) still works too.

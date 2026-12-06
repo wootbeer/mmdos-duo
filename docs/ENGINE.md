@@ -65,7 +65,7 @@ No 8086 instruction runs any more (`rig/nocpu.c`). What is left:
 | EGA planes, latches, CRTC, attribute registers | `rig/pc.c` | Small; it is the original look |
 | CGA/Tandy memory at B800 | plain memory | |
 | PIT, PIC, keyboard, port 201h | `pc_service`, `in8`/`out8` | Interrupts drive sound, ticks, keys |
-| Speaker | port 61h + PIT 2 → `pc_speaker` → `client/sound.c` | |
+| Speaker | port 61h + PIT 2 → `pc_speaker` → `engine/audio` | |
 | BIOS/DOS | files, memory blocks, video mode, text | Small |
 | Control flow | the game owns the loop; host called from `spend()`/`idle()` | No per-frame step, so no save states |
 | Time | `costs.txt` + `spend()`, 60 Hz retrace | The original's pacing |
@@ -74,7 +74,7 @@ Target architecture
 -------------------
 
 ```
- platform/ (today's client/)   SDL2: window, GL picture + filters, audio device, input,
+ platform/ (was client/)       SDL2: window, GL picture + filters, audio device, input,
                                settings menu, ini, touch, Android
         │  EngineHost: present(image|scene), audio pull, input
  engine/  (C11, no SDL)
@@ -139,7 +139,7 @@ from main-memory buffers copied to interleaved banks; MM1's Tandy mode 9; the se
 
 ### Sound
 
-- **Original path:** the speaker model → the band-limited square (`client/sound.c`). Exact.
+- **Original path:** the speaker model → the band-limited square (`engine/audio/speaker.c`). Exact.
 - **Enhanced path:** a sequencer taps `sound_start(n)` / `mm1_sound_start` and plays the same divisor lists
   at 72.8 Hz of virtual time on mixer voices; the game still writes `sound_ptr`, so state is untouched.
   Self-check: one square voice gives the same event stream as the Original path. Then: more channels (a new
@@ -373,6 +373,69 @@ games' own waits (READY, boss intros, deaths); gaps over 8 (menus, loads) are le
 ### Driver calls (P0.e)
 
 See [DRIVERS.md](DRIVERS.md).
+
+Phase 1: the engine out of the client
+-------------------------------------
+
+The program is now `platform/` (SDL2: window, picture, sound device, input, settings menu, ini,
+touch, Android) on `engine/` (C11, no SDL). `make -C platform`, CMake and the Android build take
+the engine's sources from `engine/*.c` and `engine/audio/*.c`.
+
+- **P1.a `engine/audio`**: `speaker.c` (the band-limited square from the speaker's changes),
+  `effects.c` (soft tone, speaker, bass, chorus, reverb), `mixer.c` (speaker through the effects,
+  the music added after them, ducked if asked, then the limiter), `music.c` and `decode.c`
+  (custom music, below), `wav_out.c`. The platform pulls samples (`eng_audio_render(now, buf,
+  max)`) at each display frame and queues them to SDL; `--wav` writes the same samples.
+- **P1.b** `engine/clock` (time, display frames, the frame callback, run a frame), `engine/image`
+  (the 1 MB, snapshots, the text cells and the 320x200 picture), `engine/files` (a game file in
+  any letter case; `rig/pc.c`'s DOS opens files through it, so the rig links `engine/files.c`):
+  thin interfaces over `rig/pc.c`, no change of behaviour.
+- **P1.c** `engine/engine.h`: `EngineHost` (the platform's `frame` callback) and `GameModule`
+  (`engine/games.c`: id, title, EXE, load, run, step (Phase 4), digest and the game-frame hook,
+  video ops (Phase 2), the sound lists and the kind of each sound, the jingles, the context hook,
+  the converted routines). `eng_start`, `eng_run`, `eng_leave`, `eng_key`, `eng_joystick`.
+- **Volume per kind of sound**: at each speaker change the engine asks the game module which
+  sound plays (`sound_now`: the list `sound_ptr` points into; both games have the same 13 lists)
+  and scales the square by the volume of its kind (shots, hits, blasts, items, menus, other,
+  `engine/games.c`). At 100% the gain is exactly 1 and the output is unchanged.
+
+Checks: `--shot` and `--wav` of the platform against a client built from the starting commit
+(`2639381`), byte for byte, on every test script (99) with default settings, and on a set of
+scripts of both games and all cards with each sound option and with screen filters (OpenGL under
+Xvfb); `tools/reference.py check` 0 of 99 differ; `rig -v` 0 differ on a sample of both games.
+`make -C rig`, `make -C platform`, CMake and the Android APK (Gradle, three ABIs) build.
+
+### Custom music
+
+`engine/audio/music.c` plays the player's own tracks, chosen by the screen the game shows. The
+screen comes from each game's **context hook** (`game/mm1/context.c`, `game/mm3/context.c`,
+`engine/context.h`), which only reads: in the original several screens differ only by where the
+program is (the title picture's wait, the stage select's, the weapon menu's, pause), not by any
+variable, so the hook is told of each converted routine the game enters (`lift_enter_hook` in
+`rig/lift.c`, called from `lift_call` and `CHARGED`; NULL in the rig) and reads the game's
+variables at each display frame:
+
+| Screen | MM1 | MM3 |
+|---|---|---|
+| setup | `draw_setup_menu` | `setup_draw` |
+| title, ending, weapon got, Wily intro | `load_picture`, then `file_name_off`: LOGO.STA, CREDITS.STA, WPNSCN.STA, SKULL.STA | `load_picture` with `load_name`: the three title pictures, CREDITS, the message picture, CASTLESC |
+| stage select | `load_sprites` of SELECT.FRM with no boss beaten | the driver's `DRV_CLEAR_PAGE` (only the select screen clears) |
+| stage | `load_stage`, `update_player`, `player_death`; `stage_now` | `player_update`, `player_dying`, `boss_beaten` (not `stage_start`: the select screen still shows); `stage_index`, `wily_part` |
+| boss | the driver's bar at column 0BF5h in the last 8 game frames | the same |
+| stage clear, death | `boss_state` 80h; the player's energy 0 | the boss room's 20h/40h; `player_status` 40h |
+| weapon menu | `weapon_menu` (CHARGED) | `DRV_DRAW_TILE_SHOWN` |
+| pause | no game frame for 20 display frames in play | the PAUSE / "Exit to DOS?" sprite on the screen |
+| game over | the driver's screen tiles while the player is dead | the message picture while dying |
+
+`engine/context.c` makes the `[music]` keys of a context (README, "Custom music"); `music.c`
+takes the first one mapped, waits for it to hold 6 display frames, then fades between the
+tracks; tracks stream from their files (stb_vorbis, dr_mp3, dr_flac, dr_wav in
+`engine/audio/vendor/`) and are resampled linearly to 44.1 kHz. `--log-context file` writes the
+context and the track at each change. Checks: with music off the output is byte-identical (above)
+and the state is never written (the reference check passes with the hook built in); with test
+tones mapped, a script's WAV has each tone where its screen is; the `--log-context` of the
+scripts of the stage select, the stages, bosses, deaths, game over, the weapon menu, weapons got,
+pause, Wily's stages and the endings (with their pokes) shows each screen where its pictures do.
 
 Main risks
 ----------
