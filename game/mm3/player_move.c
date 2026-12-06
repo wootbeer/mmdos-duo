@@ -204,15 +204,21 @@ Mm3Move obj_move_x(Mm3Obj *o, int16_t step)
    distance (or the edge, or the map index under it) */
 void move_x(void)
 {
-    Mm3Obj *o = obj_at(si);
+    obj_move_x_regs(obj_at(si), cx);
+}
+
+/* obj_move_x, leaving the registers and flags as move_x does (for move_x, and for register-style
+   callers that call it as call_asm did: the enemies). si = the object, as the original has it */
+Mm3Move obj_move_x_regs(Mm3Obj *o, int16_t step)
+{
     if (o->state & STATE_ON_LADDER) {
-        obj_move_x(o, cx);
-        al = o->phys; dx = 0; bx = (uint16_t)o->vx;
+        Mm3Move r = obj_move_x(o, step);
+        al = o->phys; dx = 0; bx = (uint16_t)o->vx; cx = (uint16_t)r.move;
         set_cf(0); set_zf(0);
-        return;
+        return r;
     }
     /* what the original has in ax and di when it calls the platform code (which may change them) */
-    int16_t want = cx, speed = o->vx;
+    int16_t want = step, speed = o->vx;
     di = map_index_at(o->x, o->bottom);
     ah = mm3_map()->kind[mm3_map()->cell[di]];
     al = o->phys;
@@ -224,12 +230,13 @@ void move_x(void)
     if (!r.dir) {
         dx = (o->phys & PHYS_PLATFORMS) ? 0 : r.friction;
         set_cf(0); set_zf(1);
-        return;
+        return r;
     }
     al = mm3_map()->solid[r.scan.last];
     dh = r.scan.damage; dl = r.hit;
     di = r.stopped ? (uint16_t)r.move : r.dir > 0 ? o->right : o->left;
     set_cf(r.stopped && r.move < 0); set_zf(!r.stopped || r.move == 0);
+    return r;
 }
 
 /* gravity: the object's y speed grows by pull (and this frame's move_dy), within the limits;
@@ -312,15 +319,22 @@ Mm3Move obj_move_y(Mm3Obj *o, int16_t across, int16_t step, int8_t pull)
    di = the end of the scan, ax = the move after a bump */
 void move_y(void)
 {
-    Mm3Obj *o = obj_at(si);
-    al = o->phys;                           /* ah: the pull, kept */
-    Mm3Move r = obj_move_y(o, bx, cx, (int8_t)ah);
+    obj_move_y_regs(obj_at(si), bx, cx, (int8_t)ah);
+}
+
+/* obj_move_y, leaving the registers and flags as move_y does (for move_y, and for the enemies,
+   as their call_asm did). si = the object, as the original has it */
+Mm3Move obj_move_y_regs(Mm3Obj *o, int16_t across, int16_t step, int8_t pull)
+{
+    ah = (uint8_t)pull;                     /* kept */
+    al = o->phys;
+    Mm3Move r = obj_move_y(o, across, step, pull);
     platform_regs(o, &r.plat);
     bx = (uint16_t)r.speed; cx = (uint16_t)r.move;
     if (!r.dir) {
         di = move_dx + o->left; dx = 0;
         set_cf(0); set_zf(1);
-        return;
+        return r;
     }
     di = r.scan.end; dh = r.scan.damage; dl = r.hit;
     uint8_t kind = mm3_map()->kind[r.scan.last];
@@ -328,6 +342,7 @@ void move_y(void)
     if (r.dir > 0 && r.stopped) { al = kind & 0xF; set_zf(al == 0xF || !(o->state >> 8)); }
     else if (r.stopped) { ax = (uint16_t)r.move; set_zf(!(o->state & STATE_SLIDE)); }
     else { al = kind; set_zf(!r.hit); }
+    return r;
 }
 
 /* show animation frame anim on the object; a new one moves the top of its box */

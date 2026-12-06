@@ -8,7 +8,7 @@
 #define RAND_NEXT       0x5F0A          /* register code: ax = the next random number */
 
 /* the flags of the last add or sub of the original's box routine (8143), for the wrappers */
-static void box_flags(const Mm3Obj *o, uint16_t anim)
+void obj_box_flags(const Mm3Obj *o, uint16_t anim)
 {
     const Mm3Frame *f = frame_at(anim);
     if (!(o->facing & 0x80)) flags_add16(o->x, (uint16_t)f->right);
@@ -121,7 +121,7 @@ void obj_box_from_frame(Mm3Obj *o, uint16_t anim)
 void obj_set_box(void)
 {
     obj_box_from_frame(obj_at(si), di);
-    box_flags(obj_at(si), di);
+    obj_box_flags(obj_at(si), di);
 }
 
 /* ---- items ---- */
@@ -172,7 +172,7 @@ static void drop_regs(Mm3Obj *o)
     if (ah >= 0x80) { flags_logic(o->flags); return; }
     al = o->flags;
     di = o->anim;
-    box_flags(o, di);
+    obj_box_flags(o, di);
 }
 
 // @lift 8176 near plain=item_drop
@@ -209,8 +209,13 @@ int obj_hit(Mm3Obj *o, uint16_t table, uint16_t hits)
    (or as drop_item leaves it) */
 void obj_take_damage(void)
 {
-    Mm3Obj *o = obj_at(si);
-    uint16_t table = bx, hits = cl;
+    obj_hit_regs(obj_at(si), bx, cl);
+}
+
+/* obj_hit, leaving the registers and flags as obj_take_damage does (for it, and for the enemies,
+   which call it as their register-style C did) */
+int obj_hit_regs(Mm3Obj *o, uint16_t table, uint16_t hits)
+{
     uint8_t damage = V8((uint16_t)(table + weapon));
     uint16_t left = hits;                   /* the original's loop count */
     for (int8_t h = (int8_t)o->health;; h = (int8_t)(h - damage))
@@ -219,10 +224,11 @@ void obj_take_damage(void)
     int dead = obj_hit(o, table, hits);
     bx = (uint16_t)(table + weapon);
     cx = left;
-    if (!dead) { set_zf(0); set_cf(0); return; }
+    if (!dead) { set_zf(0); set_cf(0); return 0; }
     if (o == stage_obj(0)) set_zf(1);
     else drop_regs(o);
     set_cf(1);
+    return 1;
 }
 
 /* how an item's frame went */
@@ -308,7 +314,7 @@ static void item_place(uint16_t anim, uint8_t flags)
     Mm3Obj *o = obj_at(si);
     item_put(o, anim, flags);
     ax = o->y;
-    box_flags(o, anim);
+    obj_box_flags(o, anim);
 }
 
 /* (four routines with one plain function: no plain= marker, so that tools/c_calls.py does not

@@ -1,5 +1,6 @@
-/* level_objects.h - names for the routines from 9D45 to B9CA: the enemies and their shots,
- * platforms, the object list, the sprite queues, loading a level from disk and the start of a level.
+/* level_objects.h - names for the routines from 9D45 to B9CA still in register-era C: the object
+ * list, the sprite queues, loading a level from disk and the start of a level (the enemies and
+ * their shots: enemy.h; the platforms: object.h).
  * Names are ours. The address is where the original keeps it. */
 #ifndef LEVEL_OBJECTS_H
 #define LEVEL_OBJECTS_H
@@ -43,11 +44,6 @@ enum {
 #define ME16(f)         OB16(si, f)
 
 /* ---- game state -------------------------------------------------------------------- */
-#define objects_frozen      V8(0x53A2)          /* C0h bits: nothing moves (pause, player hit) */
-#define move_x_lo           V16(0x5396)         /* box edges tested by the x mover (call 0xBBDD) */
-#define move_x_hi           V16(0x5398)
-#define move_y_lo           V16(0x539C)         /* and by the y mover (call 0xBCF6) */
-#define move_y_hi           V16(0x539E)
 
 /* sprite queues: entries of 14h bytes, drawn in order by the video driver */
 #define spr_back_end        V16(0x09F6)         /* end of the back queue (from 276h) */
@@ -136,13 +132,6 @@ enum {
 #define player_bottom   (player_obj()->bottom)
 
 /* routines elsewhere, called through call_asm */
-#define OBJ_SET_BOX     0x8143          /* si = object: box from its frame and position */
-#define OBJ_DIE         0x81C5          /* si = object, bx = what it leaves; cf set if it is gone */
-#define MOVE_X          0xBBDD          /* si = object, cx = dx, ah = mode: cx = allowed, dl = hit */
-#define MOVE_Y          0xBCF6          /* si = object, cx = dy, bx = dx, ah = mode: same */
-#define MAP_CELL        0xBABD          /* bx = x, di = y: es:bx = the cell's tile kind */
-#define OBJ_HITS        0xCB61          /* si = object, ah = mode: cl set if a shot hit it */
-#define HURT_PLAYER     0xC284          /* dh = damage */
 #define PLAY_SOUND      0xBA9B          /* ax = sound */
 #define RAND_NEXT       0x5F0A
 /* the file reader, ours, but called through call_asm: on a read error it goes to the
@@ -183,16 +172,6 @@ static inline void flags_add(uint32_t a, uint32_t b, int w)          /* add, inc
     flags_szp(r & m, w);
 }
 
-/* word add to memory, with the flags of the add */
-static inline void add16(uint16_t off, uint16_t v)
-{
-    uint32_t r = (uint32_t)V16(off) + v;
-    V16(off) = (uint16_t)r;
-    set_cf(r > 0xFFFF); set_zf((uint16_t)r == 0);
-}
-/* move the object at si by cx across / by cx down (its box with it) */
-static inline void obj_shift_x(void) { add16(si + O_LEFT, cx); add16(si + O_X, cx); add16(si + O_RIGHT, cx); }
-static inline void obj_shift_y(void) { add16(si + O_TOP, cx); add16(si + O_Y, cx); add16(si + O_BOTTOM, cx); }
 
 /* the routines here */
 void spr_flush(void);
@@ -211,12 +190,4 @@ void obj_clear(void);
 void objects_load(void);
 void objects_from_map(void);
 void tile_anims_from_map(void);
-void shot_fire_ahead(void);
-void shot_fire_ahead_near(void);
-void shot_place(void);
-void shot_place_flashing(void);
-void shot_hover_launch(void);
-void shot_spread(void);
-void shot_aimed(void);
-void shot_bouncer(void);
 #endif
