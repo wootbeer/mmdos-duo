@@ -1,4 +1,4 @@
-# mmdos-duo: the SDL2 client (mmdos-duo) and the test rig (rig).
+# mmdos-duo: the SDL2 program (mmdos-duo: platform/ on engine/) and the test rig (rig).
 #   cmake -B build-cmake && cmake --build build-cmake
 # Windows: SDL2 from vcpkg (cmake -DCMAKE_TOOLCHAIN_FILE=.../vcpkg.cmake) or the SDL2 development
 # zip (-DSDL2_DIR=path/to/SDL2/cmake), or build with MSYS2 MinGW. Needs Python 3 for the generated
@@ -17,8 +17,11 @@ add_custom_command(
   COMMAND ${Python3_EXECUTABLE} tools/gen_lifted.py mm3
   DEPENDS ${GAME_SRC} tools/gen_lifted.py game/mm1/costs.txt game/mm3/costs.txt
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-# the PC both share; the rig adds the 8086 interpreter (cpu.c), the client runs only C (nocpu.c)
-set(CORE rig/machine.c rig/exepack.c rig/pc.c rig/lift.c)
+# the PC both share; the rig adds the 8086 interpreter (cpu.c), the program runs only C (nocpu.c)
+set(CORE rig/machine.c rig/exepack.c rig/pc.c rig/lift.c engine/files.c)
+# the engine (no SDL): game modules, clock, memory, files, sound, music
+file(GLOB ENGINE_SRC CONFIGURE_DEPENDS engine/*.c engine/audio/*.c)
+list(REMOVE_ITEM ENGINE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/engine/files.c)
 
 if(MSVC)
   add_compile_options(/W3 /wd4244 /wd4267 /D_CRT_SECURE_NO_WARNINGS)
@@ -39,8 +42,8 @@ if(NOT SDL2_FOUND)
   endif()
 endif()
 if(TARGET SDL2::SDL2 OR TARGET PkgConfig::SDL2)
-  set(CLIENT client/main.c client/render.c client/gl_api.c client/sound.c client/menu.c)
-  add_executable(mmdos-duo WIN32 ${CLIENT} rig/nocpu.c ${CORE} ${GAME_SRC} ${LIFTED})
+  set(PLATFORM platform/main.c platform/render.c platform/gl_api.c platform/sound.c platform/menu.c)
+  add_executable(mmdos-duo WIN32 ${PLATFORM} ${ENGINE_SRC} rig/nocpu.c ${CORE} ${GAME_SRC} ${LIFTED})
   if(TARGET SDL2::SDL2)
     if(TARGET SDL2::SDL2main)
       target_link_libraries(mmdos-duo SDL2::SDL2main)

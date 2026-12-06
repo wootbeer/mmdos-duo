@@ -1,6 +1,5 @@
 package io.github.mmdosduo;
 
-import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
@@ -18,14 +17,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/* SDL runs client/main.c's main() in libmain.so.
+/* SDL runs platform/main.c's main() in libmain.so.
  *
  * The game folder: the game list asks for it (pickGameFolder, called from C). The user picks a
  * folder with the system's folder picker (Storage Access Framework, no storage permission). The
  * game folders in it (the one holding MM.EXE or MM3.EXE: the folder itself or up to two levels
  * down) are copied to the app's own files/mm1 and files/mm3, where the C side finds them. The
  * copy runs on its own thread and reports to C with nativeGameFolderStatus. The picked folder is
- * remembered (and the picker opens there next time). */
+ * remembered (and the picker opens there next time). A folder named "music" in it (or up to two
+ * levels down) is copied too, to files/music: the tracks for custom music (OGG, MP3, FLAC, WAV;
+ * the names kept as they are, since the [music] mapping names them) and music.ini, the mapping. */
 public class MainActivity extends SDLActivity {
     private static final String TAG = "mmdos-duo";
     private static final int REQ_PICK_FOLDER = 4711;
@@ -136,9 +137,62 @@ public class MainActivity extends SDLActivity {
         return null;
     }
 
+    /* the first folder named name (any case), breadth first, up to two levels down; null if none */
+    private Doc findNamedDir(Uri tree, String rootId, String name) {
+        List<String> level = new ArrayList<String>();
+        level.add(rootId);
+        for (int depth = 0; depth <= 2 && !level.isEmpty(); depth++) {
+            List<String> next = new ArrayList<String>();
+            for (String id : level) {
+                List<Doc> docs = listDocs(tree, id);
+                for (Doc d : docs) if (d.dir && d.name.equalsIgnoreCase(name)) return d;
+                for (Doc d : docs) if (d.dir && !d.name.startsWith(".")) next.add(d.id);
+            }
+            level = next;
+        }
+        return null;
+    }
+
+    /* the tracks, and music.ini (their [music] mapping: the app's own mmdos-duo.ini can't be edited) */
+    private static final String[] MUSIC_TYPES = { ".OGG", ".OGA", ".MP3", ".FLAC", ".WAV", ".INI" };
+
+    /* the music folder's tracks to files/music (in place of what was there); the count, -1 if none */
+    private int copyMusic(Uri tree, String rootId, byte[] buf) throws Exception {
+        Doc dir = findNamedDir(tree, rootId, "music");
+        if (dir == null) return -1;
+        File dst = new File(getFilesDir(), "music"), tmp = new File(getFilesDir(), "music.new");
+        deleteTree(tmp);
+        if (!tmp.mkdirs()) throw new Exception("cannot make " + tmp);
+        int n = 0;
+        for (Doc d : listDocs(tree, dir.id)) {
+            if (d.dir || d.name.contains("/")) continue;
+            String up = d.name.toUpperCase(Locale.ROOT);
+            boolean want = false;
+            for (String t : MUSIC_TYPES) want |= up.endsWith(t);
+            if (!want) continue;
+            copyDoc(tree, d, new File(tmp, d.name), buf);
+            n++;
+        }
+        deleteTree(dst);
+        if (!tmp.renameTo(dst)) throw new Exception("cannot rename " + tmp);
+        return n;
+    }
+
+    private void copyDoc(Uri tree, Doc d, File to, byte[] buf) throws Exception {
+        InputStream in = getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, d.id));
+        if (in == null) throw new Exception("cannot read " + d.name);
+        OutputStream out = null;
+        try {
+            out = new FileOutputStream(to);
+            for (int r; (r = in.read(buf)) > 0; ) out.write(buf, 0, r);
+        } finally {
+            in.close();
+            if (out != null) out.close();
+        }
+    }
+
     private String copyGames(Uri tree) throws Exception {
         String rootId = DocumentsContract.getTreeDocumentId(tree);
-        ContentResolver cr = getContentResolver();
         StringBuilder msg = new StringBuilder();
         byte[] buf = new byte[65536];
         for (String[] g : GAMES) {
@@ -155,16 +209,7 @@ public class MainActivity extends SDLActivity {
                 boolean want = up.equals(g[2]);
                 for (int k = 3; k < g.length && !want; k++) want = up.endsWith(g[k]);
                 if (!want) continue;
-                InputStream in = cr.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, d.id));
-                if (in == null) throw new Exception("cannot read " + d.name);
-                OutputStream out = null;
-                try {
-                    out = new FileOutputStream(new File(tmp, up));
-                    for (int r; (r = in.read(buf)) > 0; ) out.write(buf, 0, r);
-                } finally {
-                    in.close();
-                    if (out != null) out.close();
-                }
+                copyDoc(tree, d, new File(tmp, up), buf);
                 n++;
             }
             deleteTree(dst);
@@ -173,6 +218,8 @@ public class MainActivity extends SDLActivity {
             msg.append(g[1]).append(" (").append(n).append(" files)");
         }
         if (msg.length() == 0) return "No MM.EXE or MM3.EXE in that folder or two levels down.";
+        int tracks = copyMusic(tree, rootId, buf);
+        if (tracks >= 0) msg.append(", music (").append(tracks).append(" tracks)");
         return "Copied " + msg + ".";
     }
 

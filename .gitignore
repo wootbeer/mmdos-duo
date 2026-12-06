@@ -3,8 +3,8 @@ build/
 __pycache__/
 *.pyc
 rig/rig
-client/mmdos-duo
-client/mmdos-duo.exe
+platform/mmdos-duo
+platform/mmdos-duo.exe
 build-cmake/
 game/*/lifted.c
 ref/

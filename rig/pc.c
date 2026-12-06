@@ -1,10 +1,8 @@
 /* pc.c - the test rig's PC. Deterministic: time comes from the instruction count only. */
 #include "pc.h"
 #include "cpu.h"
+#include "../engine/files.h"
 #include <ctype.h>
-#ifndef _WIN32
-#include <dirent.h>
-#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -287,38 +285,12 @@ static void out8(uint16_t p, uint8_t v)
 /* ---------------- files ---------------- */
 static FILE *files[32];
 
+/* a file the game asks for, in any letter case (engine/files.c) */
 static FILE *open_game_file(const char *dosname, const char *mode)
 {
-    char want[128]; int n = 0;
-    for (const char *s = dosname; *s && n < 127; s++) {
-        char c = *s;
-        if (c == '\\' || c == '/' || c == ':') { n = 0; continue; }
-        want[n++] = toupper((unsigned char)c);
-    }
-    want[n] = 0;
-#ifdef _WIN32
-    /* file names are not case sensitive here: open it if it is there */
-    char path[1024]; snprintf(path, sizeof path, "%s/%s", gamedir, want);
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    fclose(f);
+    char path[1024];
+    if (!eng_file_find(gamedir, dosname, path, sizeof path)) return NULL;
     return fopen(path, mode);
-#else
-    DIR *d = opendir(gamedir);
-    if (!d) return NULL;
-    struct dirent *e; FILE *f = NULL;
-    while ((e = readdir(d))) {
-        char up[256]; int i;
-        for (i = 0; e->d_name[i] && i < 255; i++) up[i] = toupper((unsigned char)e->d_name[i]);
-        up[i] = 0;
-        if (!strcmp(up, want)) {
-            char path[1024]; snprintf(path, sizeof path, "%s/%s", gamedir, e->d_name);
-            f = fopen(path, mode); break;
-        }
-    }
-    closedir(d);
-    return f;
-#endif
 }
 
 /* ---------------- DOS memory ---------------- */

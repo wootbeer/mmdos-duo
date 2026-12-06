@@ -4,11 +4,12 @@
  * A, B or Back closes. Touch or mouse: tap a row; on a setting, the left half of its value goes
  * back, the right half on; tap outside the panel to close. Changes are saved to mmdos-duo.ini
  * when it closes. Drawn in the overlay over the paused picture (render.c). */
-#include "client.h"
+#include "platform.h"
 #include <stdio.h>
 #include <string.h>
 
-enum { DO_NONE, DO_RESUME, DO_RESET, DO_LIST, DO_QUIT };
+enum { DO_NONE, DO_RESUME, DO_RESET, DO_LIST, DO_QUIT, DO_PAGE_MAIN, DO_PAGE_VOLUMES, DO_PAGE_MUSIC };
+enum { PAGE_MAIN, PAGE_VOLUMES, PAGE_MUSIC };
 
 typedef struct {
     const char *label;
@@ -19,11 +20,12 @@ typedef struct {
     const char *suffix;
 } SmenuItem;
 
-static int smenu_shown, smenu_in_game, smenu_sel, smenu_changed, smenu_request;
+static int smenu_shown, smenu_in_game, smenu_sel, smenu_changed, smenu_request, smenu_page;
 static SmenuItem smenu_items[24];
 static int smenu_n;
 static const char *const smenu_onoff[] = { "Off", "On" };
 static const char *const smenu_aspect[] = { "4:3", "Square pixels" };
+static const char *const smenu_jingles[] = { "Play", "Mute under music" };
 static float smenu_x, smenu_y, smenu_w, smenu_row, smenu_val_x;     /* where it was last drawn */
 
 static SmenuItem *smenu_add(const char *label)
@@ -55,6 +57,22 @@ static void smenu_action(const char *label, int what)
 static void smenu_build(void)
 {
     smenu_n = 0;
+    if (smenu_page == PAGE_VOLUMES) {
+        /* the volume of each kind of sound (engine/games.c): 100% is the game's own */
+        for (int i = 0; i < ENG_KINDS; i++) smenu_number(eng_kind_names[i], &cfg_now.kind_volume[i], 0, 10, 11, "%");
+        smenu_action("Back", DO_PAGE_MAIN);
+        return;
+    }
+    if (smenu_page == PAGE_MUSIC) {
+        /* custom music: the tracks the ini's [music] section maps (README, "Custom music") */
+        smenu_choice("Custom music", &cfg_now.music, smenu_onoff, 2);
+        smenu_number("Music volume", &cfg_now.music_volume, 0, 5, 21, "%");
+        smenu_number("Under effects", &cfg_now.music_duck, 20, 10, 9, "%");
+        smenu_choice("Game jingles", &cfg_now.music_mute_jingles, smenu_jingles, 2);
+        smenu_number("Fade", &cfg_now.music_fade_ms, 0, 250, 13, " ms");
+        smenu_action("Back", DO_PAGE_MAIN);
+        return;
+    }
     smenu_action("Resume", DO_RESUME);
     smenu_choice("Display", &cfg_now.display, cfg_display_names, DISPLAY_COUNT);
     smenu_choice("Aspect", &cfg_now.square, smenu_aspect, 2);
@@ -70,6 +88,8 @@ static void smenu_build(void)
     smenu_choice("Stereo", &cfg_now.stereo, smenu_onoff, 2);
     smenu_choice("Reverb", &cfg_now.reverb, cfg_reverb_names, REVERB_COUNT);
     smenu_choice("Bass boost", &cfg_now.bass, smenu_onoff, 2);
+    smenu_action("Sound volumes...", DO_PAGE_VOLUMES);
+    smenu_action("Custom music...", DO_PAGE_MUSIC);
     smenu_action("Reset to defaults", DO_RESET);
     if (smenu_in_game) smenu_action("Back to the game list", DO_LIST);
 #ifndef __ANDROID__
@@ -82,6 +102,7 @@ void smenu_open(int in_game)
     smenu_shown = 1;
     smenu_in_game = in_game;
     smenu_sel = 0;
+    smenu_page = PAGE_MAIN;
     smenu_changed = 0;
     smenu_build();
 }
@@ -135,6 +156,15 @@ static void smenu_do(SmenuItem *it)
         break; }
     case DO_LIST: smenu_close(); smenu_request = SMENU_TO_LIST; break;
     case DO_QUIT: smenu_close(); smenu_request = SMENU_QUIT; break;
+    case DO_PAGE_MAIN: case DO_PAGE_VOLUMES: case DO_PAGE_MUSIC: {
+        int from = smenu_page;
+        smenu_page = it->action == DO_PAGE_MAIN ? PAGE_MAIN : it->action == DO_PAGE_VOLUMES ? PAGE_VOLUMES : PAGE_MUSIC;
+        smenu_build();
+        smenu_sel = 0;
+        if (smenu_page == PAGE_MAIN)    /* back on the entry of the page left */
+            for (int i = 0; i < smenu_n; i++)
+                if (smenu_items[i].action == (from == PAGE_VOLUMES ? DO_PAGE_VOLUMES : DO_PAGE_MUSIC)) smenu_sel = i;
+        break; }
     default: break;
     }
 }
@@ -149,7 +179,10 @@ void smenu_input(int what)
     case SMENU_LEFT: if (it->value) smenu_change(it, -1); break;
     case SMENU_RIGHT: if (it->value) smenu_change(it, 1); break;
     case SMENU_OK: if (it->value) smenu_change(it, 1); else smenu_do(it); break;
-    case SMENU_CLOSE: smenu_close(); break;
+    case SMENU_CLOSE:
+        if (smenu_page != PAGE_MAIN) { SmenuItem back = { 0 }; back.action = DO_PAGE_MAIN; smenu_do(&back); }
+        else smenu_close();
+        break;
     }
 }
 
@@ -188,7 +221,7 @@ void smenu_draw(int w, int h)
     olay_rect(0, 0, (float)w, (float)h, 0, 0, 0, 120);
     olay_rect(x, y, pw, ph, 16, 18, 34, 235);
     olay_rect(x, y, pw, 2 * s, 90, 110, 200, 255);
-    olay_text(x + 2 * cw, y + ty + row * 0.4f, "Settings", s, 255, 255, 255, 255);
+    olay_text(x + 2 * cw, y + ty + row * 0.4f, smenu_page == PAGE_VOLUMES ? "Settings: sound volumes" : smenu_page == PAGE_MUSIC ? "Settings: custom music" : "Settings", s, 255, 255, 255, 255);
     for (int i = 0; i < smenu_n; i++) {
         const SmenuItem *it = &smenu_items[i];
         float ry = y + (i + 2) * row;

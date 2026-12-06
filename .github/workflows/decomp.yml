@@ -8,13 +8,14 @@ jobs:
       - run: sudo apt-get install -y nasm
       - run: python3 tools/build.py
       - run: python3 tools/check_views.py
-  client:
+  platform:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
       - run: cmake -B build-cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build-cmake -j
-  client-windows:
+      - run: make -C platform -j && make -C rig -j
+  platform-windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

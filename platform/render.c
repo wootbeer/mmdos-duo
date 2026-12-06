@@ -14,7 +14,7 @@
  * The overlay (touch controls, settings menu) is rectangles in output pixels, drawn over the
  * picture in a batch (OpenGL) or with SDL_RenderFillRectF.
  */
-#include "client.h"
+#include "platform.h"
 #include "font8x16.h"
 #include "gl_api.h"
 #include <stdio.h>

@@ -1,16 +1,18 @@
-/* client.h - what the parts of the mmdos-duo client share: the settings, the picture (render.c:
- * OpenGL, or SDL_Renderer when OpenGL is not there), the overlay drawn over it (touch controls,
- * settings menu), the PC speaker sound (sound.c) and the settings menu (menu.c). */
-#ifndef MMDOS_CLIENT_H
-#define MMDOS_CLIENT_H
+/* platform.h - what the parts of the mmdos-duo platform layer (SDL2) share: the settings, the
+ * picture (render.c: OpenGL, or SDL_Renderer when OpenGL is not there), the overlay drawn over it
+ * (touch controls, settings menu), the sound device (sound.c: it pulls the engine's samples,
+ * engine/audio) and the settings menu (menu.c). The games run on the engine (engine/engine.h). */
+#ifndef MMDOS_PLATFORM_H
+#define MMDOS_PLATFORM_H
 #include <SDL.h>
 #include <stdint.h>
+#include "../engine/engine.h"
 
 /* ---------------- settings (mmdos-duo.ini, [video] and [sound]) ---------------- */
 enum { DISPLAY_DEFAULT, DISPLAY_STRETCH, DISPLAY_INTEGER, DISPLAY_COUNT };
 enum { FILTER_OFF, FILTER_LCD, FILTER_CRT, FILTER_CRT_CURVED, FILTER_SCANLINES, FILTER_XBR, FILTER_COUNT };
 enum { LOOK_DEFAULT, LOOK_VIVID, LOOK_WARM, LOOK_COOL, LOOK_CINEMATIC, LOOK_MUTED, LOOK_COUNT };
-enum { REVERB_OFF, REVERB_LOW, REVERB_MEDIUM, REVERB_HIGH, REVERB_COUNT };
+enum { REVERB_OFF = ENG_REVERB_OFF, REVERB_LOW, REVERB_MEDIUM, REVERB_HIGH, REVERB_COUNT };
 
 typedef struct {
     int display;        /* DISPLAY_* */
@@ -27,6 +29,12 @@ typedef struct {
     int reverb;         /* REVERB_* */
     int bass;           /* bass boost */
     int bandlimit;      /* 1: band-limited square (no aliasing); 0: the plain square of before */
+    int kind_volume[ENG_KINDS];     /* percent, per kind of sound (engine/games.c) */
+    int music;          /* custom music on ([music] maps the tracks) */
+    int music_volume;   /* 0 to 100 */
+    int music_duck;     /* percent the music goes down to under the effects (100: not at all) */
+    int music_mute_jingles; /* the game's jingles silent while a track plays */
+    int music_fade_ms;  /* fade between tracks */
 } ClientSettings;
 
 extern ClientSettings cfg_now;
@@ -61,12 +69,9 @@ void olay_text(float x, float y, const char *t, float s, Uint8 r, Uint8 g, Uint8
 /* ---------------- sound (sound.c) ---------------- */
 void aud_open(void);
 void aud_close(void);
-void aud_reset(double now_us);          /* a game starts: its machine time starts here */
-void aud_event(double us, int on, uint16_t div);    /* the pc_speaker callback */
-void aud_flush(double now_us);          /* make and queue the sound up to now (machine time) */
+void aud_flush(void);                   /* the engine's sound up to now, to the device (and WAV) */
 int aud_wav_open(const char *path);     /* also write everything played to a WAV file */
 void aud_wav_close(void);
-extern long aud_changes;                /* speaker changes so far */
 
 /* ---------------- the settings menu (menu.c) ---------------- */
 enum { SMENU_UP, SMENU_DOWN, SMENU_LEFT, SMENU_RIGHT, SMENU_OK, SMENU_CLOSE };

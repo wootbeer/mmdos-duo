@@ -1,8 +1,10 @@
 /* main.c - mmdos-duo: Mega Man (1990) and Mega Man 3 (1992) for DOS in one SDL2 program.
  *
- * Pick a game, then it runs as it did on DOS, setup screen and all. The games' code is all C
- * (game/), on the test rig's PC (rig/: memory, video, timer, keyboard, DOS files) but without its
- * 8086 interpreter: the EXE is unpacked in C and no original instruction runs (rig/nocpu.c stops
+ * The platform layer (platform/, SDL2): window, picture, sound device, input, settings, ini.
+ * Pick a game, then it runs as it did on DOS, setup screen and all, on the engine
+ * (engine/engine.h, no SDL: the game modules, clock, memory, files, sound and music), whose
+ * games' code is all C (game/), on the test rig's PC (rig/: memory, video, timer, keyboard, DOS
+ * files) but without its 8086 interpreter: the EXE is unpacked in C and no original instruction runs (rig/nocpu.c stops
  * with the address if one would). The original game files are needed. They are looked
  * for in the folders given on the command line, then gamefiles/mm1 and gamefiles/mm3 next to
  * the program and in the current folder. On Android: in the app's own files (where the game
@@ -23,7 +25,8 @@
  * (screen filter, colour look, touch controls and settings menu included), --touch shows the
  * touch controls, --ini file uses that ini (and saves to it), --wav file.wav writes the sound,
  * --script file plays key presses as the rig does ("<frame> down|up|tap <key>", frames of the
- * game; the key "menu" opens the settings).
+ * game; the key "menu" opens the settings), --log-context file writes the screen the engine
+ * sees (for custom music) and the track playing, at each change, by display frame.
  */
 #include <SDL.h>
 #include <stdio.h>
@@ -31,25 +34,18 @@
 #include <string.h>
 #include <math.h>
 #include <ctype.h>
-#include <setjmp.h>
-#include "../game/lift.h"
-#include "../rig/pc.h"
+#include <sys/stat.h>
 #include "font8x16.h"
-#include "client.h"
+#include "platform.h"
 
 
-/* ---------------- the games ---------------- */
+/* ---------------- the games (engine/games.c) ---------------- */
 typedef struct {
-    const char *id, *title, *exe;
-    const Lifted *lifted; const int *nlifted;
-    uint16_t code_para, data_para;
+    const GameModule *m;
     char dir[1024];                     /* where its files were found, "" if not */
 } Game;
 
-static Game games[] = {
-    { "mm1", "Mega Man (1990)", "MM.EXE", mm1_lifted, &mm1_nlifted, 0x0FFA, 0x0FFA, "" },
-    { "mm3", "Mega Man 3: The Robots are Revolting (1992)", "MM3.EXE", mm3_lifted, &mm3_nlifted, 0x0000, 0x0000, "" },
-};
+static Game games[] = { { &mm1_module, "" }, { &mm3_module, "" } };
 #define NGAMES (int)(sizeof games / sizeof games[0])
 
 static int file_exists(const char *path)
@@ -59,19 +55,17 @@ static int file_exists(const char *path)
     return f != NULL;
 }
 
+static int dir_exists(const char *path)
+{
+    struct stat st;
+    return stat(path, &st) == 0 && (st.st_mode & S_IFDIR);
+}
+
 /* a folder holds a game if its EXE is there (any letter case the file system gives us) */
 static int try_dir(Game *g, const char *dir)
 {
-    char p[1100];
-    snprintf(p, sizeof p, "%s/%s", dir, g->exe);
-    if (!file_exists(p)) {
-        char low[16]; size_t i;
-        for (i = 0; g->exe[i] && i < sizeof low - 1; i++) low[i] = (char)tolower((unsigned char)g->exe[i]);
-        low[i] = 0;
-        snprintf(p, sizeof p, "%s/%s", dir, low);
-        if (!file_exists(p)) return 0;
-    }
-    snprintf(g->dir, sizeof g->dir, "%s", dir);
+    if (strlen(dir) >= sizeof g->dir || !eng_game_in(g->m, dir)) return 0;
+    memcpy(g->dir, dir, strlen(dir) + 1);
     return 1;
 }
 
@@ -96,7 +90,7 @@ static void find_games(int argc, char **argv)
         for (int r = 0; r < 5 && !found; r++) {
             if (r >= 3 && !roots[r][0]) continue;
             char d[1100];
-            snprintf(d, sizeof d, r >= 3 ? "%s%s" : "%sgamefiles/%s", roots[r], g->id);
+            snprintf(d, sizeof d, r >= 3 ? "%s%s" : "%sgamefiles/%s", roots[r], g->m->id);
             found = try_dir(g, d);
         }
     }
@@ -244,7 +238,7 @@ static void pad_set(int b, int down)
 {
     if (pad_held[b] == down) return;
     pad_held[b] = down;
-    key_event(down ? pad_key[b] : pad_key[b] | 0x80);
+    eng_key(down ? pad_key[b] : pad_key[b] | 0x80);
     sc_down[pad_key[b]] = (uint8_t)down;
 }
 
@@ -254,7 +248,7 @@ static void joystick_update(void)
 {
     int h[PAD_N];
     for (int b = 0; b < PAD_N; b++) h[b] = pad_held[b] || key_held[b];
-    pc_joystick(h[PAD_RIGHT] - h[PAD_LEFT], h[PAD_DOWN] - h[PAD_UP], h[PAD_FIRE], h[PAD_JUMP]);
+    eng_joystick(h[PAD_RIGHT] - h[PAD_LEFT], h[PAD_DOWN] - h[PAD_UP], h[PAD_FIRE], h[PAD_JUMP]);
 }
 
 static void key_track(uint8_t code)
@@ -267,7 +261,7 @@ static int touch_held[PAD_N];           /* the on-screen controls */
 /* a key press or release for the game, from the keyboard or a script */
 static void game_key(uint8_t code)
 {
-    key_event(code);
+    eng_key(code);
     key_track(code);
     sc_down[code & 0x7F] = !(code & 0x80);
 }
@@ -275,7 +269,7 @@ static void game_key(uint8_t code)
 /* the settings open: the game lets go of everything held */
 static void release_all(void)
 {
-    for (int c = 1; c < 128; c++) if (sc_down[c]) key_event((uint8_t)(c | 0x80));
+    for (int c = 1; c < 128; c++) if (sc_down[c]) eng_key((uint8_t)(c | 0x80));
     memset(sc_down, 0, sizeof sc_down);
     memset(pad_held, 0, sizeof pad_held);
     memset(key_held, 0, sizeof key_held);
@@ -332,18 +326,30 @@ static void pad_open(void)
  *   reverb = off      off, low, medium, high
  *   bass = 0          1 = bass boost
  *   bandlimit = 1     0 = the plain square, edges on whole samples (as before)
+ *   vol_shots = 100   the volume of each kind of sound, 0 to 100: shots, hits, blasts, items,
+ *                     menus, other (engine/games.c)
+ *   music = 0         1 = custom music: the tracks [music] maps
+ *   music_volume = 70
+ *   music_duck = 100  the music's level while an effect sounds, percent (100: no ducking)
+ *   music_mute_jingles = 0   1 = the game's jingles (death, boss beaten) silent under a track
+ *   music_fade = 1000 the fade between tracks, ms
+ *   [music]           tracks for the screens (README, "Custom music"; engine/context.c)
+ *   folder = music    where the tracks are (default: music/ next to the program, in the
+ *                     current folder or in gamefiles/)
+ *   mm3.stage.sewer = sewer.ogg@12.5
  */
 static uint8_t key_map[SDL_NUM_SCANCODES];      /* SDL key -> game scancode, 0 = the usual */
 static int pad_back_free = 1;           /* Back opens the settings unless [pad] gives it a control */
 
-const ClientSettings cfg_defaults = {
-    DISPLAY_DEFAULT, 0, 0, FILTER_OFF, LOOK_DEFAULT, 100, 1,
-    10, 0, 0, 0, REVERB_OFF, 0, 1,
-};
-ClientSettings cfg_now = {
-    DISPLAY_DEFAULT, 0, 0, FILTER_OFF, LOOK_DEFAULT, 100, 1,
-    10, 0, 0, 0, REVERB_OFF, 0, 1,
-};
+#define CFG_DEFAULTS { \
+    .display = DISPLAY_DEFAULT, .square = 0, .fullscreen = 0, .filter = FILTER_OFF, .look = LOOK_DEFAULT, \
+    .brightness = 100, .opengl = 1, \
+    .volume = 10, .speaker = 0, .soft = 0, .stereo = 0, .reverb = REVERB_OFF, .bass = 0, .bandlimit = 1, \
+    .kind_volume = { 100, 100, 100, 100, 100, 100 }, \
+    .music = 0, .music_volume = 70, .music_duck = 100, .music_mute_jingles = 0, .music_fade_ms = 1000, \
+}
+const ClientSettings cfg_defaults = CFG_DEFAULTS;
+ClientSettings cfg_now = CFG_DEFAULTS;
 const char *const cfg_filter_names[FILTER_COUNT] = { "Off", "LCD", "CRT", "CRT curved", "Scanlines", "Smooth (xBR)" };
 const char *const cfg_look_names[LOOK_COUNT] = { "Default", "Vivid", "Warm", "Cool", "Cinematic", "Muted" };
 const char *const cfg_display_names[DISPLAY_COUNT] = { "Default", "Stretch", "Integer" };
@@ -354,6 +360,9 @@ static const char *const cfg_look_keys[LOOK_COUNT] = { "default", "vivid", "warm
 static const char *const cfg_display_keys[DISPLAY_COUNT] = { "default", "stretch", "integer" };
 static const char *const cfg_reverb_keys[REVERB_COUNT] = { "off", "low", "medium", "high" };
 static char cfg_path[1100];             /* the ini read, and written by the settings menu */
+static char music_dir[1024];            /* [music] folder, "" if not given */
+static char music_lines[256][2][300];   /* [music] key = value */
+static int n_music_lines;
 
 static char *trim(char *t)
 {
@@ -361,6 +370,14 @@ static char *trim(char *t)
     char *e = t + strlen(t);
     while (e > t && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r' || e[-1] == '\n')) *--e = 0;
     return t;
+}
+
+/* a comment after a value (" ; ..." or " # ...") cut off */
+static char *uncomment(char *v)
+{
+    for (char *c = v; *c; c++)
+        if ((*c == ';' || *c == '#') && c > v && (c[-1] == ' ' || c[-1] == '\t')) { *c = 0; return trim(v); }
+    return v;
 }
 
 static int control_index(const char *name)
@@ -410,6 +427,7 @@ static void config_load(void)
         if (!eq) continue;
         *eq = 0;
         char *k = trim(t), *v = trim(eq + 1);
+        v = uncomment(v);
         if (!SDL_strcasecmp(sect, "keys")) {
             int c = control_index(k);
             SDL_Scancode sc = SDL_GetScancodeFromName(v);
@@ -441,6 +459,23 @@ static void config_load(void)
             if (!SDL_strcasecmp(k, "reverb")) s->reverb = cfg_pick(v, cfg_reverb_keys, REVERB_COUNT, 0);
             if (!SDL_strcasecmp(k, "bass")) s->bass = atoi(v) != 0;
             if (!SDL_strcasecmp(k, "bandlimit")) s->bandlimit = atoi(v) != 0;
+            for (int i = 0; i < ENG_KINDS; i++) {
+                char name[32];
+                snprintf(name, sizeof name, "vol_%s", eng_kind_keys[i]);
+                if (!SDL_strcasecmp(k, name)) s->kind_volume[i] = cfg_clamp(atoi(v), 0, 100);
+            }
+            if (!SDL_strcasecmp(k, "music")) s->music = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "music_volume")) s->music_volume = cfg_clamp(atoi(v), 0, 100);
+            if (!SDL_strcasecmp(k, "music_duck")) s->music_duck = cfg_clamp(atoi(v), 0, 100);
+            if (!SDL_strcasecmp(k, "music_mute_jingles")) s->music_mute_jingles = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "music_fade")) s->music_fade_ms = cfg_clamp(atoi(v), 0, 10000);
+        } else if (!SDL_strcasecmp(sect, "music")) {
+            if (!SDL_strcasecmp(k, "folder")) snprintf(music_dir, sizeof music_dir, "%s", v);
+            else if (n_music_lines < 256) {     /* mapped after music.ini (music_find) */
+                snprintf(music_lines[n_music_lines][0], 64, "%s", k);
+                snprintf(music_lines[n_music_lines][1], 300, "%s", v);
+                n_music_lines++;
+            }
         }
     }
     fclose(f);
@@ -469,6 +504,16 @@ static int cfg_keys(CfgKey *k)
     CFG_PUT("sound", "stereo", "%d", s->stereo);
     CFG_PUT("sound", "reverb", "%s", cfg_reverb_keys[cfg_clamp(s->reverb, 0, REVERB_COUNT - 1)]);
     CFG_PUT("sound", "bass", "%d", s->bass);
+    for (int i = 0; i < ENG_KINDS; i++) {
+        static char names[ENG_KINDS][24];
+        snprintf(names[i], sizeof names[i], "vol_%s", eng_kind_keys[i]);
+        CFG_PUT("sound", names[i], "%d", s->kind_volume[i]);
+    }
+    CFG_PUT("sound", "music", "%d", s->music);
+    CFG_PUT("sound", "music_volume", "%d", s->music_volume);
+    CFG_PUT("sound", "music_duck", "%d", s->music_duck);
+    CFG_PUT("sound", "music_mute_jingles", "%d", s->music_mute_jingles);
+    CFG_PUT("sound", "music_fade", "%d", s->music_fade_ms);
 #undef CFG_PUT
     return n;
 }
@@ -478,7 +523,7 @@ static int cfg_keys(CfgKey *k)
    (comments, [keys], [pad], other settings) stays as it was */
 void cfg_save(void)
 {
-    CfgKey keys[16];
+    CfgKey keys[48];
     int nk = cfg_keys(keys);
     static char lines[512][256];
     int nl = 0;
@@ -542,6 +587,58 @@ void cfg_save(void)
             if (!keys[j].done && !strcmp(keys[j].sect, keys[k].sect)) { fprintf(o, "%s = %s\n", keys[j].key, keys[j].val); keys[j].done = 1; }
     }
     fclose(o);
+}
+
+/* where the custom music is: [music] folder (relative to the ini's folder if not absolute), else
+   music/ next to the program, in the current folder, or in gamefiles/ there (Android: the app's
+   own files/music, where the folder picker copies a music folder it finds) */
+static void music_load_map(const char *dir)
+{
+    eng_music_folder(dir);
+    eng_music_clear_map();
+    /* music.ini in the folder: key = value lines (as in [music]); the ini's own [music] wins */
+    char p[1300];
+    snprintf(p, sizeof p, "%s/music.ini", dir);
+    FILE *f = fopen(p, "r");
+    if (f) {
+        char line[512];
+        while (fgets(line, sizeof line, f)) {
+            char *t = trim(line), *eq = strchr(t, '=');
+            if (*t == '#' || *t == ';' || *t == '[' || !eq) continue;
+            *eq = 0;
+            eng_music_map(trim(t), uncomment(trim(eq + 1)));
+        }
+        fclose(f);
+    }
+    for (int i = 0; i < n_music_lines; i++) eng_music_map(music_lines[i][0], music_lines[i][1]);
+}
+
+static void music_find(void)
+{
+    char d[1200];
+    if (music_dir[0]) {
+        const char *slash = strrchr(cfg_path, '/');
+        if (music_dir[0] == '/' || (music_dir[0] && music_dir[1] == ':') || !slash) snprintf(d, sizeof d, "%s", music_dir);
+        else snprintf(d, sizeof d, "%.*s/%s", (int)(slash - cfg_path), cfg_path, music_dir);
+        music_load_map(d);
+        return;
+    }
+#ifdef __ANDROID__
+    const char *in = SDL_AndroidGetInternalStoragePath();
+    snprintf(d, sizeof d, "%s/music", in ? in : ".");
+    music_load_map(d);
+#else
+    char *base = SDL_GetBasePath();
+    const char *tries[] = { "%smusic", "music", "%sgamefiles/music", "gamefiles/music", "../music" };
+    snprintf(d, sizeof d, "music");
+    for (int i = 0; i < 5; i++) {
+        char t[1200];
+        snprintf(t, sizeof t, tries[i], base ? base : "");
+        if (dir_exists(t)) { memcpy(d, t, sizeof d); break; }
+    }
+    SDL_free(base);
+    music_load_map(d);
+#endif
 }
 
 static SDL_Window *win;
@@ -738,7 +835,7 @@ static void draw_menu(int sel)
     menu_put(5, 20, "Mega Man for DOS, both games, one program", 0x07);
     for (int k = 0; k < NGAMES; k++) {
         char line[128];
-        snprintf(line, sizeof line, " %-46s ", games[k].title);
+        snprintf(line, sizeof line, " %-46s ", games[k].m->title);
         menu_put(9 + k * 2, 15, line, k == sel ? 0x70 : 0x07);
         menu_put(9 + k * 2, 64, games[k].dir[0] ? "" : "(not found)", 0x08);
     }
@@ -772,21 +869,12 @@ static void draw_menu(int sel)
 /* ---------------- running a game ---------------- */
 static Game *cur;
 
+static void game_frame(void);
+static const EngineHost host = { game_frame };
+
 static int start_game(Game *g)
 {
-    char exe[1100];
-    snprintf(exe, sizeof exe, "%s/%s", g->dir, g->exe);
-    if (!file_exists(exe)) {
-        char low[16]; size_t i;
-        for (i = 0; g->exe[i] && i < sizeof low - 1; i++) low[i] = (char)tolower((unsigned char)g->exe[i]);
-        low[i] = 0;
-        snprintf(exe, sizeof exe, "%s/%s", g->dir, low);
-    }
-    pc_init(g->dir);
-    if (pc_load(exe) || pc_unpack() < 0) { fprintf(stderr, "cannot load %s\n", exe); return 0; }
-    lift_init(g->lifted, *g->nlifted, g->code_para, g->data_para, 1, 0, 0);
-    pc_speaker = aud_event;
-    aud_reset(pc_time_us());
+    if (!eng_start(g->m, g->dir, &host)) return 0;
     memset(pad_held, 0, sizeof pad_held);
     memset(key_held, 0, sizeof key_held);
     memset(sc_down, 0, sizeof sc_down);
@@ -807,12 +895,11 @@ static void menu_activate(int k)
 /* ---------------- the frame loop ----------------
  * While a game runs, the machine calls game_frame() at the end of every frame, wherever the
  * game is (deep in converted C that never returns to us, too). It shows the frame, plays its
- * sound, takes input and keeps 60 frames a second; leaving the game unwinds with longjmp.
+ * sound, takes input and keeps 60 frames a second; leaving the game unwinds (eng_leave).
  * While the settings are open, game_frame() keeps showing the same frame: the game waits. */
 static int sel, quit;
 static long max_frames, frame;
 static const char *shot;
-static jmp_buf leave;                   /* back to main's loop from inside a game */
 static Uint64 freq, next;
 static int stick_x, stick_y;            /* the left stick in the settings: -1, 0, 1 */
 
@@ -950,10 +1037,10 @@ static void handle_events(void)
 /* draw the game list or the game's screen, then wait for the next 60th of a second */
 static void present(void)
 {
-    int text = !cur || pc_video_mode() <= 3 || pc_video_mode() == 7;
+    int text = !cur || eng_image_text_mode();
     if (!cur) draw_menu(sel);
-    else if (text) draw_text(pc_mem() + 0xB8000);
-    else pc_render(gfx_rgb);
+    else if (text) draw_text(eng_image_text());
+    else eng_image_picture(gfx_rgb);
     if (text) scr_picture(text_rgb, 640, 400);
     else scr_picture(gfx_rgb, 320, 200);
     touch_draw(cur != NULL);
@@ -973,16 +1060,16 @@ static void present(void)
 /* a frame of the game has ended */
 static void game_frame(void)
 {
-    aud_flush(pc_time_us());
+    aud_flush();
     present();
     handle_events();
     while (smenu_is_open() && cur && !quit) {   /* the settings are open: the game waits */
         present();
         handle_events();
     }
-    if (!cur || quit) longjmp(leave, 1);
+    if (!cur || quit) eng_leave();
     for (int i = 0; i < nscript; i++)
-        if (script[i].frame == (long)pc_frame()) {
+        if (script[i].frame == (long)eng_clock_frame()) {
             if (script[i].code == SCRIPT_MENU) toggle_settings();
             else game_key(script[i].code);
         }
@@ -995,17 +1082,20 @@ int main(int argc, char **argv)
         fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return 1;
     }
-    const char *ini = NULL, *wav = NULL;
+    const char *ini = NULL, *wav = NULL, *log_ctx = NULL;
     for (int i = 1; i + 1 < argc; i++) {
         if (!strcmp(argv[i], "--frames")) max_frames = atol(argv[i + 1]);
         if (!strcmp(argv[i], "--shot")) shot = argv[i + 1];
         if (!strcmp(argv[i], "--script")) load_script(argv[i + 1]);
         if (!strcmp(argv[i], "--ini")) ini = argv[i + 1];
         if (!strcmp(argv[i], "--wav")) wav = argv[i + 1];
+        if (!strcmp(argv[i], "--log-context")) log_ctx = argv[i + 1];
     }
     find_games(argc, argv);
     cfg_find(ini);
     config_load();
+    music_find();
+    if (log_ctx) eng_log_context(log_ctx);
     Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
 #ifndef __ANDROID__
     if (cfg_now.fullscreen) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
@@ -1029,36 +1119,35 @@ int main(int argc, char **argv)
 #endif
     /* a game named on the command line (mm1 or mm3) starts right away */
     for (int i = 1; i < argc; i++) for (int k = 0; k < NGAMES; k++)
-        if (!strcmp(argv[i], games[k].id) && games[k].dir[0]) { sel = k; start_game(&games[k]); }
+        if (!strcmp(argv[i], games[k].m->id) && games[k].dir[0]) { sel = k; start_game(&games[k]); }
 
     freq = SDL_GetPerformanceFrequency();
     next = SDL_GetPerformanceCounter();
-    pc_on_frame = game_frame;
-    lift_on_exit(&leave);
     while (!quit) {
         if (cur) {
-            if (!setjmp(leave)) {
-                for (int i = 0; i < nscript; i++)
-                    if (script[i].frame == 0) {
-                        if (script[i].code == SCRIPT_MENU) toggle_settings();
-                        else game_key(script[i].code);
-                    }
-                while (pc_run_frame()) {}
-            }
+            for (int i = 0; i < nscript; i++)
+                if (script[i].frame == 0) {
+                    if (script[i].code == SCRIPT_MENU) toggle_settings();
+                    else game_key(script[i].code);
+                }
+            eng_run();
             cur = NULL;                 /* back to the list from the settings, quit, or the game went back to DOS */
             continue;
         }
 #ifdef __ANDROID__
-        if (folder_poll(argc, argv))
+        if (folder_poll(argc, argv)) {
+            music_find();               /* a music folder may have come with the games */
             for (int k = 0; k < NGAMES; k++) if (games[k].dir[0]) { sel = k; break; }
+        }
 #endif
         present();
         handle_events();
     }
     smenu_close();                      /* saves changed settings */
-    if (max_frames) printf("frames %ld, speaker changes %ld\n", frame, aud_changes);
+    if (max_frames) printf("frames %ld, speaker changes %ld\n", frame, eng_audio_changes);
     if (pad) SDL_GameControllerClose(pad);
     aud_close();
+    eng_log_close();
     scr_close();
     SDL_Quit();
     return 0;
