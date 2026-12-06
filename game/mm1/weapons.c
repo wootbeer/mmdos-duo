@@ -48,7 +48,7 @@ static void vid_map_tile(uint8_t t, uint8_t k, uint16_t col, uint16_t row, uint1
     cx = col; dx = row; di = i;
     uint16_t scx = cx, sdx = dx, sdi = di, ssi = si, sds = ds, ses = es;
     al = k; ah = t; di = col; bx = row;
-    call_far(M16(SEG_CODE0, 0x1386), V16(0x1384), 0);
+    call_far(M16(SEG_CODE0, drv_map_tile + 2), V16(drv_map_tile), 0);
     es = ses; ds = sds; si = ssi; di = sdi; dx = sdx; cx = scx;
 }
 

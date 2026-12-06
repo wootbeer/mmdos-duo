@@ -17,11 +17,6 @@
 #define TILE_TABLES     0x400           /* the tile kinds, flags, damage and attributes (Mm1Tiles) */
 #define OVERLAY_SIZE    0x4000
 #define OVL_FRAMES      0x32            /* the overlay's frames, after its header */
-/* the video driver's table (vdrv.h) */
-#define DRV_LOAD_TILE   0x1380
-#define DRV_LOAD_MASK   0x1382
-#define DRV_MAP_TILE    0x1384          /* far */
-#define DRV_BAR         0x138C          /* far */
 
 /* the overlay's header (2FB0:0000): its entry points, then the game's far pointers it calls */
 GAME_VIEW_BEGIN
@@ -54,7 +49,7 @@ static int open_stage_file(const char *ext)
     return 1;
 }
 
-/* the driver loads a tile or its mask (DRV_LOAD_TILE, DRV_LOAD_MASK) from file_buf to at:
+/* the driver loads a tile or its mask (drv_load_tile, drv_load_mask) from file_buf to at:
    where the next one goes. The other registers are what unpacking left */
 static uint16_t vid_load_tile(uint16_t slot, uint16_t at)
 {
@@ -67,7 +62,7 @@ static uint16_t vid_load_tile(uint16_t slot, uint16_t at)
    to the video driver, then 400h bytes of tile tables. 0, or the error letter (exit_code) */
 int mm1_load_blocks(uint16_t seg, uint16_t name)
 {
-    static const struct { uint16_t size, slot; } parts[2] = { { BLK_TILE, DRV_LOAD_TILE }, { BLK_MASK, DRV_LOAD_MASK } };
+    static const struct { uint16_t size, slot; } parts[2] = { { BLK_TILE, drv_load_tile }, { BLK_MASK, drv_load_mask } };
     file_name_seg = seg; file_name_off = name;
     if (!mm1_dos_open(seg, name)) return exit_code = 'O';
     file_handle = ax;
@@ -174,8 +169,8 @@ int mm1_load_stage(void)
     h->map = (Mm1FarPtr){ MAP_AT, SEG_DATA0 };
     h->data = (Mm1FarPtr){ 0, SEG_DATA0 };
     h->queue = (Mm1FarPtr){ 0x34DB, SEG_CODE0 };
-    h->bar = (Mm1FarPtr){ V16(DRV_BAR), V16(DRV_BAR + 2) };
-    h->tile = (Mm1FarPtr){ V16(DRV_MAP_TILE), V16(DRV_MAP_TILE + 2) };
+    h->bar = (Mm1FarPtr){ V16(drv_bar), V16(drv_bar + 2) };
+    h->tile = (Mm1FarPtr){ V16(drv_map_tile), V16(drv_map_tile + 2) };
     h->move_x = (Mm1FarPtr){ 0x388A, SEG_CODE0 };
     h->move_y = (Mm1FarPtr){ 0x39A1, SEG_CODE0 };
     h->collide = (Mm1FarPtr){ 0x44B5, SEG_CODE0 };

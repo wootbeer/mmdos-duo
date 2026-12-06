@@ -77,20 +77,6 @@
 #define sprq_b_end      (mm1_sprq()->front_end) /* list from SPRQ_B */
 #define sprq_one_used   (mm1_sprq()->one_used)  /* the slot at SPRQ_ONE */
 
-/* the video routines installed for the card chosen (near unless noted) */
-#define VID_READ_TILES  V16(0x1380)
-#define VID_READ_TILES2 V16(0x1382)
-#define VID_DRAW_TILE   V16(0x1384)     /* far, segment at 1386 */
-#define VID_SCROLL      V16(0x138A)
-#define VID_DRAW_BAR    V16(0x138C)     /* far, segment at 138E */
-#define VID_DRAW_SPRITE V16(0x1390)
-#define VID_PRESENT     V16(0x1392)
-#define VID_WAIT        V16(0x1394)
-#define VID_CHAR        V16(0x1396)
-#define VID_BAR_TEXT    V16(0x1398)
-#define VID_SHOW_STAGE  V16(0x139A)
-#define VID_CLEAR       V16(0x139C)
-#define VID_FLIP        V16(0x139E)
 /* the stage overlay's entry points (far, segment 2FB0 after each) */
 #define STAGE_START     0x13A2          /* returns the start column in ax, row in bx */
 #define STAGE_BREAK     0x13A6          /* can weapon ax break a block? cf */

@@ -82,11 +82,10 @@ Quirks the tap must see
   straight onto the screen stay until something overwrites them.
 - **The game patches the driver table** (MM3: `player_dying` and the CGA scroll write 5E13-5E2E,
   RIG_WRITERS); hook the calls where the game makes them, not only at init.
-- **MM3 names to fix**: `level_objects.h`'s `drv_draw_map` (5E15) is `DRV_SCROLL`, `drv_present`
-  (5E1B) `DRV_WAIT_RETRACES`, `drv_scroll` (5E1D) `DRV_SHOW_PAGE`, `drv_message` (5E27)
-  `DRV_DRAW_SPRITE_SHOWN`, `drv_palette` (5E29) `DRV_DRAW_SCREEN`. And MM1's `stage_play.h` names the
-  table differently from `vdrv.h` (`VID_PRESENT` 1392 is `drv_show`, `VID_WAIT` 1394
-  `drv_anim_tiles`, `VID_SHOW_STAGE` 139A `drv_redraw`, `VID_FLIP` 139E `drv_present`).
+- **The table's names**: one set a game, with each entry's registers: MM1's `drv_*` in `mm1.h`
+  (offsets in the code segment, called as `call_asm(V16(drv_show))`), MM3's `DRV_*` in `mm3.h`
+  (indices, called as `call_asm(drv_entry(DRV_SHOW_PAGE))`), in the order of the drivers' entry
+  tables.
 - **Waits**: MM3 waits n retraces through `DRV_WAIT_RETRACES` 5E1B (READY blinking: 6-7 a game
   frame); EGA `show` waits for the retrace; CGA does not by default (MM3's F option, `VF_WAIT_RETRACE`, adds a wait), so CGA's speed is the CPU's (in the
   rig: the cost tables). See Measurements in ENGINE.md.

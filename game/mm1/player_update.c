@@ -19,14 +19,14 @@ typedef struct { uint8_t input; int8_t pull; uint16_t state; } PlayerCtl;
 static void vid_scroll(uint16_t x, uint16_t y)
 {
     bx = x; cx = y;
-    call_asm(VID_SCROLL);
+    call_asm(V16(drv_scroll));
 }
 
 /* the driver draws an energy bar: column, units, colour */
 static void vid_draw_bar(uint16_t column, uint8_t units, uint8_t colour)
 {
     di = column; ch = units; cl = colour;
-    call_far(V16(0x138E), VID_DRAW_BAR, 0);
+    call_far(V16(drv_bar + 2), V16(drv_bar), 0);
 }
 
 /* The registers the original has when it calls the driver and the overlay, beyond their
@@ -63,13 +63,13 @@ static int stage_screen_change(void)
     if (!(al & SCREEN_CHANGING)) return 0;
     uint16_t sax = ax, sdx = dx;
     if (al & SCREEN_MOVES_PLAYER) { move_dx = bx; move_dy = cx; }
-    call_asm(VID_SCROLL);
+    call_asm(V16(drv_scroll));
     bx = sdx; ax = sax;
     if (ah) {                                       /* a new row of tiles to draw */
         uint16_t sds = ds, ses = es, ssi = si;
         cx = SEG_STAGE_BUF;
         es = cx;
-        call_far(V16(0x1386), VID_DRAW_TILE, 0);
+        call_far(V16(drv_map_tile + 2), V16(drv_map_tile), 0);
         ds = sds; es = ses; si = ssi;
     }
     return 1;

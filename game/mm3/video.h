@@ -2,7 +2,7 @@
  * lists that feed them (sprite_list.c).
  *
  * The game picks a driver from the setup screen (the table at 5054: CGA, EGA, Tandy). Its init
- * fills the table of near routine offsets at 5E09 (drv_*) that the game calls through. Each
+ * fills the table of near routine offsets at 5E09 (DRV_*, mm3.h) that the game calls through. Each
  * driver's routines are plain C (docs/CONVERTING.md, "Plain C"): a function per operation, with
  * parameters and results, gathered in an Mm3VideoDriver (mm3_video_ega, mm3_video_cga,
  * mm3_video_tandy); the @lift functions are the routines as register code reaches them through
@@ -129,16 +129,7 @@ static inline uint16_t sprite_off(const Mm3Sprite *s) { return (uint16_t)((const
 static inline Mm3FrameSprite *frame_sprite(uint16_t frame) { return (Mm3FrameSprite *)VPTR(frame + 8); }
 static inline Mm3SpriteImage *sprite_image(uint16_t seg, uint16_t off) { return (Mm3SpriteImage *)&cpu.memory[LIN(seg, off)]; }
 
-/* ---- the game's table of the driver's routines (5E09) ---- */
-#define DRIVER_TABLE    0x5E09
-enum {
-    DRV_PUT_ROW, DRV_CONVERT_SPRITES, DRV_STORE_TILE, DRV_STORE_TILE_MASK, DRV_DRAW_MAP_TILE,
-    DRV_DRAW_TILE, DRV_SCROLL, DRV_DRAW_BAR, DRV_DRAW_SPRITE, DRV_WAIT_RETRACES, DRV_SHOW_PAGE,
-    DRV_ANIMATE_TILES, DRV_CLEAR_PAGE, DRV_DRAW_TILE_SHOWN, DRV_DRAW_BAR_SHOWN,
-    DRV_DRAW_SPRITE_SHOWN, DRV_DRAW_SCREEN, DRV_SPARE, DRV_FREE_MEMORY,
-    DRV_ENTRIES                         /* 19 */
-};
-#define drv_entry(i)    V16(DRIVER_TABLE + 2 * (i))
+/* the game's table of the driver's routines (DRIVER_TABLE, DRV_*, drv_entry): mm3.h */
 
 /* ---- the loaders' state (level_files.c) ---- */
 #define LOAD_BUF        0x53C4          /* a block of graphics as read from the file */

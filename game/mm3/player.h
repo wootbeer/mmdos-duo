@@ -112,11 +112,7 @@ enum { ITEM_LIFE = 1, ITEM_TANK, ITEM_HEALTH_BIG, ITEM_HEALTH, ITEM_ENERGY_BIG, 
 #define BAR_HEALTH      0x0BD2
 #define BAR_WEAPON      0x0BD4
 
-/* ---- register code of other parts, called through call_asm and the video driver ---- */
-#define VID_DRAW_TILE   0x5E11          /* ah = tile, di = column, bx = row */
-#define VID_SCROLL      0x5E15          /* bx = x, cx = y */
-#define VID_DRAW_BAR    0x5E17          /* di = column, ch = units, cl = colour */
-static inline void call_vector(uint16_t at) { call_asm(V16(at)); }
+/* ---- register code of other parts, called through call_asm (the video driver: DRV_*, mm3.h) ---- */
 #define ASM_BREAKS_BLOCK 0x80F0         /* ax = weapon: cf = it breaks the block at di */
 #define ASM_HIT_TILE    0x8121          /* after the player's frame */
 #define ASM_OBJ_SET_BOX 0x8143          /* si = object, di = frame */

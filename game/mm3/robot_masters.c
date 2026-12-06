@@ -30,7 +30,7 @@
 static void boss_bar(const Mm3Obj *o, uint8_t style)
 {
     di = BOSS_BAR; ch = o->health; cl = style;
-    call_vector(VID_DRAW_BAR);
+    call_asm(drv_entry(DRV_DRAW_BAR));
 }
 
 /* the box from frame anim and draw it, unless it blinks after a hit; then its energy bar */

@@ -1,8 +1,8 @@
 /* vdrv.h - Mega Man's three video drivers (EGA, Tandy, CGA: vdrv_*.c) and the picture and
  * sprite file loaders that feed them (asset_load.c).
  *
- * The game calls the driver through a table of routine offsets in the code segment (drv_*) that
- * the driver's init routine fills in. Each driver's routines are plain C (docs/CONVERTING.md,
+ * The game calls the driver through a table of routine offsets in the code segment (drv_*, mm1.h)
+ * that the driver's init routine fills in. Each driver's routines are plain C (docs/CONVERTING.md,
  * "Plain C"): a function per operation, with parameters and results, gathered in an
  * Mm1VideoDriver (mm1_vdrv_ega, mm1_vdrv_cga, mm1_vdrv_tandy); the @lift functions are the
  * routines as register code reaches them through that table, and leave every register as the
@@ -51,25 +51,7 @@
 #define load_rows_w     V16(0x12EF)
 #define load_cols_w     V16(0x12F1)
 
-/* the driver: offsets of its routines (the far ones have their segment after) */
-#define drv_load_row    0x137C          /* a picture row from file_buf to the screen */
-#define drv_prep_sprite 0x137E          /* a sprite just loaded into the driver's format */
-#define drv_load_tile   0x1380          /* a tile from file_buf */
-#define drv_load_mask   0x1382          /* a tile's mask from file_buf */
-#define drv_map_tile    0x1384          /* far: draw one map tile into the back page */
-#define drv_draw_tile   0x1388          /* tile ah at di in the back page */
-#define drv_scroll      0x138A
-#define drv_bar         0x138C          /* far: an energy bar */
-#define drv_sprite      0x1390
-#define drv_show        0x1392          /* show the page */
-#define drv_anim_tiles  0x1394
-#define drv_screen_tile 0x1396          /* a tile straight to the screen */
-#define drv_screen_bar  0x1398          /* an energy bar straight to the screen */
-#define drv_redraw      0x139A          /* draw the whole map view */
-#define drv_clear       0x139C
-#define drv_present     0x139E          /* copy the page to the screen */
-#define drv_free        0x13A0          /* free the driver's memory */
-#define VDRV_ENTRIES    17              /* the table's entries, in the order above */
+/* the driver's table of routines (drv_*, VDRV_ENTRIES): mm1.h */
 extern const uint16_t vdrv_slots[VDRV_ENTRIES];         /* drv_load_row ... drv_free */
 #define buf_seg(i)      V16(0x13B6 + 2 * (i))  /* Tandy and CGA: the memory they allocated */
 #define vid_row(r)      V16((uint16_t)(0x13C8 + 2 * (r)))   /* offset of screen row r (208 rows) in a page */

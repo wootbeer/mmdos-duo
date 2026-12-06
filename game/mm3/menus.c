@@ -131,7 +131,7 @@ static void select_sprite(uint16_t x, uint16_t y, uint16_t anim, uint8_t mode)
    chosen one big in the middle; then show it */
 static void select_draw(void)
 {
-    call_vector(VID_CLEAR);
+    call_asm(drv_entry(DRV_CLEAR_PAGE));
     for (uint16_t x = 0x23; x < 0x140; x += 0x32)
         for (uint16_t y = 0x14; y < 0xC8; y += 0x20)
             select_sprite(x, y, ANIM_SELECT_BACK, DRAW_BACK);
@@ -230,7 +230,7 @@ static const uint8_t menu_weapon_keys[7] = { SC_P, SC_B, SC_S, SC_W, SC_O, SC_L,
 static void menu_bar(uint16_t col, uint8_t units, uint8_t colour)
 {
     bx = 0xF4; cx = col; dh = units; dl = colour;
-    call_vector(VID_DRAW_BAR2);
+    call_asm(drv_entry(DRV_DRAW_BAR_SHOWN));
 }
 
 /* draw the menu over the screen: its tiles, the weapon letters, the lives and energy
@@ -242,7 +242,7 @@ static void menu_draw(void)
             ah = V8(MENU_CELLS + r * MENU_COLS + c);
             cx = (uint16_t)(9 + c);
             bx = (uint16_t)(0x40 + 0x20 * r);
-            call_vector(VID_PUT_CELL);
+            call_asm(drv_entry(DRV_DRAW_TILE_SHOWN));
         }
     for (int k = 0; k < 7; k++)             /* P B S W O L T */
         screen_sprite((uint16_t)(0xA0 + 0x10 * k), 0x30, (uint16_t)(ANIM_LETTERS + FRAME_SIZE * k));

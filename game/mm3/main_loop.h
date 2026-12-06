@@ -151,14 +151,6 @@ static inline uint8_t stage_bit(uint16_t s) { return (uint8_t)(1 << (s >> 1)); }
 #define MSG_QUIT        0x2221          /* "Exit to DOS? (Y/N)" */
 #define MSG_PAUSE       0x2233
 
-/* ---- the video driver's entries ---- */
-#define VID_ANIMATE     0x5E1F          /* draw the animated tiles */
-#define VID_CLEAR       0x5E21          /* fill the draw page */
-#define VID_PUT_CELL    0x5E23          /* ah = tile, cx = column, bx = row: straight on the screen */
-#define VID_DRAW_BAR2   0x5E25          /* bx = row, cx = column, dh = units, dl = colour: the same */
-#define VID_PUT_SPRITE  0x5E27          /* cx = x, dx = y, di = frame: the same */
-#define VID_RELEASE     0x5E2D          /* give the driver's memory back to DOS */
-
 /* ---- converted routines called through call_asm. These stay call_asm, not CHARGED or a
    plain call: the main loop, the menus and the stage flow are where the game reaches them,
    so these calls are where the verifier checks each on its own (objects_run, frame_end,
@@ -234,13 +226,13 @@ static inline void sound_asm(uint16_t n)
 static inline void view_scroll_to(uint16_t x, uint16_t y)
 {
     bx = x; cx = y;
-    call_vector(VID_SCROLL);
+    call_asm(drv_entry(DRV_SCROLL));
 }
 /* a sprite drawn straight on the screen at x, y */
 static inline void screen_sprite(uint16_t x, uint16_t y, uint16_t frame)
 {
     cx = x; dx = y; di = frame;
-    call_vector(VID_PUT_SPRITE);
+    call_asm(drv_entry(DRV_DRAW_SPRITE_SHOWN));
 }
 /* a message sprite straight on the screen, in the middle near the top */
 static inline void put_message(uint16_t frame) { screen_sprite(0xA0, 0x30, frame); }
