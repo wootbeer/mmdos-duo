@@ -146,6 +146,16 @@ from main-memory buffers copied to interleaved banks; MM1's Tandy mode 9; the se
   sound gets a free voice), instruments (square, pulse 25%/12.5%, triangle, soft) with note envelopes,
   volume per kind of sound, positional stereo (`sound_at(n, x)` site by site), reverb, chorus, bass.
 - **Music:** the games have none, only effects and jingles; "richer instruments" applies to those.
+- **Custom music (view-only, off by default):** the user assigns their own tracks to each game's
+  screens: title, setup, stage select, each stage (and its boss, Wily's parts), weapon menu, game over,
+  ending. Tracks are files in a `music/` folder next to the game files (OGG Vorbis, MP3, FLAC, WAV;
+  decoded with single-file public-domain decoders such as stb_vorbis and dr_mp3/dr_flac, so no new
+  dependency), mapped in a `[music]` section of the ini (`mm3.stage.sparkman = spark.ogg`), with an
+  optional loop point, fade in/out between screens, and its own volume level. The engine learns which
+  screen is showing from a per-game *context* hook read from the game state (the stage number, the
+  screen being run, a boss being fought), so it never changes play. Options: duck the music under
+  sound effects, and mute the game's own jingles while a track plays. Android: tracks come in with the
+  folder picker. Needs the Phase 1 mixer and the context hooks; it does not wait for the later phases.
 
 ### Timing
 
@@ -260,6 +270,7 @@ Enhancements at a glance (all off by default, all view-only)
 |---|---|---|
 | Screen filters, looks, brightness, display modes | done | |
 | Volume per kind of sound | 1 | table by sound number |
+| Custom music per screen and stage | 1-2 | user's own tracks, ini mapping, loop points, fades, ducking |
 | Smooth (1-pixel) scrolling and sprites | 2 | EGA/CGA move in 4-pixel steps, Tandy 2 |
 | High-refresh interpolation | 2 | |
 | Look independent of the card | 2 | |
