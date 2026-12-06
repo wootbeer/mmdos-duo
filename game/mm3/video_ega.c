@@ -1,811 +1,1076 @@
 /* video_ega.c - Mega Man 3's EGA driver: 320x200 in 16 colours (mode 0Dh) with a 336x224
  * virtual screen, two pages in video memory and the tile graphics past them (A000:6E40).
  * Tiles are drawn with the EGA's latches (write mode 1); sprites and bars plane by plane.
- * With masking on, a copy of each page's background is kept in tiles_seg at the same offsets,
- * and sprites are only drawn where it lets them. */
-#include "video_p1.h"
+ * With masking on, a copy of each page's background is kept in the block at 592A at the same
+ * offsets, and sprites are only drawn where it lets them. Sprites are 5 bytes per 8 pixels
+ * (mask, then the 4 planes), with a copy shifted 4 pixels.
+ *
+ * First what the three drivers share (the animated tiles, the scroll's bookkeeping, DOS memory,
+ * the driver table); then the EGA driver, a plain function per operation (mm3_video_ega at the
+ * end), each followed by the routine for register code. All the routines but 6190 and 65FC are
+ * reached through the game's table, so the wrappers are exact. */
+#include "video.h"
 
-void ega_draw_tile(void);
-void ega_blit_sprite(void);
-void ega_draw_sprite(void);
+/* ======== what the drivers share ======== */
 
-// @lift 6190 near timed
-/* draw an animated tile if its frame is due. al = the tile's attributes, bl = tile, di = where.
-   Attribute 4: animates by anim_clock every 4^(al&3) frames, 2 frames (0,1) or with 8 four (0,1,2,1);
-   8 alone: the frame is anim_frames[al&3]. Draws tile bl + frame through the driver table.
-   si, di, cx kept. (The time: the original's instructions on each path, n) */
-void ega_anim_tile(void)
+const Mm3VideoDriver *mm3_video_driver(void)
 {
-    uint16_t sdi = di, ssi = si, scx = cx;
-    uint8_t attr = al, frame;
-    int n = 5 + 4;                              /* push .. jz, and the pops and ret */
-    if (attr & 4) {
-        n += 4 + ((attr & 3) != 0);
-        frame = anim_clock;
-        for (int k = 0; k < (attr & 3) * 2; k++) {
-            int out = frame & 1;
-            frame >>= 1;
-            if (out) {                          /* not this frame */
-                ah = frame;
-                set_cf(1); set_zf(frame == 0);
-                n += 2;
-                goto done;
-            }
-            n += 3;
-        }
-        n += 2 + ((attr & 8) ? 3 : 0) + ((attr & 8) && (frame & 3) != 3 ? 0 : 2);
-        frame &= (attr & 8) && (frame & 3) != 3 ? 3 : 1;
-        cx = 0;
-    } else if (attr & 8) {
-        n += 2 + 3;
-        si = attr & 3;
-        frame = V8(anim_frames + si);
-    } else {
-        n += 2;
-        set_cf(0); set_zf(1);
-        goto done;
-    }
-    ah = frame + bl;
-    spend(n + 2);
-    n = 0;
-    call_asm(drv_draw_tile);
-done:
-    spend(n);
-    di = sdi; si = ssi; cx = scx;
+    static const Mm3VideoDriver *const all[] = { &mm3_video_ega, &mm3_video_cga, &mm3_video_tandy };
+    for (unsigned i = 0; i < sizeof all / sizeof all[0]; i++)
+        if (drv_entry(DRV_SHOW_PAGE) == all[i]->entries[DRV_SHOW_PAGE]) return all[i];
+    return NULL;
 }
 
-// @lift 61D5 near
-/* 5E09: put a row of 320 pixels from load_buf (a pixel a byte, low 4 bits) on the draw page at
-   load_ptr and move load_ptr a row down. Leaves the buffer's bytes with their nibbles swapped. */
-void ega_put_row(void)
+/* the driver's routines into the game's table (0: an entry the driver leaves as it is) */
+void video_install(const uint16_t *entries)
 {
-    uint16_t sdi = di, scx = cx;
-    uint8_t p[4] = { 0 };
-    es = 0xA000;
-    di = draw_page + load_ptr;
-    si = load_buf;
-    outw(0x3CE, 0xFF08);                        /* all bits */
-    for (int col = 0; col < 40; col++) {
-        for (int k = 0; k < 8; k++, si++) {
-            uint8_t v = V8(si);
-            for (int pl = 0; pl < 4; pl++) p[pl] = p[pl] << 1 | (v >> pl & 1);
-            V8(si) = v >> 4 | v << 4;
-        }
-        for (int pl = 0; pl < 4; pl++) {
-            outw(0x3C4, (0x100 << pl) | 2);      /* map mask: one plane */
-            SET8(es, di, p[pl]);
-        }
-        di++;
-    }
-    outw(0x3C4, 0x0F02);
-    ax = 0x0F02; dx = 0x3C4;
-    bx = p[1] << 8 | p[0];
-    flags_add16(load_ptr, EGA_ROW);
-    load_ptr += EGA_ROW;
-    di = sdi; cx = scx;
+    for (int i = 0; i < DRV_ENTRIES; i++)
+        if (entries[i]) drv_entry(i) = entries[i];
 }
 
-// @lift 6236 near timed
-/* 5E0B: convert sprite graphics loaded at es:load_ptr in place. Each group of a mask byte and
-   8 pixels (a byte each) becomes the mask and 4 plane bytes; load_count groups. Then after a 0
-   byte, each of load_frames frames (load_cols columns of 5 bytes) again shifted 4 pixels right,
-   one column wider. load_ptr ends past it all. (The time: the original's instructions, 104 a
-   group, 60 a column of a frame and some) */
-void ega_convert_sprites(void)
+int video_dos_free(uint16_t seg)
 {
-    spend(19 + 104 * (load_count ? load_count : 0x10000)
-          + (load_frames ? load_frames : 0x10000) * (57 + 60 * (load_cols ? load_cols : 0x10000)));
-    uint16_t ssi = si, sdi = di, scx = cx;
-    uint16_t src = load_ptr, dst = src, n;
-    uint8_t p[4] = { 0 };                       /* dh, dl, bh, bl */
-    n = load_count;
-    do {
-        SET8(es, dst++, M8(es, src++));         /* the mask */
-        for (int k = 0; k < 8; k++) {
-            uint8_t v = M8(es, src++);
-            for (int pl = 0; pl < 4; pl++) p[pl] = p[pl] << 1 | (v >> pl & 1);
-        }
-        for (int pl = 0; pl < 4; pl++) SET8(es, dst++, p[pl]);
-    } while (--n);
-
-    src = load_ptr;
-    SET8(es, dst++, 0);
-    uint16_t frame_size = load_cols * 5;
-    uint8_t left = 0, hi = 0;                   /* left: bits carried into the next column */
-    uint16_t frames = load_frames;
-    do {
-        for (int pl = 0; pl < 5; pl++) {
-            uint16_t cols = load_cols;
-            left = 0;
-            do {
-                uint8_t v = M8(es, src);
-                hi = v >> 4 | left;
-                left = v << 4;
-                SET8(es, dst, hi);
-                dst += 5; src += 5;
-            } while (--cols);
-            SET8(es, dst, left);                /* the extra column */
-            dst = dst - frame_size + 1;
-            src = src - frame_size + 1;
-        }
-        dst += frame_size;
-        src += frame_size;
-        flags_sub16(src, 5);
-        src -= 5;
-    } while (--frames);
-    load_ptr = dst;
-    ax = hi << 8 | left;
-    dx = frame_size;
-    bx = p[2] << 8 | left;
-    si = ssi; di = sdi; cx = scx;
-}
-
-// @lift 62D6 near
-/* 5E0D: store a 16x16 tile from load_buf (a pixel a byte) in the EGA's memory at A6E4:di,
-   32 bytes in each plane; di += 32. The buffer's bytes are left with their nibbles swapped. */
-void ega_store_tile(void)
-{
-    uint16_t ssi = si, scx = cx;
-    uint16_t w = ax;
-    int carry = 0;
-    es = 0xA6E4;
-    si = load_buf;
-    outw(0x3CE, 0xFF08);
-    for (int pl = 0; pl < 4; pl++) {
-        if (pl) {
-            si -= 0x100;
-            di -= 0x20;
-        }
-        outw(0x3C4, (0x100 << pl) | 2);
-        for (int row = 0; row < 16; row++) {
-            for (int k = 0; k < 16; k++, si++) {
-                uint8_t v = V8(si);
-                V8(si) = v >> 1 | v << 7;
-                carry = w >> 15;
-                w = w << 1 | (v & 1);
-            }
-            SET8(es, di++, w >> 8);
-            SET8(es, di++, w);
-        }
-    }
-    outw(0x3C4, 0x0F02);
-    ax = 0x0F02; dx = 0x3C4;
-    set_cf(carry); set_zf(0);                   /* zf from the last inc si */
-    si = ssi; cx = scx;
-}
-
-// @lift 6372 near
-/* 5E0F: with masking on, keep the tile's mask: 32 bytes from load_buf to tiles_seg:di+6E40. di += 32 */
-void ega_store_tile_mask(void)
-{
-    if (video_flags & VF_NO_MASKING) {
-        set_cf(0); set_zf(0);
-        return;
-    }
-    ax = tiles_seg;
-    es = ax;
-    for (int k = 0; k < 32; k++) SET8(es, (uint16_t)(di + EGA_TILES + k), V8(load_buf + k));
-    di += 32;
-    flags_sub16(di + EGA_TILES, EGA_TILES);
-}
-
-// @lift 6393 near timed
-/* 5E13: draw tile ah at A000:di with the latches (write mode 1 set, es = A000), and with masking
-   on its mask into the background copy. di moves 16 rows down; dx = cx. (The time: the
-   original's instructions, 10 or 8 a row and 16 or 12) */
-void ega_draw_tile(void)
-{
-    uint16_t src = (uint16_t)(ah << 5) + EGA_TILES;
-    uint16_t mask = 0;
-    dx = cx;
-    int masking = !(video_flags & VF_NO_MASKING);
-    spend(masking ? 16 + 16 * 10 : 12 + 16 * 8);
-    for (int row = 0; row < 16; row++) {
-        if (masking) {
-            mask = M16(tiles_seg, src);
-            SET16(tiles_seg, di, mask);
-        }
-        al = M8(es, src++); SET8(es, di++, al);
-        al = M8(es, src++); SET8(es, di++, al);
-        flags_add16(di, 0x28);
-        di += 0x28;
-    }
-    if (masking) ah = mask >> 8;
-    else ah = (uint16_t)(ah << 5) >> 8;
-    si = src;
-}
-
-// @lift 63DE near
-/* 5E11: draw tile ah at map column di, row bx on the shown page (when a shot breaks a block).
-   Not reached by the tests. */
-void ega_draw_map_tile(void)
-{
-    uint16_t ses = es;
-    es = si = 0xA000;
-    di = (di - scroll_tile_x) * 2;
-    bx = (bx - scroll_tile_y) << 5;
-    di += V16(row_offset + bx) + show_page;
-    ch = ah;
-    dx = 0x3CE;
-    outw(0x3CE, 0x0105);                        /* write mode 1 */
-    ax = ch << 8 | 0x05;
-    ega_draw_tile();
-    outw(0x3CE, 0x0005);
-    ax = 5; dx = 0x3CE;
-    es = ses;
-}
-
-// @lift 6417 near timed
-/* 5E15: scroll by bx pixels across and cx down (less than a tile). When a tile boundary is
-   crossed, copy the draw page to the shown page moved a tile and draw the new row or column
-   of tiles there. (The time: the original's instructions, counted on each path; the copies
-   are rep movsb) */
-void ega_scroll(void)
-{
-    uint16_t sds = ds, ses = es, ssi = si, sdi = di;
-    scroll_dirs = 0;
-    scroll_copy_src = draw_page;
-    scroll_copy_dst = show_page;
-    scroll_copy_len = EGA_PAGE_SIZE;
-
-    scroll_x += bx;
-    scroll_x_frac += bx;
-    uint16_t moved = scroll_x_frac & 0xFFF0;
-    scroll_x_frac &= 0xF;
-    if (moved) {
-        if (!(moved & 0x8000)) {
-            scroll_copy_src += 2; scroll_tile_x++; scroll_map++; scroll_dirs |= SCROLL_RIGHT;
-            spend(7);
-        } else {
-            scroll_copy_dst += 2; scroll_tile_x--; scroll_map--; scroll_dirs |= SCROLL_LEFT;
-            spend(6);
-        }
-        scroll_copy_len -= 2;
-    }
-    scroll_y += cx;
-    scroll_y_frac += cx;
-    moved = scroll_y_frac & 0xFFF0;
-    scroll_y_frac &= 0xF;
-    if (moved) {
-        if (!(moved & 0x8000)) {
-            scroll_copy_src += 0x2A0; scroll_tile_y++; scroll_map += map_stride; scroll_dirs |= SCROLL_DOWN;
-            spend(7);
-        } else {
-            scroll_copy_dst += 0x2A0; scroll_tile_y--; scroll_map -= map_stride; scroll_dirs |= SCROLL_UP;
-            spend(6);
-        }
-        scroll_copy_len -= 0x2A0;
-    }
-
-    cld();
-    spend(67 + scroll_copy_len);
-    outw(0x3CE, 0x0105);
-    copy_bytes(0xA000, scroll_copy_src, 0xA000, scroll_copy_dst, scroll_copy_len);
-    cx = scroll_copy_len;
-    if (!(video_flags & VF_NO_MASKING)) {
-        spend(1 + scroll_copy_len);
-        copy_bytes(tiles_seg, scroll_copy_src, tiles_seg, scroll_copy_dst, scroll_copy_len);
-        cx = 0;
-    }
-
-    ds = MAP_SEG;
-    es = 0xA000;
-    if (scroll_dirs & (SCROLL_DOWN | SCROLL_UP)) {
-        bx = scroll_map;
-        di = show_page;
-        spend(3 + 21 * 5);
-        if (!(scroll_dirs & SCROLL_UP)) { bx += map_bottom_ofs; di += 0x2220; spend(2); }
-        for (uint16_t n = 21; n; n--) {
-            cx = n;
-            ah = M8(ds, bx);
-            ega_draw_tile();
-            bx++;
-            di -= 0x29E;
-        }
-        cx = 0;
-    }
-    bx = scroll_map;
-    di = show_page;
-    if (scroll_dirs & (SCROLL_RIGHT | SCROLL_LEFT)) {
-        spend(3 + 14 * 4);
-        if (!(scroll_dirs & SCROLL_LEFT)) { bx += 0x14; di += 0x28; spend(2); }
-        for (uint16_t n = 14; n; n--) {
-            cx = n;
-            ah = M8(ds, bx);
-            ega_draw_tile();
-            flags_add16(bx, map_stride);
-            bx += map_stride;
-        }
-        cx = 0;
-    } else {
-        set_cf(0); set_zf(1);
-    }
-    outw(0x3CE, 0x0005);
-    ax = 5; dx = 0x3CE;
-    ds = sds; es = ses; si = ssi; di = sdi;
-}
-
-/* one energy bar for the routines below: two bytes a row (bit masks left, right), 64 rows up
-   from es:di, a pair of rows (filled with color while *level lasts, then black) and a black
-   row. Returns the borrow of the last move up. */
-static int ega_bar(uint8_t left, uint8_t right, uint8_t *level, uint8_t color)
-{
-    int borrow = 0;
-    outw(0x3CE, 0x0F01);                        /* set/reset on all planes */
-    outw(0x3CE, 0x0000);                        /* black */
-    outw(0x3CE, left << 8 | 8);  M8(es, di); SET8(es, di, 8); di++;
-    outw(0x3CE, right << 8 | 8); M8(es, di); SET8(es, di, 8); di -= 0x2B;
-    for (int k = 0; k < 32; k++) {
-        uint8_t c = 0;
-        if ((int8_t)--*level >= 0) c = color;
-        outw(0x3CE, c << 8);
-        outw(0x3CE, left << 8 | 8);  M8(es, di); SET8(es, di, 8); di++;
-        outw(0x3CE, right << 8 | 8); M8(es, di); SET8(es, di, 8); di -= 0x2A;
-        outw(0x3CE, 0x0000);
-        outw(0x3CE, right << 8 | 8); M8(es, di); SET8(es, di, 8); di--;
-        outw(0x3CE, left << 8 | 8);  M8(es, di); SET8(es, di, 8);
-        borrow = di < 0x2A;
-        di -= 0x2A;
-    }
-    outw(0x3CE, 0x0001);
-    ax = 1; dx = 0x3CE;
-    return borrow;
-}
-
-// @lift 6568 near
-/* 5E17: draw an energy bar on the draw page at column di (bytes), with ch units in colour cl */
-void ega_draw_bar(void)
-{
-    uint16_t ses = es, ssi = si, sdi = di;
-    es = 0xA000;
-    di += draw_page + V16(row_offset + view_row * 2);
-    uint8_t left = 0xFF, right = 0x00;
-    if (fine_scroll & 8) di++;
-    if (fine_scroll & 4) { left = 0x0F; right = 0xF0; }
-    int borrow = ega_bar(left, right, &ch, cl);
-    bx = right << 8 | left;
-    set_cf(borrow); set_zf(1);                  /* zf from the last dec si */
-    es = ses; si = ssi; di = sdi;
-}
-
-// @lift 65FC near timed
-/* draw the sprite set up in spr_* from ds:si (columns of a mask and 4 planes) at di on the
-   draw page, es = A000. With masking on only where the background copy lets it. (The time:
-   the original's instructions, 27 or 24 a byte, 4 a row and 27 or 22) */
-void ega_blit_sprite(void)
-{
-    di += draw_page;
-    uint16_t stride = (spr_stride & 0xFF00) | (uint8_t)(spr_stride - spr_cols);
-    spr_src_skip = stride * 5;
-    spr_dst_skip = (uint8_t)(EGA_ROW - spr_cols);
-    bx = spr_dst_skip;
-    uint8_t rows = spr_rows;
-    int masked = !(video_flags & (VF_NO_MASKING | VF_SPRITE_OPAQUE));
-    spend((masked ? 27 : 22) + (rows ? rows : 256) * (4 + (masked ? 27 : 24) * (spr_cols ? spr_cols : 256)));
-    if (masked) {
-        bx = tiles_seg;
-        es = 0xA000;
-    }
-    do {
-        uint8_t c = spr_cols;
-        do {
-            uint8_t m = M8(ds, si++);
-            if (masked) m &= M8(tiles_seg, di);
-            outw(0x3CE, m << 8 | 8);           /* bit mask */
-            M8(es, di);                         /* latch the background */
-            for (int pl = 0; pl < 4; pl++) {
-                outw(0x3C4, (0x100 << pl) | 2);
-                SET8(es, di, M8(ds, si++));
-            }
-            di++;
-        } while (--c);
-        si += spr_src_skip;
-        flags_add16(di, spr_dst_skip);
-        di += spr_dst_skip;
-    } while (--rows);
-    cx = 0;
-    outw(0x3CE, 0xFF08);
-    outw(0x3C4, 0x0F02);
-    ax = 0x0F02; dx = 0x3C4;
-}
-
-// @lift 66C3 near timed
-/* 5E19: draw a sprite on the draw page. bx = its descriptor: flags for video_flags, flags,
-   columns, rows, stride, height, shift size, x, row offset index, frame, far pointer to the
-   graphics (whose byte before says whether they are stored mirrored). Clips at the left and
-   right edges, mirrors the graphics in place when needed. (The time: the original's
-   instructions on each path) */
-void ega_draw_sprite(void)
-{
-    spend(25 + 6 + 7 + 5);
-    uint16_t sds = ds, ssi = si, sbx = bx;
-    uint16_t d = bx;
-    es = ds;
-    video_flags |= V8(d);
-    spr_flags = V8(d + 1);
-    spr_cols = V8(d + 2);
-    spr_rows = V8(d + 3);
-    spr_stride = V16(d + 4);
-    spr_height = V16(d + 6);
-    spr_shift_size = V16(d + 8);
-    uint16_t x = V16(d + 0xA), y = V16(d + 0xC), frame = V16(d + 0xE);
-    uint16_t src = V16(d + 0x10);
-    ds = V16(d + 0x12);
-    if (x & 4) {                                /* half a byte in: use the shifted copy */
-        spend(4);
-        spr_stride++;
-        spr_cols++;
-        src += spr_shift_size + 1;
-    }
-    spr_flags ^= M8(ds, src - 1);
-    uint16_t data = src;
-    uint16_t dst = V16(row_offset + y);
-    if (frame) {
-        spend(4 + 3 * frame);
-        uint16_t size = spr_stride * 5;
-        do src += size; while (--frame);
-    }
-    dx = 0;
-    ax = view_x & 0xFFF0;
-    uint16_t col = (uint16_t)((int16_t)(x - ax) >> 3);
-    if (col & 0x8000) {                         /* off the left edge */
-        col = -col;
-        uint8_t w = spr_cols;
-        spr_cols = w - (uint8_t)col;
-        spend(3);
-        if (!((int8_t)w > (int8_t)col)) {       /* all of it */
-            spend(1);
-            cx = col; di = dst; si = src;
-            goto done;
-        }
-        spend(5);
-        src += col * 5;
-        col = 0;
-    }
-    dst += col;
-    spend(6 + 2 + 3);
-    if ((int16_t)(spr_cols + col) > EGA_ROW) {  /* off the right edge */
-        spr_cols -= (uint8_t)(spr_cols + col - EGA_ROW);
-        spend(1);
-    }
-    if (spr_flags & 0x80) {                     /* mirror the graphics */
-        SET8(ds, data - 1, ~M8(ds, data - 1));
-        uint16_t span = spr_stride * 5 - 5, row = data, n = spr_height;
-        spend(13 + 2);
-        do {
-            spend(2 + 4);
-            for (int pl = 0; pl < 5; pl++) {
-                uint16_t a = row + pl, b = row + pl + span;
-                spend(2 + 5);
-                do {
-                    spend(11);
-                    uint8_t va = M8(ds, a), vb = M8(ds, b);
-                    SET8(ds, a, V8(bit_reverse + vb));
-                    SET8(ds, b, V8(bit_reverse + va));
-                    a += 5; b -= 5;
-                } while (a <= b);
-            }
-            row += span + 5;
-        } while (--n);
-    }
-    es = 0xA000;
-    si = src; di = dst;
-    ega_blit_sprite();
-done:
-    bx = sbx; si = ssi; ds = sds;
-    video_flags &= ~VF_SPRITE_OPAQUE;
-    flags_logic(video_flags);
-}
-
-// @lift 67DE near
-/* 5E1B: wait for cx vertical retraces */
-void ega_wait_retraces(void)
-{
-    uint16_t crtc = M16(0x40, 0x63);
-    uint16_t port = (crtc & 0xFF00) | (uint8_t)(crtc + 6);
-    spend(6);
-    do {
-        do { al = inb(port); spend(3); } while (!(al & 8));
-        do { al = inb(port); spend(3); } while (al & 8);
-        spend(1);
-    } while (--cx);
-    set_cf(0); set_zf(1);
-}
-
-// @lift 67FC near
-/* 5E1D: show the draw page from view_row with the fine scroll (start address during the
-   display, pel panning in the retrace). Returns bx = the page after the shown one. */
-void ega_show_page(void)
-{
-    es = 0x40;
-    bx = draw_page;
-    cx = fine_scroll;
-    if (cl & 8) bx++;
-    si = view_row * 2;
-    bx += V16(row_offset + si);
-    cl &= 4;
-    uint16_t crtc = M16(0x40, 0x63);
-    uint16_t status = (crtc & 0xFF00) | (uint8_t)(crtc + 6);
-    spend(10);
-    do { al = inb(status); spend(3); } while (al & 1);
-    dx = (status & 0xFF00) | (uint8_t)(status - 6);
-    set_if(0);
-    outw(dx, bh << 8 | 0x0C);
-    outw(dx, bl << 8 | 0x0D);
-    set_if(1);
-    dx = status;
-    do { al = inb(dx); spend(3); } while (!(al & 8));
-    set_if(0);
-    outb(0x3C0, 0x33);                          /* pel panning */
-    outb(0x3C0, cl);
-    set_if(1);
-    ax = bl << 8 | cl;
-    dx = 0x3C0;
-    bx = show_page + EGA_PAGE_SIZE;
-    flags_sub16(bx, 0x4980);
-    if (bx > 0x4980) bx = 0;
-}
-
-// @lift 685D near timed
-/* 5E1F: draw the animated tiles of the screen on the draw page (unless Animation is off).
-   (The time: the original's instructions, 7 a tile, 8 a row and 19) */
-void ega_animate_tiles(void)
-{
-    if (video_flags & VF_NO_ANIMATION) {
-        spend(3);
-        set_cf(0); set_zf(0);
-        return;
-    }
-    spend(19 + 14 * (8 + 21 * 7));
-    uint16_t sds = ds;
-    ds = MAP_SEG;
-    es = 0xA000;
-    dx = 0x3CE;
-    outw(0x3CE, 0x0105);
-    ax = 0x0105;
-    di = draw_page;
-    si = map_screen;
-    bh = 0;
-    for (int row = 0; row < 14; row++) {
-        uint16_t start = si;
-        for (uint16_t n = 21; n; n--) {
-            bl = M8(ds, si);
-            al = M8(ds, bx);                    /* the tile's attributes */
-            if (al & 0x0C) {
-                cx = n;
-                spend(1);
-                ega_anim_tile();
-            }
-            di += 2;
-            si++;
-        }
-        si = start;
-        di += 0x276;
-        flags_add16(si, map_stride);
-        si += map_stride;
-    }
-    cx = 0;
-    outw(0x3CE, 0x0005);
-    ax = 5; dx = 0x3CE;
-    ds = sds;
-}
-
-// @lift 68B3 near
-/* 5E23: draw tile ah on the shown page at row offset index bx, column cx */
-void ega_draw_tile_shown(void)
-{
-    uint16_t scx = cx, ssi = si;
-    di = show_page + EGA_PAGE_SIZE;
-    if (di > 0x4980) di = 0;
-    di += V16(row_offset + bx) + cx * 2;
-    es = 0xA000;
-    uint16_t src = (uint16_t)(ah << 5) + EGA_TILES;
-    outw(0x3CE, 0x0105);
-    for (int row = 0; row < 16; row++) {
-        al = M8(es, src++); SET8(es, di++, al);
-        al = M8(es, src++); SET8(es, di++, al);
-        flags_add16(di, 0x28);
-        di += 0x28;
-    }
-    outw(0x3CE, 0x0005);
-    ax = 5; dx = 0x3CE;
-    cx = scx; si = ssi;
-}
-
-// @lift 6904 near
-/* 5E25: draw an energy bar on the shown page at row offset index bx, column cx (right half of
-   the byte pair), with dh units in colour dl */
-void ega_draw_bar_shown(void)
-{
-    uint16_t ses = es, sbx = bx, scx = cx, ssi = si;
-    di = show_page + EGA_PAGE_SIZE;
-    if (di > 0x4980) di = 0;
-    di += V16(row_offset + bx) + cx * 2 + 1;
-    es = 0xA000;
-    uint8_t level = dh;
-    int borrow = ega_bar(0x0F, 0xF0, &level, dl);
-    set_cf(borrow); set_zf(di == 0);
-    es = ses; bx = sbx; cx = scx; si = ssi;
-}
-
-// @lift 6992 near
-/* 5E27: draw a picture on the shown page. di = object: x (+8) and row (+0Ah) added to cx and dx,
-   far pointer (+0Eh) to columns, rows, shift size, flags byte and the graphics. */
-void ega_draw_picture_shown(void)
-{
-    uint16_t sds = ds, ses = es, sbx = bx, ssi = si;
-    cx += V16(di + 8);
-    dx += V16(di + 0xA);
-    uint16_t p = V16(di + 0xE);
-    es = V16(di + 0x10);
-    /* a sprite descriptor at 0A0Fh */
-    V8(0xA10) = 0;
-    V8(0xA0F) = VF_SPRITE_OPAQUE;
-    ax = M8(es, p++);
-    V8(0xA11) = al;                             /* columns */
-    V16(0xA13) = ax;                            /* stride */
-    ax = M8(es, p++);
-    V8(0xA12) = al;                             /* rows */
-    V16(0xA15) = ax;                            /* height */
-    ax = M16(es, p);
-    V16(0xA17) = ax;                            /* shift size */
-    p += 3;
-    V16(0xA19) = cx;
-    dx <<= 1;
-    V16(0xA1B) = dx;
-    V16(0xA1D) = 0;
-    V16(0xA1F) = p;
-    V16(0xA21) = es;
-    uint16_t svx = view_x, spage = draw_page;
-    bx = show_page + EGA_PAGE_SIZE;
-    if (bx > 0x4980) bx = 0;
-    draw_page = bx;
-    view_x = 0;
-    bx = 0xA0F;
-    si = p;
-    ega_draw_sprite();
-    draw_page = spage;
-    view_x = svx;
-    ds = sds; es = ses; bx = sbx; si = ssi;
-}
-
-// @lift 6A19 near
-/* 5E21: fill the draw page with colour 9 */
-void ega_clear_page(void)
-{
-    es = 0xA000;
-    di = draw_page;
-    dx = 0x3CE;
-    outw(0x3CE, 0x0F01);
-    outw(0x3CE, 0x0900);
-    ax = 0x0900;
-    cld();
-    for (cx = 0x20D0; cx; cx--) SET8(es, di++, al);
-    outw(0x3CE, 0x0001);
-    ax = 1;
-}
-
-// @lift 6A3B near
-/* 5E29: draw all the tiles of the screen on the draw page */
-void ega_draw_screen(void)
-{
-    uint16_t sds = ds;
-    ds = MAP_SEG;
-    es = 0xA000;
-    dx = 0x3CE;
-    outw(0x3CE, 0x0105);
-    ax = 0x0105;
-    uint16_t line = draw_page, map = map_screen;
-    for (uint16_t rows = 14; rows; rows--) {
-        di = line;
-        bx = map;
-        for (uint16_t n = 21; n; n--) {
-            cx = n;
-            ah = M8(ds, bx);
-            ega_draw_tile();
-            bx++;
-            di -= 0x29E;
-        }
-        di = line += 0x2A0;
-        flags_add16(map, map_stride);
-        bx = map += map_stride;
-    }
-    cx = 0;
-    outw(0x3CE, 0x0005);
-    ax = 5; dx = 0x3CE;
-    ds = sds;
-}
-
-// @lift 6A83 near
-/* 5E2B: nothing to do on EGA. Not reached by the tests: the game never calls 5E2B. */
-void ega_nothing(void)
-{
-}
-
-/* free a DOS block (es = segment); returns nonzero if DOS failed */
-static int dos_free(uint16_t seg)
-{
-    ah = 0x49;
-    es = seg;
+    ah = 0x49; es = seg;
     dos_int(0x21);
     return get_cf();
 }
 
-// @lift 6A84 near
-/* 5E2D: give the driver's memory back to DOS. (Not the block at 591A, which ega_init also
-   took.) If DOS fails, end the game with an error. */
+int video_dos_alloc(uint16_t paras, uint16_t *seg)
+{
+    ah = 0x48; bx = paras;
+    dos_int(0x21);
+    if (get_cf()) return 0;
+    *seg = ax;
+    return 1;
+}
+
+/* the original's instructions for the tile crossings video_scroll_track found: 7 for right or
+   down, 6 for left or up */
+static int scroll_track_insns(uint8_t edges)
+{
+    return (edges & SCROLL_RIGHT ? 7 : edges & SCROLL_LEFT ? 6 : 0)
+         + (edges & SCROLL_DOWN ? 7 : edges & SCROLL_UP ? 6 : 0);
+}
+
+void video_scroll_track(int16_t right, int16_t down, uint16_t col_bytes, uint16_t row_bytes, int timed)
+{
+    Mm3Screen *s = mm3_screen();
+    Mm3View *n = &s->next;
+    n->x += (uint16_t)right;
+    n->fine_x += (uint16_t)right;
+    uint16_t whole = n->fine_x & 0xFFF0;
+    n->fine_x &= 0xF;
+    if (whole) {
+        if (!(whole & 0x8000)) { s->copy_from += col_bytes; n->col++; n->map_at++; s->edges |= SCROLL_RIGHT; }
+        else { s->copy_to += col_bytes; n->col--; n->map_at--; s->edges |= SCROLL_LEFT; }
+        s->copy_count -= col_bytes;
+    }
+    n->y += (uint16_t)down;
+    n->fine_y += (uint16_t)down;
+    whole = n->fine_y & 0xFFF0;
+    n->fine_y &= 0xF;
+    if (whole) {
+        if (!(whole & 0x8000)) { s->copy_from += row_bytes; n->row++; n->map_at += s->width; s->edges |= SCROLL_DOWN; }
+        else { s->copy_to += row_bytes; n->row--; n->map_at -= s->width; s->edges |= SCROLL_UP; }
+        s->copy_count -= row_bytes;
+    }
+    if (timed) spend(scroll_track_insns(s->edges));
+}
+
+/* Attribute 4: animates by anim_clock every 4^(attr & 3) frames, two frames (0, 1), or with 8
+   four (0, 1, 2, 1). 8 alone: the frame is anim_phase[attr & 3]. (The time: the original's
+   instructions on each path) */
+VideoAnim video_anim_frame(uint8_t tile, uint8_t attr)
+{
+    VideoAnim a = { 0 };
+    int n = 5 + 4;                              /* push .. jz, and the pops and ret */
+    uint8_t frame;
+    if (attr & ANIM_BY_CLOCK) {
+        a.by_clock = 1;
+        n += 4 + ((attr & 3) != 0);
+        frame = mm3_screen()->anim_clock;
+        for (int k = 0; k < (attr & 3) * 2; k++) {
+            int out = frame & 1;
+            frame >>= 1;
+            if (out) {                          /* not this frame */
+                a.ticks = frame;
+                a.insns = n + 2;
+                return a;
+            }
+            n += 3;
+        }
+        int four = (attr & ANIM_BY_PHASE) && (frame & 3) != 3;
+        n += 2 + ((attr & ANIM_BY_PHASE) ? 3 : 0) + (four ? 0 : 2);
+        frame &= four ? 3 : 1;
+    } else if (attr & ANIM_BY_PHASE) {
+        n += 2 + 3;
+        frame = mm3_screen()->anim_phase[attr & 3];
+    } else {
+        a.insns = n + 2;
+        return a;
+    }
+    a.draw = 1;
+    a.tile = (uint8_t)(frame + tile);
+    a.insns = n + 2;
+    return a;
+}
+
+/* draws through the game's table, as the original: ah = the tile, di = where, cx = count (0 by
+   the clock), si = the counter's number (by a counter); al, bl as they came */
+void video_anim_tile(uint8_t tile, uint8_t attr, uint16_t at, uint16_t count)
+{
+    VideoAnim a = video_anim_frame(tile, attr);
+    spend(a.insns);
+    if (!a.draw) return;
+    al = attr; bl = tile; di = at;
+    if (a.by_clock) cx = 0;
+    else { cx = count; si = attr & 3; }
+    ah = a.tile;
+    call_asm(drv_entry(DRV_DRAW_TILE));
+}
+
+// @lift 6190 near timed plain=video_anim_tile
+/* al = the tile's attributes, bl = the tile, di = where: draws it through the driver's table if
+   its frame is due. si, di, cx kept. Not due: ah = the clock as far as it was tested, cf set
+   (zf if 0); not animated: cf clear, zf set. */
+void ega_anim_tile(void)
+{
+    uint16_t sdi = di, ssi = si, scx = cx;
+    uint8_t attr = al;
+    VideoAnim a = video_anim_frame(bl, attr);
+    video_anim_tile(bl, attr, di, cx);
+    if (!a.draw) {
+        if (a.by_clock) { ah = a.ticks; set_cf(1); set_zf(a.ticks == 0); }
+        else { set_cf(0); set_zf(1); }
+    }
+    di = sdi; si = ssi; cx = scx;
+}
+
+void video_anim_view(uint16_t seg, uint16_t at, int rows, uint16_t step, uint16_t row_step, int call_insns)
+{
+    const Mm3Screen *s = mm3_screen();
+    uint16_t map = s->cur.map_at;
+    for (int r = 0; r < rows; r++, map += s->width, at += row_step) {
+        uint16_t p = at;
+        for (int c = 0; c < VIEW_COLS; c++, p += step) {
+            uint8_t tile = map_byte(map + c), attr = tile_attr(tile);
+            if (!(attr & (ANIM_BY_CLOCK | ANIM_BY_PHASE))) continue;
+            spend(call_insns);
+            ds = MAP_SEG; es = seg; bh = 0; si = (uint16_t)(map + c);   /* the loop's registers */
+            video_anim_tile(tile, attr, p, (uint16_t)(VIEW_COLS - c));
+        }
+    }
+}
+
+void video_anim_regs(int rows)
+{
+    const Mm3Screen *s = mm3_screen();
+    uint16_t map = s->cur.map_at;
+    VideoAnim last = { 0 };
+    int last_at = -1, end = rows * VIEW_COLS - 1;
+    uint8_t attr = 0;
+    for (int r = 0; r < rows; r++, map += s->width)
+        for (int c = 0; c < VIEW_COLS; c++) {
+            uint8_t tile = map_byte(map + c);
+            attr = tile_attr(tile);
+            if (attr & (ANIM_BY_CLOCK | ANIM_BY_PHASE)) {
+                last = video_anim_frame(tile, attr);
+                last_at = r * VIEW_COLS + c;
+            }
+        }
+    if (last_at >= 0 && !last.draw && last.by_clock) ah = last.ticks;
+    if (!(last_at == end && last.draw)) al = attr;  /* else what the draw left */
+}
+
+/* mirror an image in place: each row's columns (unit bytes) in the other order, each byte
+   through bit_reverse, and its flag of being mirrored toggled. Timed with the original's
+   instructions: at the start, a row, a part of a column, a swap */
+void video_mirror(uint16_t seg, uint16_t data, uint16_t cols, uint16_t rows, int unit,
+                  int t_start, int t_row, int t_part, int t_swap)
+{
+    SET8(seg, (uint16_t)(data - 1), (uint8_t)~M8(seg, (uint16_t)(data - 1)));
+    uint16_t span = (uint16_t)(cols * unit - unit), row = data;
+    spend(t_start);
+    do {
+        spend(t_row);
+        for (int part = 0; part < unit; part++) {
+            uint16_t a = (uint16_t)(row + part), b = (uint16_t)(row + part + span);
+            spend(t_part);
+            do {
+                spend(t_swap);
+                uint8_t va = M8(seg, a), vb = M8(seg, b);
+                SET8(seg, a, bit_reverse(vb));
+                SET8(seg, b, bit_reverse(va));
+                a += unit; b -= unit;
+            } while (a <= b);
+        }
+        row += span + unit;
+    } while (--rows);
+}
+
+Mm3Sprite *video_shown_entry(uint16_t frame, uint16_t x, uint16_t y)
+{
+    const Mm3FrameSprite *f = frame_sprite(frame);
+    const Mm3SpriteImage *img = sprite_image(f->image_seg, f->image);
+    Mm3Sprite *e = &mm3_sprites()->shown;
+    e->facing = 0;
+    e->vflags = VF_OPAQUE;
+    e->cols = img->cols;
+    e->stride = img->cols;
+    e->rows = img->rows;
+    e->height = img->rows;
+    e->shift = img->shift;
+    e->x = (uint16_t)(x + f->off_x);
+    e->line = (uint16_t)((y + f->off_y) << 1);
+    e->skip = 0;
+    e->data = (uint16_t)(f->image + sizeof(Mm3SpriteImage));
+    e->data_seg = f->image_seg;
+    return e;
+}
+
+/* ======== the EGA driver ======== */
+
+#define EGA_ROW         0x2A            /* bytes a row (336 pixels) */
+#define EGA_TILE_ROWS   (16 * EGA_ROW)  /* a row of tiles */
+#define EGA_PAGE_SIZE   0x24C0          /* 224 rows */
+#define EGA_PAGE_LAST   0x4980          /* the pages move on by a page, back to 0 after this one */
+#define EGA_TILES       0x6E40          /* the tiles, in video memory past the pages */
+#define EGA_TILE_BYTES  32              /* a tile's bytes in a plane, and its mask's */
+#define EGA_VIEW_ROWS   14
+#define EGA_CLEAR_BYTES 0x20D0
+#define EGA_PALETTE     0x5078          /* for int 10h: the 16 colours and the border */
+#define ega_back_seg    buf_seg(BUF_592A)   /* the pages' background copies (the tiles' masks) */
+
+static Mm3Screen *scr(void) { return mm3_screen(); }
+static int ega_masking(void) { return !(scr()->vflags & VF_NO_MASKING); }
+static uint16_t ega_tile_src(uint8_t tile) { return (uint16_t)(tile * EGA_TILE_BYTES + EGA_TILES); }
+
+/* ---- loading ---- */
+
+/* a row of 320 pixels from load_buf (a pixel a byte, low 4 bits) to the draw page at load_ptr,
+   and load_ptr a row down. Leaves the buffer's bytes with their nibbles swapped. */
+static void ega_row_put(void)
+{
+    uint16_t at = (uint16_t)(scr()->cur.page + load_ptr);
+    uint8_t p[4] = { 0 };
+    vid_reg(EGA_GC, GC_BIT_MASK, 0xFF);
+    for (int col = 0; col < 40; col++, at++) {
+        for (int k = 0; k < 8; k++) {
+            uint8_t v = load_buf(col * 8 + k);
+            for (int pl = 0; pl < 4; pl++) p[pl] = (uint8_t)(p[pl] << 1 | (v >> pl & 1));
+            load_buf(col * 8 + k) = (uint8_t)(v >> 4 | v << 4);
+        }
+        for (int pl = 0; pl < 4; pl++) {
+            vid_reg(EGA_SEQ, SEQ_MAP_MASK, (uint8_t)(1 << pl));
+            SET8(VSEG_EGA, at, p[pl]);
+        }
+    }
+    vid_reg(EGA_SEQ, SEQ_MAP_MASK, 0x0F);
+    load_ptr += EGA_ROW;
+}
+
+// @lift 61D5 near plain=ega_row_put
+/* 5E09. di, cx kept; bx = the last column's planes 1 and 0 */
+void ega_put_row(void)
+{
+    uint16_t ptr = load_ptr;
+    ega_row_put();
+    uint8_t p0 = 0, p1 = 0;
+    for (int k = 312; k < 320; k++) {
+        uint8_t v = load_buf(k);
+        v = (uint8_t)(v >> 4 | v << 4);          /* as it was read */
+        p0 = (uint8_t)(p0 << 1 | (v & 1));
+        p1 = (uint8_t)(p1 << 1 | (v >> 1 & 1));
+    }
+    es = VSEG_EGA; si = LOAD_BUF + 320;
+    ax = 0x0F00 | SEQ_MAP_MASK; dx = EGA_SEQ;
+    bx = (uint16_t)(p1 << 8 | p0);
+    flags_add16(ptr, EGA_ROW);
+}
+
+/* the sprites loaded at seg:load_ptr: each group of a mask byte and 8 pixels (a byte each)
+   becomes the mask and 4 plane bytes (load_count groups); then after a 0 byte (not mirrored),
+   the load_frames rows (load_cols columns of 5 bytes) again shifted 4 pixels right, a column
+   wider. load_ptr ends past it all. (The time: the original's instructions, 104 a group, 60 a
+   column of a row and some) */
+static void ega_sprites_convert(uint16_t seg)
+{
+    spend(19 + 104 * (load_count ? load_count : 0x10000)
+          + (load_frames ? load_frames : 0x10000) * (57 + 60 * (load_cols ? load_cols : 0x10000)));
+    uint16_t src = load_ptr, dst = src, n = load_count;
+    uint8_t p[4] = { 0 };
+    do {
+        SET8(seg, dst++, M8(seg, src++));       /* the mask */
+        for (int k = 0; k < 8; k++) {
+            uint8_t v = M8(seg, src++);
+            for (int pl = 0; pl < 4; pl++) p[pl] = (uint8_t)(p[pl] << 1 | (v >> pl & 1));
+        }
+        for (int pl = 0; pl < 4; pl++) SET8(seg, dst++, p[pl]);
+    } while (--n);
+
+    src = load_ptr;
+    SET8(seg, dst++, 0);
+    uint16_t row_bytes = (uint16_t)(load_cols * 5), rows = load_frames;
+    do {
+        for (int part = 0; part < 5; part++) {  /* the mask and the 4 planes */
+            uint16_t cols = load_cols;
+            uint8_t left = 0;                   /* bits carried into the next column */
+            do {
+                uint8_t v = M8(seg, src);
+                SET8(seg, dst, (uint8_t)(v >> 4 | left));
+                left = (uint8_t)(v << 4);
+                dst += 5; src += 5;
+            } while (--cols);
+            SET8(seg, dst, left);               /* the extra column */
+            dst = (uint16_t)(dst - row_bytes + 1);
+            src = (uint16_t)(src - row_bytes + 1);
+        }
+        dst += row_bytes;
+        src = (uint16_t)(src + row_bytes - 5);
+    } while (--rows);
+    load_ptr = dst;
+}
+
+// @lift 6236 near timed plain=ega_sprites_convert
+/* 5E0B: es = the sprites' segment. si, di, cx kept; ax = the last byte as shifted (high) and
+   what it carried (low), bx = the last group's plane 2 and that carry, dx = a row's bytes */
+void ega_convert_sprites(void)
+{
+    uint16_t start = load_ptr, count = load_count, rows = load_frames, cols = load_cols;
+    ega_sprites_convert(es);
+    uint16_t row_bytes = (uint16_t)(cols * 5);
+    uint16_t last = (uint16_t)(start + (uint16_t)(rows - 1) * row_bytes + 4 + (uint16_t)(cols - 1) * 5);
+    uint8_t v = M8(es, last), prev = cols != 1 ? (uint8_t)(M8(es, (uint16_t)(last - 5)) << 4) : 0;
+    uint8_t left = (uint8_t)(v << 4);
+    ax = (uint16_t)((uint8_t)(v >> 4 | prev) << 8 | left);
+    dx = row_bytes;
+    bx = (uint16_t)(M8(es, (uint16_t)(start + count * 5 - 2)) << 8 | left);
+    flags_sub16((uint16_t)(start + rows * row_bytes + 5), 5);
+}
+
+/* a 16x16 tile from load_buf (a pixel a byte) into video memory at A6E4:at, 32 bytes in each
+   plane; returns where the next goes. Leaves the buffer's bytes with their nibbles swapped. */
+static uint16_t ega_tile_store(uint16_t at)
+{
+    uint16_t w = 0;
+    vid_reg(EGA_GC, GC_BIT_MASK, 0xFF);
+    for (int pl = 0; pl < 4; pl++) {
+        vid_reg(EGA_SEQ, SEQ_MAP_MASK, (uint8_t)(1 << pl));
+        for (int row = 0; row < 16; row++) {
+            for (int k = 0; k < 16; k++) {
+                uint8_t v = load_buf(row * 16 + k);
+                load_buf(row * 16 + k) = (uint8_t)(v >> 1 | v << 7);
+                w = (uint16_t)(w << 1 | (v & 1));
+            }
+            SET8(VSEG_EGA_TILES, (uint16_t)(at + row * 2), (uint8_t)(w >> 8));
+            SET8(VSEG_EGA_TILES, (uint16_t)(at + row * 2 + 1), (uint8_t)w);
+        }
+    }
+    vid_reg(EGA_SEQ, SEQ_MAP_MASK, 0x0F);
+    return (uint16_t)(at + EGA_TILE_BYTES);
+}
+
+// @lift 62D6 near plain=ega_tile_store
+/* 5E0D: di = where, moves on 32. si, cx kept; cf = the bit last shifted out of the word that
+   collects a row: plane 3's, of the last pixel of row 14 */
+void ega_store_tile(void)
+{
+    di = ega_tile_store(di);
+    es = VSEG_EGA_TILES;
+    ax = 0x0F00 | SEQ_MAP_MASK; dx = EGA_SEQ;
+    set_cf(load_buf(14 * 16 + 15) >> 7 & 1);    /* bit 3, its nibbles now swapped */
+    set_zf(0);                                  /* from the last inc si */
+}
+
+/* with masking on, the tile's mask: 32 bytes from load_buf to the background block at
+   at + 6E40; returns where the next goes */
+static uint16_t ega_tile_mask_store(uint16_t at)
+{
+    if (!ega_masking()) return at;
+    for (int k = 0; k < EGA_TILE_BYTES; k++) SET8(ega_back_seg, (uint16_t)(at + EGA_TILES + k), load_buf(k));
+    return (uint16_t)(at + EGA_TILE_BYTES);
+}
+
+// @lift 6372 near plain=ega_tile_mask_store
+/* 5E0F: di = where, moves on 32 (with masking) */
+void ega_store_tile_mask(void)
+{
+    di = ega_tile_mask_store(di);
+    if (!ega_masking()) { set_cf(0); set_zf(0); return; }
+    ax = ega_back_seg; es = ax;
+    flags_sub16((uint16_t)(di + EGA_TILES), EGA_TILES);
+}
+
+/* ---- tiles ---- */
+
+/* tile at seg:at, seg = A000 (write mode 1 set: latched copies from the tile in video memory),
+   and with masking on its mask into the background copy. (The time: the original's
+   instructions, 10 or 8 a row and 16 or 12) */
+static void ega_tile_draw(uint8_t tile, uint16_t seg, uint16_t at)
+{
+    uint16_t src = ega_tile_src(tile);
+    int masking = ega_masking();
+    spend(masking ? 16 + 16 * 10 : 12 + 16 * 8);
+    for (int row = 0; row < 16; row++, src += 2, at += EGA_ROW) {
+        if (masking) SET16(ega_back_seg, at, M16(ega_back_seg, src));
+        for (int i = 0; i < 2; i++) SET8(seg, (uint16_t)(at + i), M8(seg, (uint16_t)(src + i)));
+    }
+}
+
+/* what ega_tile_draw leaves, for tile at seg:at: al the last byte (read again: the latches
+   come out the same), ah the last mask's high byte (without masking what the shift left),
+   si past the tile, di 16 rows down, dx = cx */
+static void ega_tile_regs(uint8_t tile, uint16_t seg, uint16_t at)
+{
+    uint16_t src = ega_tile_src(tile);
+    al = M8(seg, (uint16_t)(src + EGA_TILE_BYTES - 1));
+    ah = ega_masking() ? M8(ega_back_seg, (uint16_t)(src + EGA_TILE_BYTES - 1)) : (uint8_t)(tile >> 3);
+    si = (uint16_t)(src + EGA_TILE_BYTES);
+    di = (uint16_t)(at + EGA_TILE_ROWS);
+    dx = cx;
+    flags_add16((uint16_t)(at + 15 * EGA_ROW + 2), EGA_ROW - 2);
+}
+
+// @lift 6393 near timed plain=ega_tile_draw
+/* 5E13: tile ah at es:di (es = A000, write mode 1). cx kept */
+void ega_draw_tile(void)
+{
+    uint8_t tile = ah;
+    uint16_t at = di;
+    ega_tile_draw(tile, es, at);
+    ega_tile_regs(tile, es, at);
+}
+
+/* the next page's offset of map column col, row row */
+static uint16_t ega_map_at(uint16_t col, uint16_t row)
+{
+    const Mm3View *n = &scr()->next;
+    return (uint16_t)((col - n->col) * 2 + row_offset((uint16_t)((row - n->row) << 5)) + n->page);
+}
+
+/* map tile tile at map column col, row row on the next page (when a shot breaks a block) */
+static void ega_map_tile_draw(uint8_t tile, uint16_t col, uint16_t row)
+{
+    vid_reg(EGA_GC, GC_MODE, 1);
+    ega_tile_draw(tile, VSEG_EGA, ega_map_at(col, row));
+    vid_reg(EGA_GC, GC_MODE, 0);
+}
+
+// @lift 63DE near plain=ega_map_tile_draw
+/* 5E11: ah = the tile, di = map column, bx = row; es kept. Not reached by the tests. */
+void ega_draw_map_tile(void)
+{
+    uint8_t tile = ah;
+    uint16_t col = di, row = bx, at = ega_map_at(col, row);
+    ega_map_tile_draw(tile, col, row);
+    bx = (uint16_t)((row - scr()->next.row) << 5);
+    ch = tile;
+    ega_tile_regs(tile, VSEG_EGA, at);
+    ax = GC_MODE; dx = EGA_GC;
+}
+
+/* ---- scrolling ---- */
+
+/* scroll the next view by right pixels across and down (less than a tile). When a tile
+   boundary is crossed, copy the draw page to the next one a tile over (and the background
+   copy with it) and draw the new row or column of tiles there. (The time: the original's
+   instructions, counted on each path; the copies are rep movsb) */
+static void ega_scroll_by(int16_t right, int16_t down)
+{
+    Mm3Screen *s = scr();
+    s->edges = 0;
+    s->copy_from = s->cur.page;
+    s->copy_to = s->next.page;
+    s->copy_count = EGA_PAGE_SIZE;
+    video_scroll_track(right, down, 2, EGA_TILE_ROWS, 1);
+    spend(67 + s->copy_count);
+    vid_reg(EGA_GC, GC_MODE, 1);
+    vid_copy(VSEG_EGA, s->copy_from, VSEG_EGA, s->copy_to, s->copy_count);
+    if (ega_masking()) {
+        spend(1 + s->copy_count);
+        vid_copy(ega_back_seg, s->copy_from, ega_back_seg, s->copy_to, s->copy_count);
+    }
+    uint16_t map = s->next.map_at, at = s->next.page;
+    if (s->edges & (SCROLL_DOWN | SCROLL_UP)) {     /* a row: the bottom or the top */
+        spend(3 + VIEW_COLS * 5);
+        if (!(s->edges & SCROLL_UP)) { map += map_bottom_ofs; at += (EGA_VIEW_ROWS - 1) * EGA_TILE_ROWS; spend(2); }
+        for (int c = 0; c < VIEW_COLS; c++) ega_tile_draw(map_byte(map + c), VSEG_EGA, (uint16_t)(at + 2 * c));
+    }
+    map = s->next.map_at; at = s->next.page;
+    if (s->edges & (SCROLL_RIGHT | SCROLL_LEFT)) {  /* a column: the right or the left */
+        spend(3 + EGA_VIEW_ROWS * 4);
+        if (!(s->edges & SCROLL_LEFT)) { map += VIEW_COLS - 1; at += 2 * (VIEW_COLS - 1); spend(2); }
+        for (int r = 0; r < EGA_VIEW_ROWS; r++, map += s->width)
+            ega_tile_draw(map_byte(map), VSEG_EGA, (uint16_t)(at + r * EGA_TILE_ROWS));
+    }
+    vid_reg(EGA_GC, GC_MODE, 0);
+}
+
+void video_scroll_regs(int rows)
+{
+    const Mm3Screen *s = mm3_screen();
+    bx = s->next.map_at;
+    if (s->edges & (SCROLL_RIGHT | SCROLL_LEFT)) {
+        if (!(s->edges & SCROLL_LEFT)) bx += VIEW_COLS - 1;
+        bx += (uint16_t)((rows - 1) * s->width);
+        flags_add16(bx, s->width);
+        bx += s->width;
+    } else {
+        set_cf(0); set_zf(1);
+    }
+}
+
+// @lift 6417 near timed plain=ega_scroll_by
+/* 5E15: bx = pixels across, cx = down. ds, es, si, di kept; cx = 0 if it drew or copied the
+   background, else the bytes copied */
+void ega_scroll(void)
+{
+    ega_scroll_by((int16_t)bx, (int16_t)cx);
+    const Mm3Screen *s = scr();
+    cx = (s->edges & 0x0F) || ega_masking() ? 0 : s->copy_count;
+    video_scroll_regs(EGA_VIEW_ROWS);
+    ax = GC_MODE; dx = EGA_GC;
+}
+
+/* ---- energy bars ---- */
+
+/* a latched write at at: the bit mask set before says which pixels change (the colour comes
+   from set/reset) */
+static void ega_latched(uint16_t at) { (void)M8(VSEG_EGA, at); SET8(VSEG_EGA, at, GC_BIT_MASK); }
+
+/* an energy bar from at up: its two bytes' pixels (left, right), 32 units, each a pair of rows
+   (in colour while units last, else black) and a black row */
+static void ega_bar_put(uint16_t at, uint8_t left, uint8_t right, uint8_t units, uint8_t colour)
+{
+    vid_reg(EGA_GC, GC_ENABLE_SR, 0x0F);
+    vid_reg(EGA_GC, GC_SET_RESET, 0);
+    vid_reg(EGA_GC, GC_BIT_MASK, left);  ega_latched(at);
+    vid_reg(EGA_GC, GC_BIT_MASK, right); ega_latched((uint16_t)(at + 1));
+    at -= EGA_ROW;
+    for (int k = 0; k < 32; k++, at -= 2 * EGA_ROW) {
+        units--;
+        vid_reg(EGA_GC, GC_SET_RESET, (units & 0x80) ? 0 : colour);
+        vid_reg(EGA_GC, GC_BIT_MASK, left);  ega_latched(at);
+        vid_reg(EGA_GC, GC_BIT_MASK, right); ega_latched((uint16_t)(at + 1));
+        vid_reg(EGA_GC, GC_SET_RESET, 0);
+        vid_reg(EGA_GC, GC_BIT_MASK, right); ega_latched((uint16_t)(at + 1 - EGA_ROW));
+        vid_reg(EGA_GC, GC_BIT_MASK, left);  ega_latched((uint16_t)(at - EGA_ROW));
+    }
+    vid_reg(EGA_GC, GC_ENABLE_SR, 0);
+}
+/* the borrow of the bar's last move up, from at */
+static int ega_bar_borrow(uint16_t at)
+{
+    return (uint16_t)(at - EGA_ROW - 31 * 2 * EGA_ROW - EGA_ROW) < EGA_ROW;
+}
+
+/* where a bar at column col starts on the draw page */
+static uint16_t ega_bar_at(uint16_t col)
+{
+    const Mm3View *c = &scr()->cur;
+    return (uint16_t)(col + c->page + row_offset(c->fine_y * 2) + ((c->fine_x & 8) ? 1 : 0));
+}
+
+/* an energy bar on the draw page at column col (bytes; at a half byte with the fine scroll at
+   4), units of 32 in colour */
+static void ega_bar_draw(uint16_t col, uint8_t units, uint8_t colour)
+{
+    int half = scr()->cur.fine_x & 4;
+    ega_bar_put(ega_bar_at(col), half ? 0x0F : 0xFF, half ? 0xF0 : 0x00, units, colour);
+}
+
+// @lift 6568 near plain=ega_bar_draw
+/* 5E17: di = column, ch = units, cl = colour. es, si, di kept; bx = the two bytes' pixels */
+void ega_draw_bar(void)
+{
+    uint16_t at = ega_bar_at(di);
+    bx = (scr()->cur.fine_x & 4) ? 0xF00F : 0x00FF;
+    ega_bar_draw(di, ch, cl);
+    ch -= 32;
+    ax = GC_ENABLE_SR; dx = EGA_GC;
+    set_cf(ega_bar_borrow(at)); set_zf(1);      /* zf from the last dec si */
+}
+
+/* ---- sprites ---- */
+
+static int ega_sprite_masked(void) { return !(scr()->vflags & (VF_NO_MASKING | VF_OPAQUE)); }
+
+/* blit the sprite set up in spr from seg:src (columns of a mask and 4 planes) to at on the
+   draw page; with masking on only where the background copy lets it. (The time: the original's
+   instructions, 27 or 24 a byte, 4 a row and 27 or 22) */
+static void ega_sprite_blit(uint16_t seg, uint16_t src, uint16_t at)
+{
+    Mm3Screen *s = scr();
+    Mm3SpriteDraw *d = &s->spr;
+    at += s->cur.page;
+    d->src_skip = (uint16_t)(5 * ((d->stride & 0xFF00) | (uint8_t)(d->stride - d->cols)));
+    d->dst_skip = (uint8_t)(EGA_ROW - d->cols);
+    int masked = ega_sprite_masked();
+    int cols = d->cols ? d->cols : 256;
+    uint8_t rows = d->rows;
+    spend((masked ? 27 : 22) + (rows ? rows : 256) * (4 + (masked ? 27 : 24) * cols));
+    do {
+        for (int c = 0; c < cols; c++, at++) {
+            uint8_t m = M8(seg, src++);
+            if (masked) m &= M8(ega_back_seg, at);
+            vid_reg(EGA_GC, GC_BIT_MASK, m);    /* where the sprite shows */
+            (void)M8(VSEG_EGA, at);             /* the latches keep the rest */
+            for (int pl = 0; pl < 4; pl++) {
+                vid_reg(EGA_SEQ, SEQ_MAP_MASK, (uint8_t)(1 << pl));
+                SET8(VSEG_EGA, at, M8(seg, src++));
+            }
+        }
+        src += d->src_skip;
+        at += d->dst_skip;
+    } while (--rows);
+    vid_reg(EGA_GC, GC_BIT_MASK, 0xFF);
+    vid_reg(EGA_SEQ, SEQ_MAP_MASK, 0x0F);
+}
+
+/* what the blit leaves, from where it started (at: with the page) */
+static void ega_blit_regs(uint16_t src, uint16_t at, int masked)
+{
+    const Mm3SpriteDraw *d = &scr()->spr;
+    uint16_t rows = d->rows ? d->rows : 0x100, cols = d->cols ? d->cols : 0x100;
+    si = (uint16_t)(src + rows * (cols * 5 + d->src_skip));
+    di = (uint16_t)(at + rows * (cols + d->dst_skip));
+    flags_add16((uint16_t)(di - d->dst_skip), d->dst_skip);
+    if (masked) { bx = ega_back_seg; es = VSEG_EGA; }
+    else bx = d->dst_skip;
+    cx = 0;
+    ax = 0x0F00 | SEQ_MAP_MASK; dx = EGA_SEQ;
+}
+
+// @lift 65FC near timed plain=ega_sprite_blit
+/* ds:si = the rows, di = where on the draw page (without the page), es = A000. Only the
+   sprite draw calls it, as C. */
+void ega_blit_sprite(void)
+{
+    uint16_t src = si, at = (uint16_t)(di + scr()->cur.page);
+    int masked = ega_sprite_masked();
+    ega_sprite_blit(ds, src, di);
+    ega_blit_regs(src, at, masked);
+}
+
+/* draw a sprite list entry on the draw page: the copy shifted 4 pixels when it starts half a
+   byte in, cut at the left and right edges, its image mirrored in place when it faces the
+   other way. (The time: the original's instructions on each path) */
+static VideoSprite ega_sprite_draw(const Mm3Sprite *q)
+{
+    Mm3Screen *s = scr();
+    Mm3SpriteDraw *d = &s->spr;
+    VideoSprite r = { 0 };
+    spend(25 + 6 + 7 + 5);
+    s->vflags |= q->vflags;
+    d->mirror = q->facing;
+    d->cols = q->cols;
+    d->rows = q->rows;
+    d->stride = q->stride;
+    d->height = q->height;
+    d->shift = q->shift;
+    uint16_t seg = q->data_seg, src = q->data, skip = q->skip;
+    if (q->x & 4) {                             /* half a byte in: the shifted copy */
+        spend(4);
+        d->stride++;
+        d->cols++;
+        src += d->shift + 1;
+    }
+    d->mirror ^= M8(seg, (uint16_t)(src - 1));  /* the way the image faces now */
+    uint16_t data = src, at = row_offset(q->line);
+    if (skip) {
+        spend(4 + 3 * skip);
+        src += (uint16_t)(skip * d->stride * 5);
+    }
+    int16_t col = (int16_t)(q->x - (s->cur.x & 0xFFF0)) >> 3;
+    if (col < 0) {                              /* off the left edge */
+        uint16_t cut = (uint16_t)-col;
+        uint8_t w = d->cols;
+        d->cols = (uint8_t)(w - cut);
+        spend(3);
+        if (!((int8_t)w > (int8_t)cut)) {       /* all of it */
+            spend(1);
+            r.cut = cut; r.at = at; r.src = src;
+            goto done;
+        }
+        spend(5);
+        src += cut * 5;
+        col = 0;
+    }
+    at += (uint16_t)col;
+    spend(6 + 2 + 3);
+    r.over = (uint16_t)(d->cols + col - EGA_ROW);
+    if ((int16_t)r.over > 0) {                  /* off the right edge */
+        d->cols -= (uint8_t)r.over;
+        spend(1);
+    }
+    if (d->mirror & SPR_MIRROR) {
+        r.mirrored = 1;
+        video_mirror(seg, data, d->stride, d->height, 5, 13 + 2, 2 + 4, 2 + 5, 11);
+    }
+    r.drawn = 1;
+    r.masked = (uint8_t)ega_sprite_masked();
+    r.src = src;
+    r.at = (uint16_t)(at + s->cur.page);
+    ega_sprite_blit(seg, src, at);
+done:
+    s->vflags &= ~VF_OPAQUE;
+    return r;
+}
+
+/* what drawing a sprite leaves (es0: es at the start), but for bx, si and ds, which it keeps */
+static void ega_sprite_regs(const VideoSprite *r, uint16_t es0)
+{
+    if (r->drawn) {
+        es = VSEG_EGA;
+        ega_blit_regs(r->src, r->at, r->masked);
+    } else {
+        es = es0;
+        cx = r->cut; di = r->at; dx = 0;
+        ax = scr()->cur.x & 0xFFF0;
+    }
+}
+
+// @lift 66C3 near timed plain=ega_sprite_draw
+/* 5E19: bx = the entry. ds, si, bx kept; zf if no flags are left */
+void ega_draw_sprite(void)
+{
+    uint16_t sds = ds, ssi = si, sbx = bx;
+    VideoSprite r = ega_sprite_draw(sprite_at(bx));
+    ega_sprite_regs(&r, sds);
+    bx = sbx; si = ssi;
+    flags_logic(scr()->vflags);
+}
+
+/* ---- the screen ---- */
+
+/* wait for n vertical retraces (the start, then the end); the last status read */
+static uint8_t ega_retraces_wait(uint16_t n)
+{
+    uint16_t status = vid_status_port();
+    uint8_t v;
+    spend(6);
+    do {
+        do { v = inb(status); spend(3); } while (!(v & STATUS_VRETRACE));
+        do { v = inb(status); spend(3); } while (v & STATUS_VRETRACE);
+        spend(1);
+    } while (--n);
+    return v;
+}
+
+// @lift 67DE near plain=ega_retraces_wait
+/* 5E1B: cx = how many; cx = 0, al = the last status */
+void ega_wait_retraces(void)
+{
+    al = ega_retraces_wait(cx);
+    cx = 0;
+    set_cf(0); set_zf(1);
+}
+
+/* the page after the next one (the pages move on by a page, back to 0 after the last) */
+static uint16_t ega_other_page(void)
+{
+    uint16_t p = (uint16_t)(scr()->next.page + EGA_PAGE_SIZE);
+    return p > EGA_PAGE_LAST ? 0 : p;
+}
+
+/* where the display starts for the draw page */
+static uint16_t ega_show_start(void)
+{
+    const Mm3View *c = &scr()->cur;
+    return (uint16_t)(c->page + ((c->fine_x & 8) ? 1 : 0) + row_offset(c->fine_y * 2));
+}
+
+/* show the draw page with the fine scroll: the start address during the display, the pixel
+   panning in the retrace. Returns the page after the next one. */
+static uint16_t ega_page_show(void)
+{
+    uint16_t start = ega_show_start(), status = vid_status_port();
+    uint16_t crtc = (uint16_t)((status & 0xFF00) | (uint8_t)(status - CRTC_STATUS));
+    uint8_t v;
+    spend(10);
+    do { v = inb(status); spend(3); } while (v & STATUS_DISPLAY);
+    set_if(0);
+    vid_reg(crtc, CRTC_START_HI, (uint8_t)(start >> 8));
+    vid_reg(crtc, CRTC_START_LO, (uint8_t)start);
+    set_if(1);
+    do { v = inb(status); spend(3); } while (!(v & STATUS_VRETRACE));
+    set_if(0);
+    outb(EGA_ATTR, ATTR_PANNING);
+    outb(EGA_ATTR, (uint8_t)(scr()->cur.fine_x & 4));
+    set_if(1);
+    return ega_other_page();
+}
+
+// @lift 67FC near plain=ega_page_show
+/* 5E1D: bx = the page after the next one */
+void ega_show_page(void)
+{
+    const Mm3View *c = &scr()->cur;
+    uint16_t start = ega_show_start();
+    bx = ega_page_show();
+    es = BIOS_SEG;
+    cx = (uint16_t)((c->fine_x & 0xFF00) | (c->fine_x & 4));
+    si = (uint16_t)(c->fine_y * 2);
+    ax = (uint16_t)((start & 0xFF) << 8 | cl);
+    dx = EGA_ATTR;
+    flags_sub16((uint16_t)(scr()->next.page + EGA_PAGE_SIZE), EGA_PAGE_LAST);
+}
+
+/* the animated tiles of the view on the draw page (unless Animation is off). (The time: the
+   original's instructions, 7 a tile, 8 a row and 19) */
+static void ega_tiles_animate(void)
+{
+    if (scr()->vflags & VF_NO_ANIMATION) { spend(3); return; }
+    spend(19 + EGA_VIEW_ROWS * (8 + VIEW_COLS * 7));
+    vid_reg(EGA_GC, GC_MODE, 1);
+    video_anim_view(VSEG_EGA, scr()->cur.page, EGA_VIEW_ROWS, 2, EGA_TILE_ROWS, 1);
+    vid_reg(EGA_GC, GC_MODE, 0);
+}
+
+// @lift 685D near timed plain=ega_tiles_animate
+/* 5E1F: ds kept; bx = the last tile of the view */
+void ega_animate_tiles(void)
+{
+    uint16_t sds = ds;
+    const Mm3Screen *s = scr();
+    ega_tiles_animate();
+    if (s->vflags & VF_NO_ANIMATION) { set_cf(0); set_zf(0); return; }
+    uint16_t last = (uint16_t)(s->cur.map_at + (EGA_VIEW_ROWS - 1) * s->width);
+    es = VSEG_EGA;
+    di = (uint16_t)(s->cur.page + EGA_VIEW_ROWS * EGA_TILE_ROWS);
+    si = (uint16_t)(last + s->width);
+    bx = map_byte(last + VIEW_COLS - 1);
+    cx = 0; ax = GC_MODE; dx = EGA_GC;
+    flags_add16(last, s->width);
+    ds = sds;
+}
+
+/* where row line / 2, tile column col is on the page after the next one (the one on the screen) */
+static uint16_t ega_shown_at(uint16_t line, uint16_t col)
+{
+    return (uint16_t)(ega_other_page() + row_offset(line) + col * 2);
+}
+
+/* tile straight onto the screen's page: pixel row line / 2, tile column col */
+static void ega_tile_put_shown(uint8_t tile, uint16_t line, uint16_t col)
+{
+    uint16_t at = ega_shown_at(line, col), src = ega_tile_src(tile);
+    vid_reg(EGA_GC, GC_MODE, 1);
+    for (int row = 0; row < 16; row++, src += 2, at += EGA_ROW)
+        for (int i = 0; i < 2; i++) SET8(VSEG_EGA, (uint16_t)(at + i), M8(VSEG_EGA, (uint16_t)(src + i)));
+    vid_reg(EGA_GC, GC_MODE, 0);
+}
+
+// @lift 68B3 near plain=ega_tile_put_shown
+/* 5E23: ah = the tile, bx = row (row_offset index), cx = column. cx, si kept */
+void ega_draw_tile_shown(void)
+{
+    uint16_t at = ega_shown_at(bx, cx);
+    ega_tile_put_shown(ah, bx, cx);
+    es = VSEG_EGA;
+    di = (uint16_t)(at + EGA_TILE_ROWS);
+    ax = GC_MODE; dx = EGA_GC;
+    flags_add16((uint16_t)(at + 15 * EGA_ROW + 2), EGA_ROW - 2);
+}
+
+/* an energy bar straight on the screen's page: row line / 2, column col (the right half of the
+   byte pair), units of 32 in colour */
+static void ega_bar_put_shown(uint16_t line, uint16_t col, uint8_t units, uint8_t colour)
+{
+    ega_bar_put((uint16_t)(ega_shown_at(line, col) + 1), 0x0F, 0xF0, units, colour);
+}
+
+// @lift 6904 near plain=ega_bar_put_shown
+/* 5E25: bx = row, cx = column, dh = units, dl = colour. es, bx, cx, si kept */
+void ega_draw_bar_shown(void)
+{
+    uint16_t at = (uint16_t)(ega_shown_at(bx, cx) + 1);
+    ega_bar_put_shown(bx, cx, dh, dl);
+    di = (uint16_t)(at - EGA_ROW - 32 * 2 * EGA_ROW);
+    ax = GC_ENABLE_SR; dx = EGA_GC;
+    set_cf(ega_bar_borrow(at)); set_zf(di == 0);
+}
+
+/* draw the sprite of a frame at (x, y) plus its offsets on the screen's page, opaque */
+static VideoSprite ega_picture_show(uint16_t frame, uint16_t x, uint16_t y)
+{
+    Mm3Screen *s = scr();
+    Mm3Sprite *e = video_shown_entry(frame, x, y);
+    uint16_t sx = s->cur.x, spage = s->cur.page;
+    s->cur.page = ega_other_page();
+    s->cur.x = 0;
+    VideoSprite r = ega_sprite_draw(e);
+    s->cur.page = spage;
+    s->cur.x = sx;
+    return r;
+}
+
+// @lift 6992 near plain=ega_picture_show
+/* 5E27: di = a frame, cx, dx = the position. ds, es, bx, si kept */
+void ega_draw_picture_shown(void)
+{
+    uint16_t sds = ds, ses = es, sbx = bx, ssi = si;
+    VideoSprite r = ega_picture_show(di, cx, dx);
+    ega_sprite_regs(&r, ses);
+    if (!r.drawn) ax = 0;                       /* the camera at 0 while it drew */
+    ds = sds; es = ses; bx = sbx; si = ssi;
+    flags_logic(scr()->vflags);
+}
+
+/* fill the draw page with colour 9 */
+static void ega_page_clear(void)
+{
+    uint16_t at = scr()->cur.page;
+    vid_reg(EGA_GC, GC_ENABLE_SR, 0x0F);
+    vid_reg(EGA_GC, GC_SET_RESET, 9);
+    for (int k = 0; k < EGA_CLEAR_BYTES; k++) SET8(VSEG_EGA, at++, 0);
+    vid_reg(EGA_GC, GC_ENABLE_SR, 0);
+}
+
+// @lift 6A19 near plain=ega_page_clear
+/* 5E21 */
+void ega_clear_page(void)
+{
+    cld();
+    ega_page_clear();
+    es = VSEG_EGA;
+    di = (uint16_t)(scr()->cur.page + EGA_CLEAR_BYTES);
+    cx = 0; ax = GC_ENABLE_SR; dx = EGA_GC;
+}
+
+/* all the tiles of the view on the draw page */
+static void ega_screen_draw(void)
+{
+    const Mm3Screen *s = scr();
+    uint16_t at = s->cur.page, map = s->cur.map_at;
+    vid_reg(EGA_GC, GC_MODE, 1);
+    for (int r = 0; r < EGA_VIEW_ROWS; r++, at += EGA_TILE_ROWS, map += s->width)
+        for (int c = 0; c < VIEW_COLS; c++) ega_tile_draw(map_byte(map + c), VSEG_EGA, (uint16_t)(at + 2 * c));
+    vid_reg(EGA_GC, GC_MODE, 0);
+}
+
+// @lift 6A3B near plain=ega_screen_draw
+/* 5E29: ds kept */
+void ega_draw_screen(void)
+{
+    const Mm3Screen *s = scr();
+    ega_screen_draw();
+    uint16_t last = (uint16_t)(s->cur.map_at + (EGA_VIEW_ROWS - 1) * s->width);
+    es = VSEG_EGA;
+    di = (uint16_t)(s->cur.page + EGA_VIEW_ROWS * EGA_TILE_ROWS);
+    bx = (uint16_t)(last + s->width);
+    si = (uint16_t)(ega_tile_src(map_byte(last + VIEW_COLS - 1)) + EGA_TILE_BYTES);
+    cx = 0; ax = GC_MODE; dx = EGA_GC;
+    flags_add16(last, s->width);
+}
+
+/* nothing to do on EGA */
+static void ega_spare_entry(void)
+{
+}
+
+// @lift 6A83 near plain=ega_spare_entry
+/* 5E2B. Not reached by the tests: the game never calls 5E2B. */
+void ega_nothing(void)
+{
+    ega_spare_entry();
+}
+
+/* the blocks the EGA driver frees, in order (not 591A, which ega_init also takes) */
+static const uint16_t ega_freed[] = { BLOCK_590A, BLOCK_590E, BLOCK_5912, BLOCK_5916, BLOCK_591E, BUF_592A, BLOCK_590C };
+
+/* give the driver's memory back to DOS; 0 if it refused */
+static int ega_memory_free(void)
+{
+    for (unsigned i = 0; i < sizeof ega_freed / sizeof ega_freed[0]; i++)
+        if (video_dos_free(V16(ega_freed[i]))) return 0;
+    return 1;
+}
+
+// @lift 6A84 near plain=ega_memory_free
+/* 5E2D: if DOS refuses, the game ends with an error */
 void ega_free_memory(void)
 {
-    static const uint16_t blocks[] = { 0x590A, 0x590E, 0x5912, 0x5916, 0x591E, 0x592A, 0x590C };
-    for (int i = 0; i < 7; i++)
-        if (dos_free(V16(blocks[i]))) {
-            exit_error = 1;
-            jmp_far(game_dseg, EXIT_WITH_ERROR);
-            return;
-        }
+    if (!ega_memory_free()) {
+        exit_error = 1;
+        jmp_far(game_dseg, EXIT_WITH_ERROR);
+    }
 }
 
-// @lift 6AD3 near
-/* set up the EGA: mode 0Dh, the palette, 336-pixel rows, the row and bit-reverse tables, the
-   driver table, and the memory blocks. If DOS has too little memory, end with an error. */
-void ega_init(void)
+static const uint16_t ega_entries[DRV_ENTRIES] = {
+    0x61D5, 0x6236, 0x62D6, 0x6372, 0x63DE, 0x6393, 0x6417, 0x6568, 0x66C3,
+    0x67DE, 0x67FC, 0x685D, 0x6A19, 0x68B3, 0x6904, 0x6992, 0x6A3B, 0x6A83, 0x6A84,
+};
+
+/* the blocks: where the segment goes, paragraphs, where the size in bytes goes (or 0) */
+static const struct { uint16_t at, paras, size_at, size; } ega_blocks[] = {
+    { BLOCK_590A, 0xC00, 0, 0 }, { BLOCK_590E, 0xFD0, BLOCK_590E + 2, 0xFD00 },
+    { BLOCK_5912, 0xA80, BLOCK_5912 + 2, 0xA800 }, { BLOCK_5916, 0xA70, BLOCK_5916 + 2, 0xA700 },
+    { BLOCK_591A, 0xB00, BLOCK_591A + 2, 0xB000 }, { BLOCK_591E, 0xF00, BLOCK_591E + 2, 0xF000 },
+    { BUF_592A, 0x8E4, 0, 0 }, { BLOCK_590C, 0x4E8, 0, 0 },
+};
+#define EGA_BLOCKS      (int)(sizeof ega_blocks / sizeof ega_blocks[0])
+
+/* mode 0Dh, the palette, 336-pixel rows, the row and bit-reverse tables, the pages, the driver
+   table, and the memory blocks. Too little memory: frees what it got (exit_error 1 if DOS
+   refuses that, else 0) and returns 0. */
+static int ega_mode_init(void)
 {
-    static const uint16_t routines[] = {
-        0x61D5, 0x6236, 0x62D6, 0x6372, 0x63DE, 0x6393, 0x6417, 0x6568, 0x66C3,
-        0x67DE, 0x67FC, 0x685D, 0x6A19, 0x68B3, 0x6904, 0x6992, 0x6A3B, 0x6A83, 0x6A84,
-    };
-    /* blocks: segment variable, paragraphs, size variable (or 0) and its value */
-    static const struct { uint16_t var, paras, size_var, size; } blocks[] = {
-        { 0x590A, 0xC00, 0, 0 }, { 0x590E, 0xFD0, 0x5910, 0xFD00 }, { 0x5912, 0xA80, 0x5914, 0xA800 },
-        { 0x5916, 0xA70, 0x5918, 0xA700 }, { 0x591A, 0xB00, 0x591C, 0xB000 }, { 0x591E, 0xF00, 0x5920, 0xF000 },
-        { 0x592A, 0x8E4, 0, 0 }, { 0x590C, 0x4E8, 0, 0 },
-    };
+    Mm3Screen *s = scr();
     ax = 0x000D;
     dos_int(0x10);
-    ax = 0x1002;                                /* palette */
-    es = dx = game_dseg;
-    dx = 0x5078;
+    ax = 0x1002; es = game_dseg; dx = EGA_PALETTE;
     dos_int(0x10);
 
-    es = 0x40;
     set_if(0);
-    bl = EGA_ROW;
-    SET8(0x40, 0x4A, bl);                       /* BIOS: columns */
-    ax = M8(0x40, 0x84) * bl;
-    SET16(0x40, 0x4C, ax);                      /* BIOS: page size */
-    dx = M16(0x40, 0x63);
-    ax = (EGA_ROW / 2) << 8 | 0x13;             /* CRTC offset: 21 words a row */
-    outw(dx, ax);
+    SET8(BIOS_SEG, BIOS_COLUMNS, EGA_ROW);
+    SET16(BIOS_SEG, BIOS_PAGE_SIZE, (uint16_t)(M8(BIOS_SEG, BIOS_ROWS) * EGA_ROW));
+    vid_reg(M16(BIOS_SEG, BIOS_CRTC), CRTC_OFFSET, EGA_ROW / 2);
     set_if(1);
 
-    for (int r = 0; r < 0xE0; r++) V16(row_offset + r * 2) = r * EGA_ROW;
+    for (int r = 0; r < 0xE0; r++) row_offset(r * 2) = (uint16_t)(r * EGA_ROW);
     for (int i = 0; i < 256; i++) {
         uint8_t rev = 0;
-        for (int b = 0; b < 8; b++) rev |= (i >> b & 1) << (7 - b);
-        V8(bit_reverse + i) = rev;
+        for (int b = 0; b < 8; b++) rev |= (uint8_t)((i >> b & 1) << (7 - b));
+        bit_reverse(i) = rev;
     }
-    cx = 0; bx = 0x100;
-    draw_page = EGA_PAGE_SIZE;
-    show_page = 0x4980;
-    for (int i = 0; i < 19; i++) V16(driver_table + i * 2) = routines[i];
+    s->cur.page = EGA_PAGE_SIZE;
+    s->next.page = EGA_PAGE_LAST;
+    video_install(ega_entries);
 
     int got;
-    for (got = 0; got < 8; got++) {
-        ah = 0x48;
-        bx = blocks[got].paras;
-        dos_int(0x21);
-        if (get_cf()) break;
-        V16(blocks[got].var) = ax;
-        if (blocks[got].size_var) V16(blocks[got].size_var) = blocks[got].size;
+    for (got = 0; got < EGA_BLOCKS; got++) {
+        uint16_t seg;
+        if (!video_dos_alloc(ega_blocks[got].paras, &seg)) break;
+        V16(ega_blocks[got].at) = seg;
+        if (ega_blocks[got].size_at) V16(ega_blocks[got].size_at) = ega_blocks[got].size;
     }
-    if (got == 8) return;
-    /* not reached by the tests: free what was taken, newest first, and end */
+    if (got == EGA_BLOCKS) return 1;
+    /* not reached by the tests: free what was taken, newest first (591A too, though
+       ega_free_memory does not) */
     exit_error = 0;
-    if (got > 0) {
-        for (int i = got - 1; i >= 0; i--) {
-            /* the original frees 591A here though ega_free_memory does not */
-            if (dos_free(V16(blocks[i].var))) { exit_error = 1; break; }
-        }
-    }
-    jmp_far(game_dseg, EXIT_WITH_ERROR);
+    while (got-- > 0)
+        if (video_dos_free(V16(ega_blocks[got].at))) { exit_error = 1; break; }
+    return 0;
 }
+
+// @lift 6AD3 near plain=ega_mode_init
+/* set up the EGA. If DOS has too little memory, the game ends with an error. */
+void ega_init(void)
+{
+    if (!ega_mode_init()) {
+        jmp_far(game_dseg, EXIT_WITH_ERROR);
+        return;
+    }
+    es = BIOS_SEG;
+    dx = M16(BIOS_SEG, BIOS_CRTC);
+    cx = 0;
+}
+
+const Mm3VideoDriver mm3_video_ega = {
+    "EGA", ega_entries, ega_mode_init, ega_memory_free, ega_row_put, ega_sprites_convert,
+    ega_tile_store, ega_tile_mask_store, ega_map_tile_draw, ega_tile_draw, ega_scroll_by,
+    ega_bar_draw, ega_sprite_draw, ega_retraces_wait, ega_page_show, ega_tiles_animate,
+    ega_page_clear, ega_tile_put_shown, ega_bar_put_shown, ega_picture_show, ega_screen_draw,
+    ega_spare_entry,
+};
