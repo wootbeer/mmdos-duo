@@ -145,7 +145,9 @@ the platforms and the object loop (`platform_contact.c`), and the enemies, bosse
 enemy shots (`enemies.c`, `enemy_walkers.c`, `robot_masters.c`, `boss_door.c`, `enemy_shots.c`,
 with `enemy.h`), and its video drivers and sprite lists (`video_ega.c`, `video_cga_p1.c`,
 `video_cga_p2.c`, `cga_setup.c`, `video_tandy.c`, `sprite_list.c`, with `video.h`: an
-`Mm3VideoDriver` per driver, the screen state `Mm3Screen` and the lists `Mm3SpriteLists`); MM1's player, shots and tiles
+`Mm3VideoDriver` per driver, the screen state `Mm3Screen` and the lists `Mm3SpriteLists`), and
+its main loop, menus, stage flow and system code (`main_loop.c`, `menus.c`, `stage_flow.c`,
+`system.c`, with `main_loop.h`, see [MM3's main loop](#mm3s-main-loop)); MM1's player, shots and tiles
 (`game/mm1/player_update.c`, `weapons.c`, `tile_collision.c`, `sprite_queue.c`, with `object.h`),
 its three video drivers (`vdrv_ega.c`, `vdrv_cga.c`, `vdrv_tandy.c`, `vdrv_common.c`, `vdrv.h`),
 its loaders, input and timer, screens and main loop (`asset_load.c`, `stage_files.c`, `files.h`,
@@ -273,7 +275,7 @@ The plain function's registers are whatever the register code it called left (se
   for the files not converted yet (level loading), their register-era accessors
   (`obj_flags(si)`, `OB16(di, O_VX)`), now defined as offsets into `Mm3Obj` (`offsetof`), with
   the same unsigned types as before: a converted routine uses `obj_at(si)->field` instead, minding
-  that speeds are signed there. `player_control.h` still has its own names.
+  that speeds are signed there.
 - MM3's enemies (`enemy.h`) are object handlers, so every wrapper is checked, and what a handler
   leaves in the registers comes from whatever it called last, often a routine many steps back
   (a box test in enemy_touch that did not run leaves the registers of the move before it). So
@@ -299,6 +301,24 @@ The plain function's registers are whatever the register code it called left (se
 - A routine whose plain function is shared by several routines (MM3's four item placers) has no
   `plain=` marker on any of them: `c_calls.py` would count each call of the plain function as a
   call of the one marked.
+
+### MM3's main loop
+
+The main loop (`mm3_main`), the menus and the screens that wait for keys are `nocheck`: the
+verifier can't run their waits, so they are checked by their screens (`rig -c -H`). Their plain
+functions (`setup_choose`, `stage_choose`, `weapon_menu_run`, `quit_asked`) return what the
+wrappers give the original's callers in registers, and the main loop calls them directly. The
+game's routines they run (objects_run, frame_end, player_update, player_dying, joy_poll, the
+loaders, level_begin...) stay `call_asm` (named in `main_loop.h`): a nocheck routine's calls are
+where the verifier checks those routines on their own, some only there, so CHARGED or a plain
+call would leave them unchecked. The stage flow's routines (player_dying, boss_beaten,
+stage_start, setup_draw) are checked: their plain functions return how the frame ended
+(`DYING_*`, `BEATEN_*`) and their last calls are register code whose registers reach the
+return, so the wrappers add only the results and the flags of the original's last test. Their
+sounds are `sound_start` plus `sound_regs` (sound_play called as C). The keyboard and timer
+handlers are reached through the interrupt vectors: they keep every register, and their work
+on the game's variables is in plain functions (`sys_key`, `sys_tick`); the joystick read keeps
+its `spend()` calls where the original's instructions were.
 
 ### MM1
 
