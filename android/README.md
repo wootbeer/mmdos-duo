@@ -1,7 +1,7 @@
 Android
 =======
 
-The same client as on the PC (`client/main.c`), built with SDL2 for Android, with touch controls
+The same client as on the PC (`client/`), built with SDL2 for Android, with touch controls
 (d-pad, jump, fire, Esc, Enter) and gamepads.
 
 Build (needs the Android SDK (platform 34) and NDK, Java 17 or newer and Gradle 8):
@@ -29,5 +29,7 @@ The folder picker and the copy are Java (`MainActivity.java`), called from the g
 Copying the game folders to `Android/data/io.github.mmdosduo/files/mm1` and `.../files/mm3` by
 hand (over USB, or with a file manager that can reach that folder) still works too.
 
-On screen, the touch controls are labelled: arrows on the d-pad, JUMP, FIRE, ESC and ENTER. To
-see them on the PC: `mmdos-duo mm3 --touch`.
+On screen, the touch controls are labelled: arrows on the d-pad, JUMP, FIRE, ESC, ENTER and MENU.
+MENU (or Back on a gamepad) opens the settings (display, screen filters, colour, sound; see the
+main README), saved to `mmdos-duo.ini` in the app's own files. The picture is drawn with
+OpenGL ES 2. To see the touch controls on the PC: `mmdos-duo mm3 --touch`.

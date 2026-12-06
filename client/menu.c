@@ -1,0 +1,216 @@
+/* menu.c - the settings menu: F12, Back (Select) on a gamepad, or MENU on the touch controls.
+ * The game waits while it is open (main.c stops at the end of the frame). Keyboard: Up/Down
+ * pick, Left/Right change, Enter does or changes, Esc or F12 closes. Gamepad: d-pad or stick,
+ * A, B or Back closes. Touch or mouse: tap a row; on a setting, the left half of its value goes
+ * back, the right half on; tap outside the panel to close. Changes are saved to mmdos-duo.ini
+ * when it closes. Drawn in the overlay over the paused picture (render.c). */
+#include "client.h"
+#include <stdio.h>
+#include <string.h>
+
+enum { DO_NONE, DO_RESUME, DO_RESET, DO_LIST, DO_QUIT };
+
+typedef struct {
+    const char *label;
+    int *value;                         /* a setting, NULL for actions */
+    const char *const *names;           /* its choices, or NULL for numbers */
+    int count, first, step;             /* numbers: count values from first by step */
+    int action;
+    const char *suffix;
+} SmenuItem;
+
+static int smenu_shown, smenu_in_game, smenu_sel, smenu_changed, smenu_request;
+static SmenuItem smenu_items[24];
+static int smenu_n;
+static const char *const smenu_onoff[] = { "Off", "On" };
+static const char *const smenu_aspect[] = { "4:3", "Square pixels" };
+static float smenu_x, smenu_y, smenu_w, smenu_row, smenu_val_x;     /* where it was last drawn */
+
+static SmenuItem *smenu_add(const char *label)
+{
+    if (smenu_n == (int)(sizeof smenu_items / sizeof smenu_items[0])) smenu_n--;
+    SmenuItem *it = &smenu_items[smenu_n++];
+    memset(it, 0, sizeof *it);
+    it->label = label;
+    return it;
+}
+
+static void smenu_choice(const char *label, int *v, const char *const *names, int count)
+{
+    SmenuItem *it = smenu_add(label);
+    it->value = v; it->names = names; it->count = count;
+}
+
+static void smenu_number(const char *label, int *v, int first, int step, int count, const char *suffix)
+{
+    SmenuItem *it = smenu_add(label);
+    it->value = v; it->first = first; it->step = step; it->count = count; it->suffix = suffix;
+}
+
+static void smenu_action(const char *label, int what)
+{
+    smenu_add(label)->action = what;
+}
+
+static void smenu_build(void)
+{
+    smenu_n = 0;
+    smenu_action("Resume", DO_RESUME);
+    smenu_choice("Display", &cfg_now.display, cfg_display_names, DISPLAY_COUNT);
+    smenu_choice("Aspect", &cfg_now.square, smenu_aspect, 2);
+#ifndef __ANDROID__
+    smenu_choice("Full screen", &cfg_now.fullscreen, smenu_onoff, 2);
+#endif
+    smenu_choice("Screen filter", &cfg_now.filter, cfg_filter_names, FILTER_COUNT);
+    smenu_choice("Color", &cfg_now.look, cfg_look_names, LOOK_COUNT);
+    smenu_number("Brightness", &cfg_now.brightness, 50, 5, 21, "%");
+    smenu_number("Volume", &cfg_now.volume, 0, 5, 21, "");
+    smenu_choice("Speaker tone", &cfg_now.speaker, smenu_onoff, 2);
+    smenu_choice("Soft tone", &cfg_now.soft, smenu_onoff, 2);
+    smenu_choice("Stereo", &cfg_now.stereo, smenu_onoff, 2);
+    smenu_choice("Reverb", &cfg_now.reverb, cfg_reverb_names, REVERB_COUNT);
+    smenu_choice("Bass boost", &cfg_now.bass, smenu_onoff, 2);
+    smenu_action("Reset to defaults", DO_RESET);
+    if (smenu_in_game) smenu_action("Back to the game list", DO_LIST);
+#ifndef __ANDROID__
+    smenu_action("Quit", DO_QUIT);
+#endif
+}
+
+void smenu_open(int in_game)
+{
+    smenu_shown = 1;
+    smenu_in_game = in_game;
+    smenu_sel = 0;
+    smenu_changed = 0;
+    smenu_build();
+}
+
+int smenu_is_open(void) { return smenu_shown; }
+
+void smenu_close(void)
+{
+    if (!smenu_shown) return;
+    smenu_shown = 0;
+    if (smenu_changed) cfg_save();
+    smenu_changed = 0;
+}
+
+int smenu_take_request(void)
+{
+    int r = smenu_request;
+    smenu_request = SMENU_NONE;
+    return r;
+}
+
+/* the value of a setting, as an index 0..count-1 */
+static int smenu_index(const SmenuItem *it)
+{
+    int v = *it->value;
+    int i = it->names ? v : (v - it->first) / it->step;
+    return i < 0 ? 0 : i >= it->count ? it->count - 1 : i;
+}
+
+static void smenu_change(SmenuItem *it, int dir)
+{
+    int i = smenu_index(it) + dir;
+    if (it->names) i = (i + it->count) % it->count;            /* choices go round */
+    else i = i < 0 ? 0 : i >= it->count ? it->count - 1 : i;   /* numbers stop at the ends */
+    int v = it->names ? i : it->first + i * it->step;
+    if (v == *it->value) return;
+    *it->value = v;
+    smenu_changed = 1;
+    if (it->value == &cfg_now.fullscreen) smenu_request = SMENU_FULLSCREEN;
+}
+
+static void smenu_do(SmenuItem *it)
+{
+    switch (it->action) {
+    case DO_RESUME: smenu_close(); break;
+    case DO_RESET: {
+        int fs = cfg_now.fullscreen;
+        cfg_now = cfg_defaults;
+        cfg_now.fullscreen = fs;        /* a window change is a separate thing */
+        smenu_changed = 1;
+        break; }
+    case DO_LIST: smenu_close(); smenu_request = SMENU_TO_LIST; break;
+    case DO_QUIT: smenu_close(); smenu_request = SMENU_QUIT; break;
+    default: break;
+    }
+}
+
+void smenu_input(int what)
+{
+    if (!smenu_shown) return;
+    SmenuItem *it = &smenu_items[smenu_sel];
+    switch (what) {
+    case SMENU_UP: smenu_sel = (smenu_sel + smenu_n - 1) % smenu_n; break;
+    case SMENU_DOWN: smenu_sel = (smenu_sel + 1) % smenu_n; break;
+    case SMENU_LEFT: if (it->value) smenu_change(it, -1); break;
+    case SMENU_RIGHT: if (it->value) smenu_change(it, 1); break;
+    case SMENU_OK: if (it->value) smenu_change(it, 1); else smenu_do(it); break;
+    case SMENU_CLOSE: smenu_close(); break;
+    }
+}
+
+void smenu_tap(float x, float y)
+{
+    if (!smenu_shown) return;
+    if (x < smenu_x || x >= smenu_x + smenu_w || y < smenu_y) { smenu_close(); return; }
+    int row = (int)((y - smenu_y) / smenu_row) - 2;     /* the title takes two rows */
+    if (row >= smenu_n) {
+        if (row > smenu_n + 2) smenu_close();           /* below the panel */
+        return;
+    }
+    if (row < 0) return;
+    smenu_sel = row;
+    SmenuItem *it = &smenu_items[row];
+    if (!it->value) { smenu_do(it); return; }
+    if (x < smenu_val_x) smenu_change(it, 1);
+    else smenu_change(it, x < smenu_val_x + (smenu_x + smenu_w - smenu_val_x) / 2 ? -1 : 1);
+}
+
+void smenu_draw(int w, int h)
+{
+    if (!smenu_shown) return;
+    /* the font's pixels in whole numbers: 1 up to 450 rows, 2 up to 900, ... */
+    float s = (float)(h / 450 > 1 ? h / 450 : 1);
+    const int cols = 44;
+    float row = 19 * s, cw = 8 * s;
+    float pw = (cols + 4) * cw, ph = (smenu_n + 5) * row;
+    if (pw > w) { s = w / ((cols + 4) * 8.0f); if (s < 0.5f) s = 0.5f; cw = 8 * s; row = 19 * s; pw = (cols + 4) * cw; ph = (smenu_n + 5) * row; }
+    float x = (w - pw) / 2, y = (h - ph) / 2;
+    if (y < 0) y = 0;
+    smenu_x = x; smenu_y = y; smenu_w = pw; smenu_row = row;
+    smenu_val_x = x + 2 * cw + 20 * cw;
+    float ty = (row - 16 * s) / 2;      /* the text in the middle of its row */
+
+    olay_rect(0, 0, (float)w, (float)h, 0, 0, 0, 120);
+    olay_rect(x, y, pw, ph, 16, 18, 34, 235);
+    olay_rect(x, y, pw, 2 * s, 90, 110, 200, 255);
+    olay_text(x + 2 * cw, y + ty + row * 0.4f, "Settings", s, 255, 255, 255, 255);
+    for (int i = 0; i < smenu_n; i++) {
+        const SmenuItem *it = &smenu_items[i];
+        float ry = y + (i + 2) * row;
+        int sel = i == smenu_sel;
+        if (sel) olay_rect(x + cw, ry, pw - 2 * cw, row, 60, 80, 170, 255);
+        Uint8 c = sel ? 255 : 210;
+        olay_text(x + 2 * cw, ry + ty, it->label, s, c, c, c, 255);
+        if (!it->value) continue;
+        char v[48];
+        if (it->names) snprintf(v, sizeof v, "%s", it->names[smenu_index(it)]);
+        else snprintf(v, sizeof v, "%d%s", *it->value, it->suffix ? it->suffix : "");
+        int dim = !scr_is_gl() && it->value == &cfg_now.filter && cfg_now.filter != FILTER_OFF;
+        if (sel) {
+            olay_text(smenu_val_x - 2 * cw, ry + ty, "<", s, 255, 255, 160, 255);
+            olay_text(smenu_val_x + (float)(strlen(v) + 1) * cw, ry + ty, ">", s, 255, 255, 160, 255);
+        }
+        olay_text(smenu_val_x, ry + ty, v, s, dim ? 140 : 255, dim ? 140 : 255, dim ? 140 : 160, 255);
+    }
+    float fy = y + (smenu_n + 2.5f) * row + ty;
+    olay_text(x + 2 * cw, fy, "Up/Down pick, Left/Right change, Esc closes", s, 150, 150, 170, 255);
+    if (!scr_is_gl())
+        olay_text(x + 2 * cw, fy + row, "Screen filters need OpenGL (not in use)", s, 200, 150, 120, 255);
+    else
+        olay_text(x + 2 * cw, fy + row, smenu_in_game ? "The game waits while this is open" : "Saved to mmdos-duo.ini", s, 150, 150, 170, 255);
+}

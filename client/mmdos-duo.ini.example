@@ -9,18 +9,43 @@
 
 [pad]
 # gamepad buttons, by SDL name (a, b, x, y, back, start, leftshoulder, rightshoulder,
-# dpup, dpdown, dpleft, dpright), up to three per control
+# dpup, dpdown, dpleft, dpright), up to three per control. Back opens the settings, unless
+# it is given to a control here.
 #jump = a
 #fire = b, x
 #enter = start
-#esc = back
+#esc = y
 
 [video]
+# The settings menu (F12, Back on a gamepad, MENU on the touch controls) writes these.
+# default (4:3, or square pixels as aspect says), stretch (fill the window) or integer
+# (whole multiples of 320x240, or of 320x200 with square pixels)
+#display = default
 # 4:3 as on a monitor of the time, or 1:1 for square pixels
 #aspect = 4:3
-# 1 = scale by whole numbers only (sharper, with borders)
+# 1 = the same as display = integer (older setting)
 #integer = 0
+#fullscreen = 0
+# screen filter: off, lcd, crt, crt-curved, scanlines or xbr (smooth). Needs OpenGL
+#filter = off
+# colour look: default, vivid, warm, cool, cinematic or muted
+#color = default
+# 50 to 150
+#brightness = 100
+# 0 = the plain SDL_Renderer picture, no OpenGL (no screen filters)
+#opengl = 1
 
 [sound]
 # PC speaker volume, 0 to 100
 #volume = 10
+# 1 = a small speaker's gentle low pass (softer highs)
+#speaker = 0
+# 1 = the square rounded toward a warmer wave
+#soft = 0
+# 1 = stereo width (a light chorus)
+#stereo = 0
+# off, low, medium or high
+#reverb = off
+#bass = 0
+# 0 = the plain square of earlier versions (edges on whole samples, with aliasing)
+#bandlimit = 1
