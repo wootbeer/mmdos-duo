@@ -103,6 +103,32 @@ brightness, but no screen filters. The PC speaker is made as a band-limited squa
 placed between samples exactly, no aliasing), the same square as on DOS without the whistles
 that used to fold back from above 22 kHz; `bandlimit = 0` brings back the plain square.
 
+### Enhanced video
+
+The Enhanced renderer rebuilds the picture from what the game draws: its tiles, the map, the
+camera, the sprites and the energy bars (the video drivers report each by its meaning; the
+engine keeps the scene). At 1:1 it gives exactly the original picture; from the same scene it
+can draw more. It is off by default and changes nothing in the games: the view options only
+change what is shown, never what the game does. Screens it cannot rebuild (the title pictures,
+the setup screen, menus and text drawn straight on the screen) are shown as the original draws
+them, a screen at a time. In the settings (Enhanced video...) or in `[video]`:
+
+- Renderer (`renderer = enhanced`): the rebuilt picture, where it can be.
+- Smooth scrolling (`smooth = 1`): the camera and the sprites move a pixel at a time; the cards
+  show them in steps of 4 pixels.
+- Widescreen (`widescreen = 1`, "Dimmed sides"): 16:9, the map drawn beyond the original view
+  at both sides, dimmed (Sides, `side_dim = 50`, percent: 100 as bright as the middle); past
+  the map's edges the sides stay black. Sprites the game leaves out because they are off the
+  original view are drawn there too. Only the view is wider: the game plays as on its
+  320-pixel screen.
+- Colors (`card_colors = ega`): a game run with the CGA driver shown in EGA's colours (the
+  tiles and sprites are loaded in 16 colours whatever the card).
+
+Works with both games on EGA (and VGA) and CGA (the setup screens' Tandy choice runs the CGA
+driver in both games; their Tandy drivers are never used by the games as shipped). `--selfcheck` compares the rebuilt picture with
+the original's every frame and prints how many frames were rebuilt, shown original or
+different (`--selfcheck-dump prefix` writes the first different frame as two PPM files).
+
 ### Enhanced sound
 
 The games have one voice, the PC speaker: a sound is a list of notes played one per tick of the
@@ -189,7 +215,7 @@ For tests: `--frames N` quits after N frames, `--shot file.bmp` saves the last f
 (`<frame> down|up|tap <key>`; the key `menu` opens the settings), `--wav file.wav` writes the
 sound, `--ini file` uses (and saves to) that ini, `--touch` shows the touch controls,
 `--state file` writes the game's state trace (as `rig -S`), `--seq-check file` runs the sound
-sequencer's self-check.
+sequencer's self-check, `--selfcheck` the Enhanced renderer's (`--selfcheck-dump prefix`).
 `MMDOS_DUMP_SHADERS=dir` writes every shader as OpenGL ES sees it, and `tools/check_shaders.sh`
 checks them with glslangValidator.
 

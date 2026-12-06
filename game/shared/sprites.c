@@ -1,8 +1,19 @@
 /* sprites.c - the sprite queue: what MM1 (sprite_queue.c) and MM3 (sprite_list.c) do the same
  * way, with their differences in a ShSpriteQueue (sprites.h). */
 #include "sprites.h"
+#include "vtap.h"
 
 static ShSprite *entry_at(uint16_t off) { return (ShSprite *)VPTR(off); }
+
+/* the scene tap (vtap.h): a sprite left out at the side, for the Enhanced picture's wide view */
+static void sh_tap_culled(const ShScreen *s, const ShFrameSprite *f, uint8_t facing, uint16_t left, uint16_t top)
+{
+    if (!vtap_hook) return;
+    VtEvent e = { 0 };
+    e.op = VT_CULLED; e.page = s->cur.page; e.key = (uint32_t)f->image_seg << 16 | (uint16_t)(f->image + sizeof(ShSpriteImage));
+    e.mx = (int16_t)left; e.my = (int16_t)top; e.flags = (facing & 0x80) ? VT_F_MIRROR : 0;
+    vtap_hook(&e);
+}
 
 ShQueued sh_sprite_queue(const ShSpriteQueue *q, const ShFrameSprite *f, uint8_t facing, uint16_t x, uint16_t y, uint8_t mode)
 {
@@ -32,8 +43,8 @@ ShQueued sh_sprite_queue(const ShSpriteQueue *q, const ShFrameSprite *f, uint8_t
     r.height = im->rows;
     /* the original adds the rows to draw with the width's high byte (bh) above them */
     r.tall = (uint16_t)((r.width & 0xFF00) | (uint8_t)(r.height - clip));
-    r.got = SQ_RIGHT;   if (r.left > (uint16_t)(r.sx + 0x14F)) return r;       /* out of view */
-    r.got = SQ_LEFT;    if ((uint16_t)(r.left + r.width) <= r.sx) return r;
+    r.got = SQ_RIGHT;   if (r.left > (uint16_t)(r.sx + 0x14F)) { sh_tap_culled(s, f, facing, r.left, r.top); return r; }  /* out of view */
+    r.got = SQ_LEFT;    if ((uint16_t)(r.left + r.width) <= r.sx) { sh_tap_culled(s, f, facing, r.left, r.top); return r; }
     r.got = SQ_CLIPPED; if (q->clip && r.height <= clip) return r;
     r.got = SQ_BELOW;   if (r.top > (uint16_t)(r.sy + q->view_rows - 1)) return r;
     r.got = SQ_ABOVE;   if ((uint16_t)(r.top + r.tall) <= r.sy) return r;

@@ -75,6 +75,7 @@ static inline Mm3Screen *mm3_screen(void) { return (Mm3Screen *)VPTR(SCREEN); }
 #define map_bottom_ofs  V16(0x5982)     /* from the top row of the view in the map to the row below it */
 #define ROW_OFFSET      0x5989          /* words: offset of each pixel row in a page */
 #define row_offset(i)   V16((uint16_t)(ROW_OFFSET + (i)))   /* i: the row times 2 */
+#define EGA_PALETTE     0x5078          /* for int 10h: the 16 colours and the border (EGA) */
 #define BIT_REVERSE     0x5D09          /* 256 bytes: EGA a byte's bits reversed; CGA its 2-bit pixels */
 #define bit_reverse(b)  V8(BIT_REVERSE + (uint8_t)(b))
 

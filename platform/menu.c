@@ -8,8 +8,8 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { DO_NONE, DO_RESUME, DO_RESET, DO_LIST, DO_QUIT, DO_PAGE_MAIN, DO_PAGE_VOLUMES, DO_PAGE_MUSIC, DO_PAGE_VOICES };
-enum { PAGE_MAIN, PAGE_VOLUMES, PAGE_MUSIC, PAGE_VOICES };
+enum { DO_NONE, DO_RESUME, DO_RESET, DO_LIST, DO_QUIT, DO_PAGE_MAIN, DO_PAGE_VOLUMES, DO_PAGE_MUSIC, DO_PAGE_VOICES, DO_PAGE_VIDEO };
+enum { PAGE_MAIN, PAGE_VOLUMES, PAGE_MUSIC, PAGE_VOICES, PAGE_VIDEO };
 
 typedef struct {
     const char *label;
@@ -27,6 +27,8 @@ static const char *const smenu_onoff[] = { "Off", "On" };
 static const char *const smenu_aspect[] = { "4:3", "Square pixels" };
 static const char *const smenu_jingles[] = { "Play", "Mute under music" };
 static const char *const smenu_path[] = { "Original", "Enhanced" };
+static const char *const smenu_wide[] = { "Off", "Dimmed sides" };
+static const char *const smenu_colors[] = { "The card's", "EGA" };
 static float smenu_x, smenu_y, smenu_w, smenu_row, smenu_val_x;     /* where it was last drawn */
 
 static SmenuItem *smenu_add(const char *label)
@@ -75,6 +77,16 @@ static void smenu_build(void)
         smenu_action("Back", DO_PAGE_MAIN);
         return;
     }
+    if (smenu_page == PAGE_VIDEO) {
+        /* the Enhanced picture (engine/scene.c): view only, the game plays the same */
+        smenu_choice("Renderer", &cfg_now.renderer, smenu_path, 2);
+        smenu_choice("Smooth scrolling", &cfg_now.smooth, smenu_onoff, 2);
+        smenu_choice("Widescreen", &cfg_now.wide, smenu_wide, 2);
+        smenu_number("Sides", &cfg_now.side_dim, 0, 10, 11, "%");
+        smenu_choice("Colors", &cfg_now.card_colors, smenu_colors, 2);
+        smenu_action("Back", DO_PAGE_MAIN);
+        return;
+    }
     if (smenu_page == PAGE_MUSIC) {
         /* custom music: the tracks the ini's [music] section maps (README, "Custom music") */
         smenu_choice("Custom music", &cfg_now.music, smenu_onoff, 2);
@@ -94,6 +106,7 @@ static void smenu_build(void)
     smenu_choice("Screen filter", &cfg_now.filter, cfg_filter_names, FILTER_COUNT);
     smenu_choice("Color", &cfg_now.look, cfg_look_names, LOOK_COUNT);
     smenu_number("Brightness", &cfg_now.brightness, 50, 5, 21, "%");
+    smenu_action("Enhanced video...", DO_PAGE_VIDEO);
     smenu_number("Volume", &cfg_now.volume, 0, 5, 21, "");
     smenu_choice("Speaker tone", &cfg_now.speaker, smenu_onoff, 2);
     smenu_choice("Soft tone", &cfg_now.soft, smenu_onoff, 2);
@@ -169,15 +182,16 @@ static void smenu_do(SmenuItem *it)
         break; }
     case DO_LIST: smenu_close(); smenu_request = SMENU_TO_LIST; break;
     case DO_QUIT: smenu_close(); smenu_request = SMENU_QUIT; break;
-    case DO_PAGE_MAIN: case DO_PAGE_VOLUMES: case DO_PAGE_MUSIC: case DO_PAGE_VOICES: {
+    case DO_PAGE_MAIN: case DO_PAGE_VOLUMES: case DO_PAGE_MUSIC: case DO_PAGE_VOICES: case DO_PAGE_VIDEO: {
         int from = smenu_page;
         smenu_page = it->action == DO_PAGE_MAIN ? PAGE_MAIN : it->action == DO_PAGE_VOLUMES ? PAGE_VOLUMES :
-                     it->action == DO_PAGE_VOICES ? PAGE_VOICES : PAGE_MUSIC;
+                     it->action == DO_PAGE_VOICES ? PAGE_VOICES : it->action == DO_PAGE_VIDEO ? PAGE_VIDEO : PAGE_MUSIC;
         smenu_build();
         smenu_sel = 0;
         if (smenu_page == PAGE_MAIN)    /* back on the entry of the page left */
             for (int i = 0; i < smenu_n; i++)
-                if (smenu_items[i].action == (from == PAGE_VOLUMES ? DO_PAGE_VOLUMES : from == PAGE_VOICES ? DO_PAGE_VOICES : DO_PAGE_MUSIC)) smenu_sel = i;
+                if (smenu_items[i].action == (from == PAGE_VOLUMES ? DO_PAGE_VOLUMES : from == PAGE_VOICES ? DO_PAGE_VOICES :
+                                              from == PAGE_VIDEO ? DO_PAGE_VIDEO : DO_PAGE_MUSIC)) smenu_sel = i;
         break; }
     default: break;
     }
@@ -235,7 +249,7 @@ void smenu_draw(int w, int h)
     olay_rect(0, 0, (float)w, (float)h, 0, 0, 0, 120);
     olay_rect(x, y, pw, ph, 16, 18, 34, 235);
     olay_rect(x, y, pw, 2 * s, 90, 110, 200, 255);
-    olay_text(x + 2 * cw, y + ty + row * 0.4f, smenu_page == PAGE_VOLUMES ? "Settings: sound volumes" : smenu_page == PAGE_MUSIC ? "Settings: custom music" : smenu_page == PAGE_VOICES ? "Settings: enhanced sound" : "Settings", s, 255, 255, 255, 255);
+    olay_text(x + 2 * cw, y + ty + row * 0.4f, smenu_page == PAGE_VOLUMES ? "Settings: sound volumes" : smenu_page == PAGE_MUSIC ? "Settings: custom music" : smenu_page == PAGE_VOICES ? "Settings: enhanced sound" : smenu_page == PAGE_VIDEO ? "Settings: enhanced video" : "Settings", s, 255, 255, 255, 255);
     for (int i = 0; i < smenu_n; i++) {
         const SmenuItem *it = &smenu_items[i];
         float ry = y + (i + 2) * row;

@@ -726,6 +726,8 @@ static int cga_mode_init(void)
         e.op = VT_MODE; e.card = VT_CARD_CGA; e.cols = VIEW_COLS; e.rows_v = VIEW_ROWS; e.lines = 192;
         e.row_bytes = ROW; e.col_bytes = 4; e.tile_rows_bytes = TILE_ROWS; e.page_bytes = PAGE_SIZE;
         vtap(&e);
+        e.op = VT_PALETTE; e.pix = &V8(ega_palette);    /* EGA's colours, for the Colors option */
+        vtap(&e);
     }
     return 1;
 }

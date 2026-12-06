@@ -195,7 +195,6 @@ Mm3Sprite *video_shown_entry(uint16_t frame, uint16_t x, uint16_t y)
 #define EGA_TILE_BYTES  32              /* a tile's bytes in a plane, and its mask's */
 #define EGA_VIEW_ROWS   14
 #define EGA_CLEAR_BYTES 0x20D0
-#define EGA_PALETTE     0x5078          /* for int 10h: the 16 colours and the border */
 #define ega_back_seg    buf_seg(BUF_592A)   /* the pages' background copies (the tiles' masks) */
 
 static Mm3Screen *scr(void) { return mm3_screen(); }

@@ -28,6 +28,7 @@ static SDL_Window *scr_win;
 static SDL_GLContext scr_ctx;
 static SDL_Renderer *scr_ren;
 static SDL_Texture *scr_tex_text, *scr_tex_gfx;
+static int sdl_gfx_w = 320;
 static int scr_gl;
 
 /* ---------------- colour looks (as Operation Carnage) ---------------- */
@@ -54,20 +55,29 @@ static float scr_brightness(void)
 }
 
 /* ---------------- where the picture goes ---------------- */
+static int scr_src_w = 320;             /* the picture's width (the text screen counts as 320) */
+
+int scr_wide_sides(void)
+{
+    /* 16:9 on 200 lines seen as 240 (4:3) or as 200 (square pixels) */
+    return ((cfg_now.square ? 200 : 240) * 16 / 9 - 320) / 2;
+}
+
 void scr_rect(int w, int h, int *x, int *y, int *vw, int *vh)
 {
-    /* 4:3 as on a monitor of the time (320x200 seen as 320x240), or square pixels (16:10) */
-    int ah = cfg_now.square ? 200 : 240;
+    /* 4:3 as on a monitor of the time (320x200 seen as 320x240), or square pixels (16:10);
+       a widescreen picture is wider in the same proportion */
+    int ah = cfg_now.square ? 200 : 240, aw = scr_src_w;
     *vw = w; *vh = h;
     if (cfg_now.display == DISPLAY_INTEGER) {
         /* the biggest whole multiple of 320 x 240 (or 320 x 200) that fits */
-        int n = w / 320 < h / ah ? w / 320 : h / ah;
-        if (n >= 1) { *vw = 320 * n; *vh = ah * n; }
-        else if (w * ah > h * 320) *vw = h * 320 / ah;
-        else *vh = w * ah / 320;
+        int n = w / aw < h / ah ? w / aw : h / ah;
+        if (n >= 1) { *vw = aw * n; *vh = ah * n; }
+        else if (w * ah > h * aw) *vw = h * aw / ah;
+        else *vh = w * ah / aw;
     } else if (cfg_now.display != DISPLAY_STRETCH) {
-        if (w * ah > h * 320) *vw = h * 320 / ah;
-        else *vh = w * ah / 320;
+        if (w * ah > h * aw) *vw = h * aw / ah;
+        else *vh = w * ah / aw;
     }
     *x = (w - *vw) / 2;
     *y = (h - *vh) / 2;
@@ -222,6 +232,7 @@ typedef struct {
 } GlrProgram;
 static GlrProgram glr_programs[FILTER_COUNT];
 static GLuint glr_tex_text, glr_tex_gfx, glr_olay_program;
+static int glr_gfx_w = 320;                /* the graphics texture's width */
 
 static void glr_build(GlrProgram *p, int filter)
 {
@@ -297,6 +308,7 @@ static int glr_setup(void)
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glr_tex_text = glr_texture(640, 400);
     glr_tex_gfx = glr_texture(320, 200);
+    glr_gfx_w = 320;
     glr_olay_program = glr_link(glr_olay_vertex_src, glr_olay_fragment_src);
     glr_build(&glr_programs[FILTER_OFF], FILTER_OFF);
     if (glr_dump_dir)                   /* checking: every filter, not just the one in use */
@@ -314,6 +326,11 @@ static void glr_picture(const uint8_t *rgb, int tw, int th)
     glViewport(0, 0, w, h);
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
+    if (tw != 640 && tw != glr_gfx_w) {         /* a widescreen picture, or back from one */
+        glDeleteTextures(1, &glr_tex_gfx);
+        glr_tex_gfx = glr_texture(tw, 200);
+        glr_gfx_w = tw;
+    }
     GLuint tex = tw == 640 ? glr_tex_text : glr_tex_gfx;
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex);
@@ -430,6 +447,11 @@ static void sdl_picture(const uint8_t *rgb, int tw, int th)
 {
     SDL_SetRenderDrawColor(scr_ren, 0, 0, 0, 255);
     SDL_RenderClear(scr_ren);
+    if (tw != 640 && tw != sdl_gfx_w) {         /* a widescreen picture, or back from one */
+        SDL_DestroyTexture(scr_tex_gfx);
+        scr_tex_gfx = SDL_CreateTexture(scr_ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, tw, 200);
+        sdl_gfx_w = tw;
+    }
     SDL_Texture *t = tw == 640 ? scr_tex_text : scr_tex_gfx;
     SDL_UpdateTexture(t, NULL, sdl_grade(rgb, tw * th), tw * 3);
     int w, h, x, y, vw, vh;
@@ -475,6 +497,7 @@ SDL_Window *scr_open(const char *title, int w, int h, Uint32 flags)
     if (!scr_ren) { SDL_DestroyWindow(scr_win); scr_win = NULL; return NULL; }
     scr_tex_text = SDL_CreateTexture(scr_ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, 640, 400);
     scr_tex_gfx = SDL_CreateTexture(scr_ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, 320, 200);
+    sdl_gfx_w = 320;
     SDL_SetRenderDrawBlendMode(scr_ren, SDL_BLENDMODE_BLEND);
     return scr_win;
 }
@@ -486,6 +509,7 @@ void scr_context_restore(void)
 
 void scr_picture(const uint8_t *rgb, int tw, int th)
 {
+    scr_src_w = tw == 640 ? 320 : tw;
     if (scr_gl) glr_picture(rgb, tw, th);
     else if (scr_ren) sdl_picture(rgb, tw, th);
 }
