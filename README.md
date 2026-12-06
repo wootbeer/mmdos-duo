@@ -92,6 +92,9 @@ or a tap) change; Esc, B or F12 closes. They are saved to `mmdos-duo.ini` (`[vid
   100% (the game's own) by default
 - Custom music: on or off (off by default), its volume, how far it goes down under the sound
   effects, whether the game's jingles play under a track, the fade between tracks (see below)
+- Enhanced sound: the sound path (Original, the speaker, or Enhanced, the game's sounds on
+  voices), Channels, Instruments and the instrument of each kind of sound, Chorus, Positional
+  stereo (see below)
 - Reset to defaults, Back to the game list, Quit (PC)
 
 The picture is drawn with OpenGL 2.1 (OpenGL ES 2 on Android). Without it (no driver, or
@@ -99,6 +102,34 @@ The picture is drawn with OpenGL 2.1 (OpenGL ES 2 on Android). Without it (no dr
 brightness, but no screen filters. The PC speaker is made as a band-limited square (each edge
 placed between samples exactly, no aliasing), the same square as on DOS without the whistles
 that used to fold back from above 22 kHz; `bandlimit = 0` brings back the plain square.
+
+### Enhanced sound
+
+The games have one voice, the PC speaker: a sound is a list of notes played one per tick of the
+timer (72.8 a second), and a new sound cuts off the one playing. The Enhanced sound path plays
+the same lists on the engine's own voices instead. It is off by default and changes nothing in
+the games (they still drive their speaker; the engine only listens). In the settings (Enhanced
+sound...) or in `[sound]`:
+
+- Sound path (`enhanced = 1`): Enhanced. On its own it plays one square voice, like the speaker
+  but without the blip of the last note that the speaker gives as a sound starts.
+- Channels (`channels = 1` to `8`): with more than one, a new sound takes a free voice and the
+  one playing goes on; a sound started again restarts on its voice. The player's burst and a
+  boss beaten still stop the others, as the game means them to be heard alone.
+- Instruments (`instruments = 1`): each kind of sound gets an instrument, with a short attack,
+  a decay on held notes and a release at the end, so sounds no longer click on and off:
+  Square, Pulse 25%, Pulse 12.5%, Triangle or Soft (`inst_shots = pulse25`, `inst_hits`,
+  `inst_blasts`, `inst_items`, `inst_menus`, `inst_other`; by default shots pulse 25%, hits and
+  blasts square, items triangle, menus pulse 12.5%, the rest soft).
+- Chorus (`chorus = 1`): a second oscillator a little sharper on each voice, spread left and
+  right.
+- Positional stereo (`positional = 1`): a sound from the player, an enemy, a shot or an
+  explosion is panned by where it is on the screen.
+
+Volume, Speaker tone, Stereo, Reverb, Bass boost, the volume of each kind of sound and the
+music's ducking work on both paths; Soft tone is the Original path's (the Soft instrument
+takes its place). `--seq-check file` checks the sequencer against the speaker as the game runs
+(docs/ENGINE.md, "Sound").
 
 ### Custom music
 
@@ -156,7 +187,9 @@ fades in, and the same track carries on across screens that map to it. On Androi
 For tests: `--frames N` quits after N frames, `--shot file.bmp` saves the last frame as shown
 (screen filter, colour, touch controls and settings included), `--script file` plays key presses
 (`<frame> down|up|tap <key>`; the key `menu` opens the settings), `--wav file.wav` writes the
-sound, `--ini file` uses (and saves to) that ini, `--touch` shows the touch controls.
+sound, `--ini file` uses (and saves to) that ini, `--touch` shows the touch controls,
+`--state file` writes the game's state trace (as `rig -S`), `--seq-check file` runs the sound
+sequencer's self-check.
 `MMDOS_DUMP_SHADERS=dir` writes every shader as OpenGL ES sees it, and `tools/check_shaders.sh`
 checks them with glslangValidator.
 

@@ -75,4 +75,9 @@ void eng_joystick(int x, int y, int b1, int b2);
 const EngContext *eng_context(void);
 int eng_log_context(const char *path);
 void eng_log_close(void);
+
+/* the state trace (as rig -S writes it: display frame, game frame, digest at each game frame
+   end), for the check that the enhancements only change what is seen and heard */
+int eng_state_log(const char *path);
+void eng_state_close(void);
 #endif

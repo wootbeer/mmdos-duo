@@ -46,6 +46,7 @@ typedef struct {
     void (*game_frame)(void);           /* a game frame ended (the state digest's hook) */
     void (*frame)(EngContext *c);       /* a display frame ended: the screen now */
     int (*sound_now)(void);             /* the sound playing (0..12), -1 if none */
+    int (*screen_x)(int map_x);         /* where map x (pixels) is on the screen now, 0..319 at the edges */
 } EngContextHooks;
 extern const EngContextHooks mm1_context_hooks, mm3_context_hooks;
 
