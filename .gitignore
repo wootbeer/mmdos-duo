@@ -8,3 +8,4 @@ platform/mmdos-duo.exe
 build-cmake/
 game/*/lifted.c
 ref/
+packs/
