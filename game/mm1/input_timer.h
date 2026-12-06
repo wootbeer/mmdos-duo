@@ -24,8 +24,13 @@
 #define INPUT_FIRE_PAIR 0xA0            /* Space, joystick button 1 */
 
 /* timer and sound */
+#define SOUND_PTR       0x0260
 #define sound_ptr       V16(0x0260)     /* next PC speaker divisor in the current sound (0 = silence) */
-#define tick_div        V16(0x0262)     /* counts 4 timer ticks down to one BIOS tick */
+#define TICK_DIV        0x0262
+#define tick_div        V16(TICK_DIV)   /* counts 4 timer ticks down to one BIOS tick */
+#define SOUND_ON        0x114C          /* byte: the setup screen's choice */
+#define SOUND_LISTS     0x0246          /* words: sound n's speaker divisors */
+#define SOUND_LAST      12
 #define old_int8_off    V16(0x13C4)
 #define old_int8_seg    V16(0x13C6)
 
