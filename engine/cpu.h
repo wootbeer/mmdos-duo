@@ -1,4 +1,6 @@
-/* cpu.h - the 8086: registers and memory (machine.c), and the interpreter (cpu.c, the test rig only; the client links nocpu.c). */
+/* cpu.h - the 8086's registers and the memory bus (engine/cpu.c): what the converted C (game/x86.h)
+ * and the engine's machine need of the CPU. The time is the clock's (engine/clock.h). The 8086
+ * interpreter itself is the test rig's (rig/cpu.c): the engine runs only C. */
 #ifndef CPU_H
 #define CPU_H
 #include <stdint.h>
@@ -21,7 +23,6 @@ typedef struct Cpu {
     uint16_t s[4];
     uint16_t ip, flags;
     uint8_t *memory;             /* 1 MB + 64K for wrap-around-free access */
-    uint64_t icount;            /* instructions executed */
     int halted;
     /* hooks into the machine */
     uint8_t (*in8)(uint16_t port);
@@ -37,12 +38,15 @@ extern uint64_t cpu_writes;     /* memory writes so far (the rig's time measurin
 extern void (*cpu_write_hook)(uint32_t a);  /* each write through wb() (the interpreter's, DOS's), for RIG_WRITERS */
 
 void cpu_reset(void);
-void cpu_step(void);
 void cpu_interrupt(int n);      /* hardware or software interrupt now */
 uint8_t rb(uint32_t a);
 void wb(uint32_t a, uint8_t v);
 uint16_t rw(uint32_t a);
 void ww(uint32_t a, uint16_t v);
+
+void cpu_step(void);            /* the interpreter: rig/cpu.c (the client links rig/nocpu.c) */
+/* one instruction at CS:IP: the BIOS "ROM"'s stubs in C, else the interpreter's */
+void eng_step(void);
 
 #define AL (*(uint8_t *)&cpu.r[AX])
 #define AH (((uint8_t *)&cpu.r[AX])[1])

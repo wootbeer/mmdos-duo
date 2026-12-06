@@ -1,6 +1,10 @@
-/* pc.c - the test rig's PC. Deterministic: time comes from the instruction count only. */
+/* pc.c - the test rig's PC: keyboard, EGA, BIOS and DOS. Time, the timer and the interrupt
+ * controller are the engine's clock (engine/clock.c). Deterministic: time comes from the
+ * instructions charged only. */
 #include "pc.h"
-#include "cpu.h"
+#include "../engine/cpu.h"
+#include "../engine/clock.h"
+#include "../engine/machine.h"
 #include "../engine/files.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -8,39 +12,9 @@
 #include <string.h>
 
 
-typedef struct { uint16_t seg, size; int used; } Block;
-
-/* everything the machine is, so it can be saved and restored (pc_save / pc_restore) */
-typedef struct {
-    uint8_t mem[0x110000];
-    int exited;
-    uint8_t pic_mask, pic_isr, pic_irr;
-    uint16_t pit_div[3], pit_latch[3];
-    int pit_lohi[3], pit_mode[3], pit_wstate[3], pit_rstate[3];
-    double pit0_next;
-    uint8_t port61;
-    uint8_t kq[64]; int kq_n;
-    uint8_t port60;
-    uint16_t bios_keys[32]; int bk_n;
-    int shift_state;
-    uint8_t plane[4][0x10000];
-    uint8_t latch[4];
-    uint8_t seq_idx, seq[8], gc_idx, gc[16], crtc_idx, crtc[32], attr_idx, attr[32];
-    int attr_ff;
-    int vmode;
-    uint64_t frame_no;
-    uint8_t joy_buttons;
-    uint64_t joy_fired;
-    int joy_x, joy_y;
-    Block blocks[64]; int nblocks;
-    int cursor_x, cursor_y;
-    uint16_t psp_seg;
-    double next_frame_us;
-    Cpu cpu;
-    long fpos[32];
-} Machine;
-
-static Machine S;
+typedef EngBlock Block;
+EngMachine eng_m;
+#define S eng_m
 #define mem S.mem
 #define exited S.exited
 #define pic_mask S.pic_mask
@@ -87,43 +61,9 @@ static char gamedir[512];
 uint16_t pc_load_seg;
 
 
-/* ---------------- time, PIC, PIT ---------------- */
-static double now_us(void) { return cpu.icount * US_PER_INS; }
-double pc_time_us(void) { return now_us(); }
-
-
-
-
-
-
-
-static double pit_period_us(int ch) { return (pit_div[ch] ? pit_div[ch] : 65536) * 1e6 / 1193182.0; }
-
-static void irq(int n) { pic_irr |= 1 << n; }
-static uint64_t irqs_taken;
-uint64_t pc_irqs_taken(void) { return irqs_taken; }
-void (*pc_on_frame)(void);
-
-static void check_irqs(void)
-{
-    if (!(cpu.flags & F_IF)) return;
-    for (int n = 0; n < 8; n++) {
-        if (pic_isr & ((2 << n) - 1)) return;     /* same or higher priority in service */
-        if ((pic_irr & ~pic_mask) & (1 << n)) {
-            pic_irr &= ~(1 << n);
-            pic_isr |= 1 << n;
-            cpu_interrupt(8 + n);
-            irqs_taken++;
-            return;
-        }
-    }
-}
+static double now_us(void) { return eng_clock_us(); }
 
 /* ---------------- keyboard ---------------- */
-
-
-
-
 
 void key_event(uint8_t sc)
 {
@@ -194,82 +134,31 @@ static void vga_wr(uint32_t a, uint8_t v)
     mem[a] = v;
 }
 
-/* vertical retrace: 60 Hz frames, retrace in the last 1.3 ms */
-#define FRAME_US (1e6 / 60.0)
-#define RETRACE_US 1300.0
-
-static int in_retrace(void) { double t = now_us(); double f = t - (uint64_t)(t / FRAME_US) * FRAME_US; return f >= FRAME_US - RETRACE_US; }
-
 /* ---------------- ports ---------------- */
-
-
-
-
 static uint8_t in8(uint16_t p)
 {
     switch (p) {
-    case 0x20: return pic_isr;
-    case 0x21: return pic_mask;
-    case 0x40: case 0x41: case 0x42: {
-        int ch = p - 0x40;
-        uint16_t v = pit_latch[ch];
-        if (ch == 0 && !pit_rstate[ch]) {
-            double per = pit_period_us(0), left = pit0_next - now_us();
-            if (left < 0) left = 0;
-            v = (uint16_t)(left / per * (pit_div[0] ? pit_div[0] : 65536));
-            pit_latch[0] = v;
-        }
-        uint8_t r = pit_rstate[ch] ? v >> 8 : v;
-        pit_rstate[ch] ^= 1;
-        return r; }
+    case 0x20: case 0x21: return eng_pic_in(p);
+    case 0x40: case 0x41: case 0x42: return eng_pit_in(p);
     case 0x60: return port60;
-    case 0x61: return port61;
-    case 0x201: { uint64_t d = cpu.icount - joy_fired; return joy_buttons | (d < (uint64_t)joy_x * 4 ? 1 : 0) | (d < (uint64_t)joy_y * 4 ? 2 : 0); }
+    case 0x61: return eng_speaker_in();
+    case 0x201: { uint64_t d = eng_icount - joy_fired; return joy_buttons | (d < (uint64_t)joy_x * 4 ? 1 : 0) | (d < (uint64_t)joy_y * 4 ? 2 : 0); }
     case 0x3C1: return attr[attr_idx & 31];
     case 0x3C5: return seq[seq_idx & 7];
     case 0x3CF: return gc[gc_idx & 15];
     case 0x3D5: return crtc[crtc_idx & 31];
-    case 0x3DA: case 0x3BA: {
-        attr_ff = 0;
-        double t = now_us(), f = t - (uint64_t)(t / FRAME_US) * FRAME_US;
-        int line = (int)(f / FRAME_US * 262);
-        int disp = ((int)(f * 10) % 635) > 510;     /* rough horizontal blanking */
-        return (in_retrace() ? 8 : 0) | (in_retrace() || disp ? 1 : 0) | (line & 0);
-    }
+    case 0x3DA: case 0x3BA: attr_ff = 0; return eng_retrace_status();
     }
     return 0xFF;
-}
-
-void (*pc_speaker)(double us, int on, uint16_t div);
-static void speaker_changed(void)
-{
-    if (pc_speaker) pc_speaker(now_us(), (port61 & 3) == 3, pit_div[2]);
 }
 
 static void out8(uint16_t p, uint8_t v)
 {
     switch (p) {
-    case 0x20: if (v == 0x20) { for (int n = 0; n < 8; n++) if (pic_isr & (1 << n)) { pic_isr &= ~(1 << n); break; } } return;
-    case 0x21: pic_mask = v; return;
-    case 0x40: case 0x41: case 0x42: {
-        int ch = p - 0x40;
-        if (pit_lohi[ch] == 3) {
-            if (!pit_wstate[ch]) pit_div[ch] = (pit_div[ch] & 0xFF00) | v;
-            else pit_div[ch] = (pit_div[ch] & 0xFF) | v << 8;
-            pit_wstate[ch] ^= 1;
-        } else if (pit_lohi[ch] == 1) pit_div[ch] = v;
-        else pit_div[ch] = v << 8;
-        if (ch == 0) pit0_next = now_us() + pit_period_us(0);
-        if (ch == 2) speaker_changed();
-        return; }
-    case 0x43: {
-        int ch = v >> 6;
-        if (ch == 3) return;
-        if (((v >> 4) & 3) == 0) { pit_latch[ch] = 0; pit_rstate[ch] = 0; return; }
-        pit_lohi[ch] = (v >> 4) & 3; pit_mode[ch] = (v >> 1) & 7; pit_wstate[ch] = 0; pit_rstate[ch] = 0;
-        return; }
-    case 0x61: port61 = v; speaker_changed(); return;
-    case 0x201: joy_fired = cpu.icount; return;
+    case 0x20: case 0x21: eng_pic_out(p, v); return;
+    case 0x40: case 0x41: case 0x42: case 0x43: eng_pit_out(p, v); return;
+    case 0x61: eng_speaker_out(v); return;
+    case 0x201: joy_fired = eng_icount; return;
     case 0x3C0:
         if (!attr_ff) attr_idx = v; else attr[attr_idx & 31] = v;
         attr_ff ^= 1; return;
@@ -555,7 +444,6 @@ void pc_init(const char *dir)
     snprintf(gamedir, sizeof gamedir, "%s", dir);
     memset(&S, 0, sizeof S);
     vmode = 3; joy_buttons = 0xF0; joy_x = joy_y = 40;
-    next_frame_us = FRAME_US - RETRACE_US;
     cpu.memory = mem;
     cpu.in8 = in8; cpu.out8 = out8; cpu.callback = callback;
     cpu.rd = vga_rd; cpu.wr = vga_wr; cpu.io_lo = 0xA0000; cpu.io_hi = 0xC0000;
@@ -568,8 +456,7 @@ void pc_init(const char *dir)
     mem[0x463] = 0xD4; mem[0x464] = 0x03;          /* CRTC base port */
     mem[0x44A] = 80; mem[0x484] = 24; mem[0x487] = 0x60; mem[0x488] = 0x09;
     mem[0xFFFFE] = 0xFF;            /* PC machine id */
-    pic_mask = 0xB8;                /* timer, keyboard on */
-    pit0_next = pit_period_us(0);
+    eng_clock_reset();
     set_mode(3);
     cpu_reset();
 }
@@ -617,26 +504,9 @@ void pc_joystick(int x, int y, int b1, int b2)
     joy_x = 40 + x * 30; joy_y = 40 + y * 30;
     joy_buttons = 0xC0 | (b1 ? 0 : 0x10) | (b2 ? 0 : 0x20);
 }
-uint64_t pc_frame(void) { return frame_no; }
 int pc_video_mode(void) { return vmode; }
 
 
-
-void pc_service(void)
-{
-    double t = now_us();
-    if (t >= pit0_next) { irq(0); pit0_next += pit_period_us(0); if (pit0_next < t) pit0_next = t + pit_period_us(0); }
-    if (kq_n && !(pic_irr & 2) && !(pic_isr & 2)) {
-        port60 = kq[0]; memmove(kq, kq + 1, --kq_n); irq(1);
-    }
-    check_irqs();
-    /* a frame ends: the host shows it and gives the next frame's input, wherever the game is */
-    if (t >= next_frame_us) {
-        next_frame_us += FRAME_US;
-        frame_no++;
-        if (pc_on_frame) pc_on_frame();
-    }
-}
 
 /* the BIOS "ROM": every vector points at F000:n*4, which holds 0F n (call the C service n) and
    CF (iret). Run one of those two instructions as the interpreter would (one instruction of time
@@ -645,9 +515,9 @@ int pc_rom_step(void)
 {
     if (cpu.s[CS] != 0xF000 || cpu.ip >= 0x400) return 0;
     uint32_t a = 0xF0000 + cpu.ip;
-    if (mem[a] == 0x0F) { cpu.icount++; cpu.ip += 2; callback(mem[a + 1]); return 1; }
+    if (mem[a] == 0x0F) { eng_icount++; cpu.ip += 2; callback(mem[a + 1]); return 1; }
     if (mem[a] == 0xCF) {
-        cpu.icount++;
+        eng_icount++;
         cpu.ip = rw(LIN(cpu.s[SS], cpu.r[SP])); cpu.s[CS] = rw(LIN(cpu.s[SS], cpu.r[SP] + 2));
         cpu.flags = (rw(LIN(cpu.s[SS], cpu.r[SP] + 4)) & 0x0FD5) | 0xF002;
         cpu.r[SP] += 6;
@@ -656,41 +526,18 @@ int pc_rom_step(void)
     return 0;
 }
 
-void pc_step(void)
+void eng_step(void)
 {
     if (!pc_rom_step()) cpu_step();
 }
 
-void pc_run_us(double us)
-{
-    double end = now_us() + us;
-    while (now_us() < end && !exited) {
-        if (cpu.halted) { cpu.icount += 8; pc_service(); continue; }
-        if (pc_hook && pc_hook()) { pc_service(); continue; }
-        pc_step();
-        pc_service();
-    }
-}
-
-int (*pc_hook)(void);
 static uint32_t prof[0x10000]; static int prof_on = -1;
+static void prof_sample(void) { if (!(eng_icount & 255)) prof[cpu.ip]++; }
+void pc_prof_init(void) { if (prof_on < 0) prof_on = getenv("RIG_PROF") != NULL; if (prof_on) eng_clock_probe = prof_sample; }
 void pc_prof_dump(void)
 {
     if (prof_on != 1) return;
     for (int k = 0; k < 15; k++) { int best = 0; for (int i = 1; i < 0x10000; i++) if (prof[i] > prof[best]) best = i; if (!prof[best]) break; fprintf(stderr, "prof %04X: %u\n", best, prof[best]); prof[best] = 0; }
-}
-int pc_run_frame(void)
-{
-    if (prof_on < 0) prof_on = getenv("RIG_PROF") != NULL;
-    uint64_t f0 = frame_no;
-    while (frame_no == f0 && !exited) {
-        if (cpu.halted) { cpu.icount += 8; pc_service(); continue; }
-        if (prof_on && !(cpu.icount & 255)) prof[cpu.ip]++;
-        if (pc_hook && pc_hook()) { pc_service(); continue; }
-        pc_step();
-        pc_service();
-    }
-    return !exited;
 }
 
 /* ---------------- output ---------------- */
@@ -816,17 +663,17 @@ void pc_debug(void)
 #undef next_frame_us
 
 /* ---------------- snapshots ---------------- */
-void *pc_snap_new(void) { return malloc(sizeof(Machine)); }
+void *pc_snap_new(void) { return malloc(sizeof(EngMachine)); }
 void pc_snap_take(void *m)
 {
-    S.cpu = cpu;
+    S.cpu = cpu; S.icount = eng_icount;
     for (int i = 0; i < 32; i++) S.fpos[i] = files[i] ? ftell(files[i]) : -1;
     memcpy(m, &S, sizeof S);
 }
 void pc_snap_put(const void *m)
 {
     memcpy(&S, m, sizeof S);
-    cpu.icount = S.cpu.icount; memcpy(cpu.r, S.cpu.r, sizeof cpu.r); memcpy(cpu.s, S.cpu.s, sizeof cpu.s);
+    eng_icount = S.icount; memcpy(cpu.r, S.cpu.r, sizeof cpu.r); memcpy(cpu.s, S.cpu.s, sizeof cpu.s);
     cpu.ip = S.cpu.ip; cpu.flags = S.cpu.flags; cpu.halted = S.cpu.halted;
     for (int i = 0; i < 32; i++) if (files[i] && S.fpos[i] >= 0) fseek(files[i], S.fpos[i], SEEK_SET);
 }
@@ -834,7 +681,7 @@ void pc_snap_put(const void *m)
 /* compare the current machine with a snapshot; prints up to `max` differences, returns how many */
 int pc_snap_diff(const void *ref, uint16_t flag_mask, int max)
 {
-    const Machine *b = ref;
+    const EngMachine *b = ref;
     int n = 0;
     S.cpu = cpu;
     static const char *rn[] = { "ax", "cx", "dx", "bx", "sp", "bp", "si", "di" }, *sn[] = { "es", "cs", "ss", "ds" };

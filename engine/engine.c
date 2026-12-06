@@ -141,7 +141,7 @@ int eng_start(const GameModule *g, const char *dir, const EngineHost *host)
     if (g->frame_hook) *g->frame_hook = eng_game_frame;
     lift_enter_hook = eng_routine;
     sh_sound_tap = eng_sound_tap;
-    pc_speaker = eng_speaker;
+    eng_clock_speaker = eng_speaker;
     eng_clock_on_frame(eng_display_frame);
     eng_audio_reset(eng_clock_us());
     eng_scene_reset(g->video);

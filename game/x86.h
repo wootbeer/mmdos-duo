@@ -14,7 +14,8 @@
 #define X86_H
 #include <stdint.h>
 #include <string.h>
-#include "../rig/cpu.h"
+#include "../engine/cpu.h"
+#include "../engine/clock.h"
 
 #define ax cpu.r[AX]
 #define cx cpu.r[CX]

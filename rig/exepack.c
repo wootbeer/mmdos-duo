@@ -11,7 +11,8 @@
  * segment arithmetic wraps at 1 MB). `rig -c` uses it too, and RIG_UNPACK_CHECK=1 makes the rig
  * compare it with the stub run on the interpreter.
  */
-#include "cpu.h"
+#include "../engine/cpu.h"
+#include "../engine/clock.h"
 #include "pc.h"
 #include <stdio.h>
 
@@ -158,6 +159,6 @@ int pc_unpack(void)
     cpu.r[AX] = ax; cpu.r[BX] = bx; cpu.r[CX] = cx; cpu.r[DX] = dx;
     cpu.r[SI] = si; cpu.r[DI] = di; cpu.r[BP] = bp;
     cpu.s[DS] = ds; cpu.s[ES] = es;
-    cpu.icount += n;
+    eng_icount += n;
     return 1;
 }
