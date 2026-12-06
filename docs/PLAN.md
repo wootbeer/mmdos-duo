@@ -26,4 +26,5 @@ Plan
    and sound goes through a mixer instead of a speaker callback. That opens widescreen, smooth
    scrolling, sharper sprites, richer instruments for the music and positional sound, all off by
    default like the rest. The decomps and the call-by-call checks against them stay, for history
-   and as the reference.
+   and as the reference. Code the two games share exactly is merged into one shared version as we go,
+   checked against both originals.

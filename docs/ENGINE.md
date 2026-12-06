@@ -243,9 +243,15 @@ asset tables, each with a serializer to the original layout. Widescreen has thre
 HUD: Default (bars at their 4:3 place) or Edge. Both modes reuse the same rendering; only Wide touches
 game logic.
 
-**Phase 6: shared primitives.** `engine/prims`: map index, tile scans and friction with a per-game
-`TileRules`, the sprite queue with sizes as parameters, frame-end counters, the sound tick; each swapped in
-only when both games' state traces stay identical.
+**Phase 6: shared code (runs alongside the other phases, starting now).** Where the two games do exactly
+the same thing, one shared function does it for both, with the differences as parameters: map index,
+tile scans and friction with a per-game `TileRules` (flag bits, friction limits, table addresses), the
+sprite queue (list sizes as parameters), frame-end counters, the sound tick, then the video operations
+that match. Gameplay is preserved exactly: each game keeps its `@lift` wrappers, which call the shared
+function, so the call-by-call verifier still checks every call of both games against their originals,
+and the state traces (once Phase 0 has them) must stay identical. Code that only looks alike but
+differs in behaviour (players, weapons, enemies, loaders) stays per game. Shared code lives in
+`game/shared/` until `engine/prims` exists.
 
 Enhancements at a glance (all off by default, all view-only)
 ------------------------------------------------------------
