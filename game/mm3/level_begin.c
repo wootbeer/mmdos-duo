@@ -15,18 +15,18 @@
 #define PLAYER_SCREEN_X     0xA0                /* where he stands from the camera's corner */
 #define PLAYER_SCREEN_Y     0x80                /* (his feet) */
 
-/* the palette, then the whole map drawn at the camera (video driver, register code; the
-   registers as the original has them at each call) */
+/* the whole view drawn at the camera on the first page, then the scroll by 0, 0 (the next page
+   from it) (video driver, register code; the registers as the original has them at each call) */
 static void level_draw(const Mm3Obj *p)
 {
     ax = p->left;
     bx = p->top;
     cx = p->right;
     flags_add16(p->x, (uint16_t)frame_at(ANIM_JUMP)->right);
-    call_asm(drv_palette);
+    call_asm(drv_entry(DRV_DRAW_SCREEN));
     bx = 0;
     cx = 0;
-    call_asm(drv_draw_map);
+    call_asm(drv_entry(DRV_SCROLL));
 }
 
 /* start the level, from its start or (from_start 0) from the restart point: the camera 10 x 7
@@ -103,7 +103,7 @@ static void text_sprite(uint16_t obj, uint16_t frame)
 }
 
 /* a letter c with a frame (the text goes on at at; left: the line's start): beep, draw it and
-   the map, then the face mouthing it, and end the frame. Returns the frames to show it. */
+   scroll by 0, 0, then the face mouthing it, and end the frame. Returns the frames to show it. */
 static uint16_t text_letter(uint16_t at, uint16_t left, uint8_t c, uint16_t frame)
 {
     CHARGED(sound_play, sound_start(SOUND_ITEM));
@@ -116,7 +116,7 @@ static uint16_t text_letter(uint16_t at, uint16_t left, uint8_t c, uint16_t fram
     spr_flush();
     bx = 0;
     cx = 0;
-    call_asm(drv_draw_map);
+    call_asm(drv_entry(DRV_SCROLL));
     uint16_t wait = 1, mouth = MOUTH_SHUT;
     ax = (uint16_t)(c << 1);
     if (c >= 'A' && c <= 'Z') {
@@ -168,7 +168,7 @@ void text_type(uint16_t text, uint16_t col, uint16_t row, uint16_t face)
         cx = wait;
         dx = wait;
         si = TEXT_PEN;
-        call_asm(drv_present);
+        call_asm(drv_entry(DRV_WAIT_RETRACES));
     }
 }
 

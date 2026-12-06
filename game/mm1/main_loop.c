@@ -12,7 +12,6 @@
    relative to 5279h): the setup screen never picks the Tandy driver, and the Tandy tests patch
    that call into one to the Tandy init (tests/mm1_p1_tandy.txt). This keeps them working */
 #define CGA_INIT_CALL   0x5276
-#define DRV_FREE        0x13A0          /* the video driver's table: free its memory */
 #define ALL_BEATEN      (STAGE_MASTERS | STAGE_INTRO)   /* bosses_beaten before Wily's stage */
 #define MEGA_ROOM       0xA800          /* room for MEGA.FRM at 1540 */
 #define EXIT_PLAYER     'X'             /* exit_code: the player stopped, nothing to show */
@@ -96,7 +95,7 @@ static int play(void)
         if (mm1_stage_choose()) return 1;           /* and the stage loaded */
         for (;;) {                                  /* a frame */
             if (slowdown) mm1_cpu_delay((uint32_t)slowdown * (0x2000 + 4));   /* F1/F2 */
-            call_asm(VID_WAIT);                     /* the animated tiles */
+            call_asm(V16(drv_anim_tiles));
             int r = stage_frame(&played);
             if (r == FRAME_OVER) break;
             if (r == FRAME_ON && last_scancode == KEY_ESC) CHARGED(weapon_menu, mm1_weapon_choose());
@@ -137,7 +136,7 @@ void mm1_main(void)
             if (!play()) exit_code = EXIT_PLAYER;
             if (sound_on) call_asm(A_PIT_RESTORE);
         }
-        if (mm1_call_cf(V16(DRV_FREE))) exit_code = 'M';
+        if (mm1_call_cf(V16(drv_free))) exit_code = 'M';
     }
     bios_video_mode(3);                             /* 80x25 text */
     if (exit_code != EXIT_PLAYER) {

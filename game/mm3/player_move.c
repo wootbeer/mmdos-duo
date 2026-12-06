@@ -348,7 +348,7 @@ void set_anim(void)
 static void vid_scroll(int16_t x, int16_t y)
 {
     bx = (uint16_t)x; cx = (uint16_t)y;
-    call_vector(VID_SCROLL);
+    call_asm(drv_entry(DRV_SCROLL));
 }
 
 /* a scripted move of the player (STATUS_AUTO): the move and the scroll come from auto_*.
@@ -738,7 +738,7 @@ static void player_control(Mm3Obj *p)
 static void vid_draw_bar(uint16_t column, uint8_t units, uint8_t colour)
 {
     di = column; ch = units; cl = colour;
-    call_vector(VID_DRAW_BAR);
+    call_asm(drv_entry(DRV_DRAW_BAR));
 }
 
 /* the player's frame: the controls and the moves (or a scripted move, or a screen change),

@@ -184,11 +184,11 @@ void block_debris(void)
 }
 
 /* redraw the map tile at (col, row) (the video driver; ds and es kept for the register code) */
-static void vid_draw_tile(uint16_t col, uint16_t row, uint8_t tile)
+static void vid_draw_map_tile(uint16_t col, uint16_t row, uint8_t tile)
 {
     uint16_t sds = ds, ses = es;
     ah = tile; di = col; bx = row;
-    call_vector(VID_DRAW_TILE);
+    call_asm(drv_entry(DRV_DRAW_MAP_TILE));
     es = ses; ds = sds;
 }
 
@@ -220,7 +220,7 @@ static void shot_against_map(Mm3Obj *s)
         uint8_t b = m->breaks[m->cell[i]];
         if (!(b & TILE_BREAKABLE)) break;
         m->cell[i] += 1 + ((b & 0xC) ? 1 + ((b & 8) ? 1 : 0) : 0);
-        vid_draw_tile(col, row, m->cell[i]);
+        vid_draw_map_tile(col, row, m->cell[i]);
     }
     s->flags &= ~OBJ_ACTIVE;
 }

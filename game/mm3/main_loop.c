@@ -61,7 +61,7 @@ static void main_pause(void)
    fatal-error screen's way out (jumped to) */
 void game_quit(void)
 {
-    call_vector(VID_RELEASE);
+    call_asm(drv_entry(DRV_FREE_MEMORY));
     exit_restore();
 }
 
@@ -110,7 +110,7 @@ static void main_play_stage(void)
 {
     for (;;) {
         main_slow_down();
-        call_vector(VID_ANIMATE);
+        call_asm(drv_entry(DRV_ANIMATE_TILES));
         if (player_status & STATUS_DYING) {
             int r = main_dying();
             if (r == DYING_TO_SELECT) return;

@@ -87,18 +87,6 @@ enum {
 #define start_tx            V16(0x4E01)         /* where the level starts, in tiles (restart_col, */
 #define start_ty            V16(0x4E03)         /* restart_row: where the player comes back) */
 
-/* driver calls (video and sound, picked at the start) */
-#define drv_picture_row     V16(0x5E09)
-#define drv_sprite_image    V16(0x5E0B)
-#define drv_tile_image      V16(0x5E0D)
-#define drv_tile_mask       V16(0x5E0F)
-#define drv_draw_map        V16(0x5E15)
-#define drv_present         V16(0x5E1B)
-#define drv_draw_sprite     V16(0x5E19)
-#define drv_scroll          V16(0x5E1D)
-#define drv_message         V16(0x5E27)
-#define drv_palette         V16(0x5E29)
-
 /* the player's box */
 #define player_left     (player_obj()->left)
 #define player_x        (player_obj()->x)

@@ -87,27 +87,27 @@ static inline const Mm1Placed *mm1_placed(uint16_t off) { return (const Mm1Place
 
 /* ---- register code the screens call ---- */
 
-/* the video driver, through the game's table (VID_* in stage_play.h) */
+/* the video driver, through the game's table (drv_* in mm1.h) */
 static inline void mm1_vid_screen_tile(uint8_t tile, uint16_t line, uint16_t col)
 {
     ah = tile; bx = line; cx = col;
-    call_asm(VID_CHAR);
+    call_asm(V16(drv_screen_tile));
 }
 static inline void mm1_vid_screen_bar(uint16_t line, uint16_t col, uint8_t filled, uint8_t colour)
 {
     bx = line; cx = col; dh = filled; dl = colour;
-    call_asm(VID_BAR_TEXT);
+    call_asm(V16(drv_screen_bar));
 }
 static inline void mm1_vid_clear(uint16_t how)
 {
     cx = how;
-    call_asm(VID_CLEAR);
+    call_asm(V16(drv_clear));
 }
-static inline void mm1_vid_present(void) { call_asm(VID_FLIP); }
+static inline void mm1_vid_present(void) { call_asm(V16(drv_present)); }
 static inline void mm1_vid_scroll(uint16_t x, uint16_t y)
 {
     bx = x; cx = y;
-    call_asm(VID_SCROLL);
+    call_asm(V16(drv_scroll));
 }
 /* the stage overlay's enemies and boss, at the camera: 1 if the boss is beaten (at ax, bx).
    ah stays the data segment's, as the original has it */

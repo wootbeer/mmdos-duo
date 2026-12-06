@@ -45,7 +45,7 @@ static void disk_message(uint16_t text)
     cx = DISK_MSG_COL;
     dx = DISK_MSG_ROW;
     di = text;
-    call_asm(drv_message);
+    call_asm(drv_entry(DRV_DRAW_SPRITE_SHOWN));
     dx = sdx; cx = scx; bx = sbx; di = sdi; si = ssi; es = ses; ds = sds;
 }
 

@@ -16,14 +16,14 @@
 static void vid_draw_sprite(uint16_t off)
 {
     bx = off;
-    call_asm(VID_DRAW_SPRITE);
+    call_asm(V16(drv_sprite));
 }
 
 /* the driver shows the frame drawn: the page to draw the next one into (bx) */
-static uint16_t vid_present(void)
+static uint16_t vid_show(void)
 {
     ax = SEG_DATA0; ds = ax;                        /* as the original has them */
-    call_asm(VID_PRESENT);
+    call_asm(V16(drv_show));
     return bx;
 }
 
@@ -157,7 +157,7 @@ void queue_sprite(void)
    make the next frame's camera the current one */
 void mm1_frame_end(void)
 {
-    sh_frame_end(mm1_sh_screen(), mm1_sprites_draw, vid_present);
+    sh_frame_end(mm1_sh_screen(), mm1_sprites_draw, vid_show);
     if (mm1_frame_hook) mm1_frame_hook();           /* the state digest (game/digest.h) */
 }
 
@@ -184,11 +184,11 @@ static void stage_start(uint16_t *col, uint16_t *row)
 }
 
 /* the driver draws the stage at the camera; ax, bx = the player (as the original has them) */
-static void vid_show_stage(uint16_t x, uint16_t y)
+static void vid_redraw(uint16_t x, uint16_t y)
 {
     ax = x; bx = y;
     cx = SEG_CODE0; es = cx;
-    call_asm(VID_SHOW_STAGE);
+    call_asm(V16(drv_redraw));
 }
 
 /* put the player at the stage's start (the overlay says where) and the camera on him, and draw
@@ -216,7 +216,7 @@ void mm1_player_to_start(int refill)
     p->facing = 0;
     p->vx = 0; p->vy = 0;
     p->state = 0;
-    vid_show_stage(p->x, p->y);
+    vid_redraw(p->x, p->y);
 }
 
 // @lift 3679 near plain=mm1_player_to_start

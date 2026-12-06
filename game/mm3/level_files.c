@@ -308,7 +308,7 @@ void picture_from_file(void)
         uint16_t last = lzw_unpack_to(game_dseg, line_buf, PICTURE_ROW_BYTES);
         unpacked_regs(game_dseg, line_buf + PICTURE_ROW_BYTES, last);
         cx = rows;
-        call_asm(drv_picture_row);
+        call_asm(drv_entry(DRV_PUT_ROW));
     }
     next_cam_x = next_cam_xfine = next_cam_y = next_cam_yfine = 0;
     cam_x = cam_xfine = cam_y = cam_yfine = 0;
@@ -367,7 +367,7 @@ uint16_t sprites_from_file(uint16_t frames)
         bl = h->height;
         cx = count;
         si = at;
-        call_asm(drv_sprite_image);
+        call_asm(drv_entry(DRV_CONVERT_SPRITES));
         at += FRAME_SIZE;
     } while (--count);
     return at;
@@ -533,9 +533,9 @@ Mm3TileScan tiles_from_file(void)
     CHARGED(level_file_read, level_file_load());
     lzw_reset();
     uint16_t at = 0;
-    for (uint16_t n = TILES; n; n--) at = tile_to_driver(drv_tile_image, TILE_BYTES, at, n);
+    for (uint16_t n = TILES; n; n--) at = tile_to_driver(drv_entry(DRV_STORE_TILE), TILE_BYTES, at, n);
     at = 0;
-    for (uint16_t n = TILES; n; n--) at = tile_to_driver(drv_tile_mask, TILE_MASK_BYTES, at, n);
+    for (uint16_t n = TILES; n; n--) at = tile_to_driver(drv_entry(DRV_STORE_TILE_MASK), TILE_MASK_BYTES, at, n);
     lzw_unpack_to(map_seg(), 0, offsetof(Mm3Map, cell));
     s.breakables = breakables_from_map();
     s.objects = objects_from_kinds();
