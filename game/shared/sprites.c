@@ -6,10 +6,12 @@
 static ShSprite *entry_at(uint16_t off) { return (ShSprite *)VPTR(off); }
 
 /* the scene tap (vtap.h): a sprite left out at the side, for the Enhanced picture's wide view */
-static void sh_tap_culled(const ShScreen *s, const ShFrameSprite *f, uint8_t facing, uint16_t left, uint16_t top)
+static void sh_tap_culled(const ShScreen *s, const ShFrameSprite *f, uint8_t facing, uint16_t left, uint16_t top,
+                          uint32_t src, uint16_t x, uint16_t y)
 {
     if (!vtap_hook) return;
     VtEvent e = { 0 };
+    e.at = src; e.sx = (int16_t)x; e.sy = (int16_t)y;
     e.op = VT_CULLED; e.page = s->cur.page; e.key = (uint32_t)f->image_seg << 16 | (uint16_t)(f->image + sizeof(ShSpriteImage));
     e.mx = (int16_t)left; e.my = (int16_t)top; e.flags = (facing & 0x80) ? VT_F_MIRROR : 0;
     vtap_hook(&e);
@@ -18,6 +20,7 @@ static void sh_tap_culled(const ShScreen *s, const ShFrameSprite *f, uint8_t fac
 ShQueued sh_sprite_queue(const ShSpriteQueue *q, const ShFrameSprite *f, uint8_t facing, uint16_t x, uint16_t y, uint8_t mode)
 {
     ShQueued r = { 0 };
+    uint32_t src = vtap_take_source();          /* the scene tap's: which object this is */
     u16a *ends = (u16a *)VPTR(q->ends);
     const ShScreen *s = sh_screen(q->screen);
     const ShSpriteImage *im = (const ShSpriteImage *)&cpu.memory[LIN(f->image_seg, f->image)];
@@ -43,8 +46,8 @@ ShQueued sh_sprite_queue(const ShSpriteQueue *q, const ShFrameSprite *f, uint8_t
     r.height = im->rows;
     /* the original adds the rows to draw with the width's high byte (bh) above them */
     r.tall = (uint16_t)((r.width & 0xFF00) | (uint8_t)(r.height - clip));
-    r.got = SQ_RIGHT;   if (r.left > (uint16_t)(r.sx + 0x14F)) { sh_tap_culled(s, f, facing, r.left, r.top); return r; }  /* out of view */
-    r.got = SQ_LEFT;    if ((uint16_t)(r.left + r.width) <= r.sx) { sh_tap_culled(s, f, facing, r.left, r.top); return r; }
+    r.got = SQ_RIGHT;   if (r.left > (uint16_t)(r.sx + 0x14F)) { sh_tap_culled(s, f, facing, r.left, r.top, src, x, y); return r; }  /* out of view */
+    r.got = SQ_LEFT;    if ((uint16_t)(r.left + r.width) <= r.sx) { sh_tap_culled(s, f, facing, r.left, r.top, src, x, y); return r; }
     r.got = SQ_CLIPPED; if (q->clip && r.height <= clip) return r;
     r.got = SQ_BELOW;   if (r.top > (uint16_t)(r.sy + q->view_rows - 1)) return r;
     r.got = SQ_ABOVE;   if ((uint16_t)(r.top + r.tall) <= r.sy) return r;
@@ -69,6 +72,7 @@ ShQueued sh_sprite_queue(const ShSpriteQueue *q, const ShFrameSprite *f, uint8_t
     e->skip = r.skip;
     e->data = (uint16_t)(f->image + sizeof(ShSpriteImage));
     e->data_seg = f->image_seg;
+    vtap_queued(r.slot, src, x, y);
     r.top_was = V8(q->top_used);
     if (e->mode & SH_QUEUE_TOP) {
         e->mode &= 0x3F;
@@ -83,10 +87,10 @@ ShQueued sh_sprite_queue(const ShSpriteQueue *q, const ShFrameSprite *f, uint8_t
 void sh_sprites_flush(const ShSpriteQueue *q, void (*draw)(uint16_t entry))
 {
     u16a *ends = (u16a *)VPTR(q->ends);
-    for (uint16_t e = q->back; e < ends[0]; e += sizeof(ShSprite)) draw(e);
+    for (uint16_t e = q->back; e < ends[0]; e += sizeof(ShSprite)) { vtap_drawing(e); draw(e); }
     ends[0] = q->back;
-    if (V8(q->top_used)) draw(q->top);
+    if (V8(q->top_used)) { vtap_drawing(q->top); draw(q->top); }
     V8(q->top_used) = 0;
-    for (uint16_t e = q->front; e < ends[1]; e += sizeof(ShSprite)) draw(e);
+    for (uint16_t e = q->front; e < ends[1]; e += sizeof(ShSprite)) { vtap_drawing(e); draw(e); }
     ends[1] = q->front;
 }

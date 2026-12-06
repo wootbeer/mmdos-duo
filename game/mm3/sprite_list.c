@@ -11,6 +11,7 @@
 #include "../shared/sprites.h"
 #include "../shared/screen.h"
 #include "../digest.h"
+#include "../shared/vtap.h"
 
 static Mm3SpriteLists *lists(void) { return mm3_sprites(); }
 _Static_assert(offsetof(Mm3Sprite, shift) == offsetof(ShSprite, shift) && offsetof(Mm3FrameSprite, image_seg) == offsetof(ShFrameSprite, image_seg)
@@ -66,6 +67,7 @@ static uint16_t sprite_list_last(uint8_t mode)
    the top sprite or on the front list (mode: SPRQ_*), if it is on screen and there is room */
 static ShQueued sprite_queue(uint16_t o, uint16_t frame, uint8_t mode)
 {
+    vtap_source(0x10000u | o);          /* the scene tap: which object (read only) */
     return sh_sprite_queue(&mm3_queue, (const ShFrameSprite *)frame_sprite(frame), OB8(o, O_FACING), OB16(o, O_X), OB16(o, O_Y), mode);
 }
 

@@ -92,3 +92,34 @@ void vtap_rows(int rows)
     e.op = VT_ROWS; e.rows = rows;
     vtap_hook(&e);
 }
+
+/* the sprite queue's entries and the objects that queued them (by the entry's offset) */
+static uint32_t vtap_pending;
+static struct { uint16_t slot, x, y; uint32_t obj; } vtap_slots[256];
+
+void vtap_source(uint32_t obj) { if (vtap_hook) vtap_pending = obj; }
+
+uint32_t vtap_take_source(void)
+{
+    uint32_t o = vtap_pending;
+    vtap_pending = 0;
+    return o;
+}
+
+void vtap_queued(uint16_t slot, uint32_t obj, uint16_t x, uint16_t y)
+{
+    if (!vtap_hook) return;
+    int i = (slot >> 1) & 255;
+    vtap_slots[i].slot = slot; vtap_slots[i].obj = obj; vtap_slots[i].x = x; vtap_slots[i].y = y;
+}
+
+void vtap_drawing(uint16_t slot)
+{
+    if (!vtap_hook) return;
+    int i = (slot >> 1) & 255;
+    VtEvent e = { 0 };
+    e.op = VT_SOURCE;
+    if (vtap_slots[i].slot == slot) { e.key = vtap_slots[i].obj; e.mx = (int16_t)vtap_slots[i].x; e.my = (int16_t)vtap_slots[i].y; }
+    vtap_slots[i].slot = 0xFFFF;
+    vtap_hook(&e);
+}
