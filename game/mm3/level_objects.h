@@ -3,59 +3,44 @@
  * Names are ours. The address is where the original keeps it. */
 #ifndef LEVEL_OBJECTS_H
 #define LEVEL_OBJECTS_H
-#include "mm3.h"
+#include "object.h"
 
 /* ---- objects -------------------------------------------------------------------------
-   An object is 2Eh bytes. The level's objects are an array at object_list (object_count of
-   them); the player is laid out the same way at PLAYER. Coordinates are pixels in the level. */
-#define OBJ_SIZE        0x2E
-#define object_list     0x2805
-#define object_count    V16(0x4D65)
-#define PLAYER          0x0EFF
-
+   Mm3Obj (object.h). The routines not made plain yet reach the fields of the object at si or
+   di with OB8/OB16 and these offsets into it */
 enum {
-    O_HANDLER = 0x00,   /* word: routine called every frame */
-    O_HOME_X  = 0x02,   /* word: where it was placed in the level */
-    O_HOME_Y  = 0x04,
-    O_TILE_ID = 0x07,   /* byte: map tile kind it came from (tile objects) */
-    O_TILE_AT = 0x08,   /* word: map cell it came from (tile objects) */
-    O_HP      = 0x0A,   /* byte: hits it takes */
-    O_DAMAGE  = 0x0B,   /* byte: what touching it costs the player */
-    O_KIND    = 0x0C,   /* byte: how hits on it are handled */
-    O_FLAGS   = 0x0D,   /* byte: OF_* */
-    O_FRAMES  = 0x0E,   /* word: its animation frames, 12h bytes each */
-    O_LEFT    = 0x10,   /* words: bounding box and centre */
-    O_X       = 0x12,
-    O_RIGHT   = 0x14,
-    O_TOP     = 0x16,
-    O_Y       = 0x18,
-    O_BOTTOM  = 0x1A,
-    O_XMAX    = 0x1C,   /* words: the area it guards or keeps to */
-    O_XMIN    = 0x1E,
-    O_YMAX    = 0x20,
-    O_YMIN    = 0x22,
-    O_HURT    = 0x24,   /* byte: blinks while counting down after a hit (shots: lifetime) */
-    O_ANIM    = 0x25,   /* byte: animation counter */
-    O_TIMER   = 0x26,   /* byte: what it is doing / how long for */
-    O_FACING  = 0x27,   /* byte: 00 right, FF left (bit 7) */
-    O_STATE   = 0x28,   /* word */
-    O_VX      = 0x2A,   /* words: speed */
-    O_VY      = 0x2C,
+    O_HANDLER = offsetof(Mm3Obj, handler),
+    O_HOME_X  = offsetof(Mm3Obj, home_x),
+    O_HOME_Y  = offsetof(Mm3Obj, home_y),
+    O_TILE_ID = offsetof(Mm3Obj, home_tile),
+    O_TILE_AT = offsetof(Mm3Obj, home_cell),
+    O_HP      = offsetof(Mm3Obj, health),
+    O_DAMAGE  = offsetof(Mm3Obj, damage),
+    O_KIND    = offsetof(Mm3Obj, phys),
+    O_FLAGS   = offsetof(Mm3Obj, flags),
+    O_FRAMES  = offsetof(Mm3Obj, anim),
+    O_LEFT    = offsetof(Mm3Obj, left),
+    O_X       = offsetof(Mm3Obj, x),
+    O_RIGHT   = offsetof(Mm3Obj, right),
+    O_TOP     = offsetof(Mm3Obj, top),
+    O_Y       = offsetof(Mm3Obj, y),
+    O_BOTTOM  = offsetof(Mm3Obj, bottom),
+    O_XMAX    = offsetof(Mm3Obj, area_right),
+    O_XMIN    = offsetof(Mm3Obj, area_left),
+    O_YMAX    = offsetof(Mm3Obj, area_bottom),
+    O_YMIN    = offsetof(Mm3Obj, area_top),
+    O_HURT    = offsetof(Mm3Obj, timer),
+    O_ANIM    = offsetof(Mm3Obj, step),
+    O_TIMER   = offsetof(Mm3Obj, count),
+    O_FACING  = offsetof(Mm3Obj, facing),
+    O_STATE   = offsetof(Mm3Obj, state),
+    O_VX      = offsetof(Mm3Obj, vx),
+    O_VY      = offsetof(Mm3Obj, vy),
 };
-/* O_FLAGS */
-#define OF_ACTIVE       0x80            /* set up and moving */
-#define OF_PRESENT      0x40            /* in the level */
-#define OF_TOUCHED      0x10            /* a platform: someone stands on it */
-#define OF_FLASHING     0x08            /* shots: two frames */
-#define OF_FLOATS       0x04            /* shots: no gravity */
-#define OF_SOLID        0x02            /* a platform, solid from below too */
-#define OF_PLATFORM     0x03
-
 #define OB8(p, f)       V8((uint16_t)((p) + (f)))
 #define OB16(p, f)      V16((uint16_t)((p) + (f)))
 #define ME8(f)          OB8(si, f)              /* the current object, at si */
 #define ME16(f)         OB16(si, f)
-#define FRAME           0x12                    /* size of an animation frame */
 
 /* ---- game state -------------------------------------------------------------------- */
 #define objects_frozen      V8(0x53A2)          /* C0h bits: nothing moves (pause, player hit) */
@@ -63,9 +48,6 @@ enum {
 #define move_x_hi           V16(0x5398)
 #define move_y_lo           V16(0x539C)         /* and by the y mover (call 0xBCF6) */
 #define move_y_hi           V16(0x539E)
-#define carry_x             V16(0x5394)         /* the player's x move this frame (platforms push it) */
-#define carry_y             V16(0x539A)         /* the player's y move this frame */
-#define level_done          V8(0x5986)          /* set: leave the object loop with cf */
 
 /* sprite queues: entries of 14h bytes, drawn in order by the video driver */
 #define spr_back_end        V16(0x09F6)         /* end of the back queue (from 276h) */
@@ -106,12 +88,8 @@ enum {
 #define map_px_h_limit      V16(0x5980)
 #define map_screen_cells    V16(0x5982)         /* w * 13 */
 #define map_cells           V16(0x5984)
-#define map_row_start       0x5B49              /* word per row: w * row */
-#define MAP_SEG_PARA        0x0D8A              /* the tile-kind flags (100h) and the map (from 400h) */
-#define start_tx            V16(0x4E01)         /* where the level starts, in tiles */
-#define start_ty            V16(0x4E03)
-#define restart_tx          V16(0x4E07)         /* and where the player comes back */
-#define restart_ty          V16(0x4E09)
+#define start_tx            V16(0x4E01)         /* where the level starts, in tiles (restart_col, */
+#define start_ty            V16(0x4E03)         /* restart_row: where the player comes back) */
 
 /* driver calls (video and sound, picked at the start) */
 #define drv_picture_row     V16(0x5E09)
@@ -149,13 +127,13 @@ enum {
 #define lzw_suffix          0x139D              /* byte per code */
 #define lzw_prefix          0x273A              /* word per code */
 
-/* the player's box (the player is an object at PLAYER) */
-#define player_left     OB16(PLAYER, O_LEFT)
-#define player_x        OB16(PLAYER, O_X)
-#define player_right    OB16(PLAYER, O_RIGHT)
-#define player_top      OB16(PLAYER, O_TOP)
-#define player_y        OB16(PLAYER, O_Y)
-#define player_bottom   OB16(PLAYER, O_BOTTOM)
+/* the player's box */
+#define player_left     (player_obj()->left)
+#define player_x        (player_obj()->x)
+#define player_right    (player_obj()->right)
+#define player_top      (player_obj()->top)
+#define player_y        (player_obj()->y)
+#define player_bottom   (player_obj()->bottom)
 
 /* routines elsewhere, called through call_asm */
 #define OBJ_SET_BOX     0x8143          /* si = object: box from its frame and position */
@@ -175,8 +153,7 @@ enum {
 #define FILE_COPY       0xB194          /* ax bytes to es:di */
 #define FILE_FATAL      0xB044          /* the error screen for file_error, then out to DOS */
 
-/* flags as the x86 sets them */
-static inline void flags_logic(uint16_t r) { set_cf(0); set_zf(r == 0); }        /* and, or, xor, test */
+/* flags as the x86 sets them (flags_logic: object.h) */
 static inline void flags_cmp(uint16_t a, uint16_t b) { set_cf(a < b); set_zf(a == b); }
 /* all the arithmetic flags, for the one routine whose callers save them with pushf (spr_queue).
    w = 1 for a word, 0 for a byte; inc and dec keep cf. */

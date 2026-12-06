@@ -180,7 +180,7 @@ Mm3Move obj_move_x(Mm3Obj *o, int16_t step)
     uint8_t kind = kind_at(o->x, o->bottom);
     if (o->phys & PHYS_FRICTION) r.friction = (uint8_t)obj_friction(o, kind);
     if (o->phys & PHYS_CONVEYORS) obj_conveyor(kind);
-    if (o->phys & PHYS_PLATFORMS) { si = obj_off(o); call_asm(ASM_PLATFORMS_X); }
+    if (o->phys & PHYS_PLATFORMS) CHARGED(platform_push_x, r.plat = platforms_x(o));
     r.speed = o->vx;
     if (move_dx != 0) {
         r.dir = move_dx > 0 ? 1 : -1;
@@ -211,7 +211,7 @@ void move_x(void)
         set_cf(0); set_zf(0);
         return;
     }
-    /* what the original has in ax and di when it calls the platform code (which may keep them) */
+    /* what the original has in ax and di when it calls the platform code (which may change them) */
     int16_t want = cx, speed = o->vx;
     di = map_index_at(o->x, o->bottom);
     ah = mm3_map()->kind[mm3_map()->cell[di]];
@@ -219,6 +219,7 @@ void move_x(void)
     if ((al & PHYS_FRICTION) && speed != 0 && !(want != 0 && (speed ^ want) >= 0) && !(ah & KIND_CONVEYOR))
         al &= ~PHYS_CONVEYORS;              /* its friction code clears it */
     Mm3Move r = obj_move_x(o, want);
+    platform_regs(o, &r.plat);
     cx = (uint16_t)r.move; bx = (uint16_t)r.speed;
     if (!r.dir) {
         dx = (o->phys & PHYS_PLATFORMS) ? 0 : r.friction;
@@ -259,7 +260,7 @@ Mm3Move obj_move_y(Mm3Obj *o, int16_t across, int16_t step, int8_t pull)
     move_dy = step;
     if (!(o->state & STATE_ON_LADDER)) {
         if (o->phys & PHYS_GRAVITY) obj_gravity(o, pull);
-        if (o->phys & PHYS_PLATFORMS) { si = obj_off(o); call_asm(ASM_PLATFORMS_Y); }
+        if (o->phys & PHYS_PLATFORMS) CHARGED(platform_push_y, r.plat = platforms_y(o));
     }
     r.speed = o->vy;
     uint16_t left = move_dx + o->left, right = move_dx + o->right;
@@ -314,6 +315,7 @@ void move_y(void)
     Mm3Obj *o = obj_at(si);
     al = o->phys;                           /* ah: the pull, kept */
     Mm3Move r = obj_move_y(o, bx, cx, (int8_t)ah);
+    platform_regs(o, &r.plat);
     bx = (uint16_t)r.speed; cx = (uint16_t)r.move;
     if (!r.dir) {
         di = move_dx + o->left; dx = 0;

@@ -387,14 +387,12 @@ static void box_regs(const Mm3Obj *o)
     ax = o->left; bx = o->right; cx = o->top; dx = o->bottom;
 }
 
-// @lift CB61 near plain=touch_player
-/* si = the enemy, ah = its type: cl = the shots that hit, ah = the weapon. As the original:
-   di = PLAYER or DEBRIS, ax..dx = the box it tested last (ax as sound_play leaves it after a
-   hit; al = the damage after hurting the player) */
-void enemy_touch(void)
+/* touch_player, leaving the registers as the routine (enemy_touch) does: cl = the shots that
+   hit, ah = the weapon. As the original: di = PLAYER or DEBRIS, ax..dx = the box it tested last
+   (ax as sound_play leaves it after a hit; al = the damage after hurting the player) */
+uint8_t touch_player_regs(Mm3Obj *e, uint8_t type)
 {
-    Mm3Obj *e = obj_at(si), *p = player_obj();
-    uint8_t type = ah;
+    Mm3Obj *p = player_obj();
     int tests_player = (type & 0x3F) || (!(cheats & CHEAT_INVINCIBLE) && !(p->flags & OBJ_HURT));
     int meets = tests_player && boxes_meet(p, e);
     int shield = weapon == 2 && (shot_obj(0)->flags & OBJ_ACTIVE);
@@ -403,11 +401,11 @@ void enemy_touch(void)
     uint8_t hits = touch_player(e, type);
     di = PLAYER;
     if (tests_player) box_regs(p);
-    if (meets && (type & 0x3F)) { sound_regs(SOUND_ITEM); cl = 1; return; }    /* as item_pickup leaves them */
+    if (meets && (type & 0x3F)) { sound_regs(SOUND_ITEM); cl = 1; return hits; }  /* as item_pickup leaves them */
     if (meets && !shield) { sound_regs(SOUND_HURT); al = e->damage; }
     cl = 0;
     set_cf(0); set_zf(!(type & 0x80));
-    if (!(type & 0x80)) return;
+    if (!(type & 0x80)) return hits;
     for (int k = 0; k < SHOTS; k++) {
         if (!active[k]) continue;
         Mm3Obj *s = shot_obj(k);
@@ -418,4 +416,12 @@ void enemy_touch(void)
     cl = hits;
     ah = (uint8_t)weapon;
     set_cf(0); set_zf(1);
+    return hits;
+}
+
+// @lift CB61 near plain=touch_player
+/* si = the enemy, ah = its type: see touch_player_regs */
+void enemy_touch(void)
+{
+    touch_player_regs(obj_at(si), ah);
 }

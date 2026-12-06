@@ -65,9 +65,9 @@ static int hit_by_player(uint16_t table)
 static void shooter(void)
 {
     uint16_t save_di = di, save_cx = cx;
-    if (!(obj_flags(si) & OF_ACTIVE)) {
-        if (!(obj_flags(si) & OF_PRESENT)) { logic_f(0); goto out; }
-        obj_flags(si) |= OF_ACTIVE;
+    if (!(obj_flags(si) & OBJ_ACTIVE)) {
+        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
+        obj_flags(si) |= OBJ_ACTIVE;
         obj_touch_dmg(si) = 4;
         obj_hp(si) = 15;
         obj_hurt(si) = 0; obj_anim(si) = 0; obj_timer(si) = 0;
@@ -122,9 +122,9 @@ void homing_launcher_run(void)
 {
     uint16_t save_di = di, save_cx = cx;
     di = 0x1E9D;
-    if (!(obj_flags(si) & OF_ACTIVE)) {
-        if (!(obj_flags(si) & OF_PRESENT)) { logic_f(0); goto out; }
-        obj_flags(si) |= OF_ACTIVE;
+    if (!(obj_flags(si) & OBJ_ACTIVE)) {
+        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
+        obj_flags(si) |= OBJ_ACTIVE;
         obj_touch_dmg(si) = 0;
         obj_hurt(si) = 0; obj_anim(si) = 0;
         obj_kind(si) = 0;
@@ -152,9 +152,9 @@ void aiming_turret_run(void)
 {
     uint16_t save_di = di, save_cx = cx;
     di = 0x2101;
-    if (!(obj_flags(si) & OF_ACTIVE)) {
-        if (!(obj_flags(si) & OF_PRESENT)) { logic_f(0); goto out; }
-        obj_flags(si) |= OF_ACTIVE;
+    if (!(obj_flags(si) & OBJ_ACTIVE)) {
+        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
+        obj_flags(si) |= OBJ_ACTIVE;
         obj_touch_dmg(si) = 0;
         obj_hurt(si) = 0; obj_anim(si) = 2;
         obj_kind(si) = 0;
@@ -196,9 +196,9 @@ out:
 static void thrower(void)
 {
     uint16_t save_di = di, save_cx = cx;
-    if (!(obj_flags(si) & OF_ACTIVE)) {
-        if (!(obj_flags(si) & OF_PRESENT)) { logic_f(0); goto out; }
-        obj_flags(si) |= OF_ACTIVE;
+    if (!(obj_flags(si) & OBJ_ACTIVE)) {
+        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
+        obj_flags(si) |= OBJ_ACTIVE;
         obj_frame(si) = di;
         obj_touch_dmg(si) = 2;
         obj_hp(si) = 1;
@@ -247,9 +247,9 @@ void vertical_lift_run(void)
 {
     uint16_t save_di = di, save_cx = cx;
     di = 0x1F1B;
-    if (!(obj_flags(si) & OF_ACTIVE)) {
-        if (!(obj_flags(si) & OF_PRESENT)) { logic_f(0); goto out; }
-        obj_flags(si) |= OF_ACTIVE | OF_SOLID;
+    if (!(obj_flags(si) & OBJ_ACTIVE)) {
+        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
+        obj_flags(si) |= OBJ_ACTIVE | OBJ_SOLID;
         obj_vy(si) = -2;
         obj_touch_dmg(si) = 4;
         obj_frame(si) = di;
@@ -279,7 +279,7 @@ out:
 /* a block placed on a map tile goes away if the tile changed (it was broken); false then */
 static int tile_still_there(void)
 {
-    if (!(obj_flags(si) & OF_TOUCHED)) return 1;
+    if (!(obj_flags(si) & OBJ_TOUCHED)) return 1;
     bx = obj_map_pos(si);
     al = M8(es, bx + 0x400);
     if (al == obj_tile(si)) return 1;
@@ -294,10 +294,10 @@ static int tile_still_there(void)
 void falling_block_run(void)
 {
     uint16_t save_di = di, save_cx = cx;
-    if (!(obj_flags(si) & OF_ACTIVE)) {
-        if (!(obj_flags(si) & OF_PRESENT)) { logic_f(0); goto out; }
+    if (!(obj_flags(si) & OBJ_ACTIVE)) {
+        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
         if (!tile_still_there()) goto out;
-        obj_flags(si) |= OF_ACTIVE;
+        obj_flags(si) |= OBJ_ACTIVE;
         obj_anim(si) = 0;
         obj_vx(si) = 0; obj_vy(si) = 0;
         obj_kind(si) = 7;
@@ -357,10 +357,10 @@ out:
 static void bouncing_block(void)
 {
     uint16_t save_di = di, save_cx = cx;
-    if (!(obj_flags(si) & OF_ACTIVE)) {
-        if (!(obj_flags(si) & OF_PRESENT)) { logic_f(0); goto out; }
+    if (!(obj_flags(si) & OBJ_ACTIVE)) {
+        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
         if (!tile_still_there()) goto out;
-        obj_flags(si) |= OF_ACTIVE;
+        obj_flags(si) |= OBJ_ACTIVE;
         obj_anim(si) = 0;
         obj_timer(si) = 1;                          /* the first landing bounces */
         obj_vy(si) = 0;
@@ -446,9 +446,9 @@ static uint8_t tile_attr(uint16_t i)
 static void walker(void)
 {
     uint16_t save_di = di, save_cx = cx;
-    if (!(obj_flags(si) & OF_ACTIVE)) {
-        if (!(obj_flags(si) & OF_PRESENT)) goto fire;
-        obj_flags(si) |= OF_ACTIVE;
+    if (!(obj_flags(si) & OBJ_ACTIVE)) {
+        if (!(obj_flags(si) & OBJ_PRESENT)) goto fire;
+        obj_flags(si) |= OBJ_ACTIVE;
         obj_touch_dmg(si) = al;
         obj_hp(si) = bl;
         obj_kind(si) = 4;
@@ -560,9 +560,9 @@ void ambusher_run(void)
 {
     uint16_t save_di = di, save_cx = cx;
     di = 0x1B2B;
-    if (!(obj_flags(si) & OF_ACTIVE)) {
-        if (!(obj_flags(si) & OF_PRESENT)) { logic_f(0); goto out; }
-        obj_flags(si) |= OF_ACTIVE;
+    if (!(obj_flags(si) & OBJ_ACTIVE)) {
+        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
+        obj_flags(si) |= OBJ_ACTIVE;
         obj_frame(si) = di;
         obj_touch_dmg(si) = 2;
         obj_hp(si) = 10;

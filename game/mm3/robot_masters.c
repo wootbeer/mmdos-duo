@@ -57,7 +57,7 @@ static uint16_t ahead(int16_t v) { return obj_facing(si) & 0x80 ? -v : v; }
 /* the set-up shared by most of them */
 static void boss_setup(uint8_t kind, uint8_t touch, uint8_t timer)
 {
-    obj_flags(si) |= OF_ACTIVE;
+    obj_flags(si) |= OBJ_ACTIVE;
     obj_kind(si) = kind;
     obj_touch_dmg(si) = touch;
     obj_hp(si) = 0x20;
@@ -144,9 +144,9 @@ void boss_rain_run(void)
 {
     uint16_t save_di = di, save_cx = cx;
     di = BOSS_FRAMES;
-    if (!(obj_flags(si) & OF_ACTIVE)) {
-        if (!(obj_flags(si) & OF_PRESENT)) { logic_f(0); goto out; }
-        obj_flags(si) |= OF_ACTIVE;
+    if (!(obj_flags(si) & OBJ_ACTIVE)) {
+        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
+        obj_flags(si) |= OBJ_ACTIVE;
         obj_kind(si) |= 8;
         obj_touch_dmg(si) = 6;
         obj_hp(si) = 0x20;
@@ -187,7 +187,7 @@ void boss_rain_run(void)
         call_asm(ASM_MOVE_X);
         shift_x(cx);
         int wall = dl != 0;
-        if (!wall && (obj_flags(si) & OF_TOUCHED)) { obj_flags(si) &= ~OF_TOUCHED; wall = 1; }
+        if (!wall && (obj_flags(si) & OBJ_TOUCHED)) { obj_flags(si) &= ~OBJ_TOUCHED; wall = 1; }
         if (wall) {
             obj_facing(si) = ~obj_facing(si);
             obj_timer(si) = 0x28;
@@ -222,8 +222,8 @@ static void boss_jumper(uint8_t wind_up, uint8_t fire_at, int attack, uint16_t t
 {
     uint16_t save_di = di, save_cx = cx;
     di = BOSS_FRAMES;
-    if (!(obj_flags(si) & OF_ACTIVE)) {
-        if (!(obj_flags(si) & OF_PRESENT)) { logic_f(0); goto out; }
+    if (!(obj_flags(si) & OBJ_ACTIVE)) {
+        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
         boss_setup(0x0D, 2, 0);
         place_at_home();
         goto out;
@@ -315,8 +315,8 @@ void boss_sprayer_run(void)
 {
     uint16_t save_di = di, save_cx = cx;
     di = BOSS_FRAMES;
-    if (!(obj_flags(si) & OF_ACTIVE)) {
-        if (!(obj_flags(si) & OF_PRESENT)) { logic_f(0); goto out; }
+    if (!(obj_flags(si) & OBJ_ACTIVE)) {
+        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
         boss_setup(0x0D, 2, 0);
         place_at_home();
         goto out;
@@ -377,8 +377,8 @@ void boss_runner_run(void)
 {
     uint16_t save_di = di, save_cx = cx;
     di = 0x10D1;
-    if (!(obj_flags(si) & OF_ACTIVE)) {
-        if (!(obj_flags(si) & OF_PRESENT)) { logic_f(0); goto out; }
+    if (!(obj_flags(si) & OBJ_ACTIVE)) {
+        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
         boss_setup(8, 8, 0);
         ax = obj_home_x(si);
         obj_x(si) = ax;
@@ -438,8 +438,8 @@ void boss_twin_run(void)
 {
     uint16_t save_di = di, save_cx = cx;
     di = 0x10D1;
-    if (!(obj_flags(si) & OF_ACTIVE)) {
-        if (!(obj_flags(si) & OF_PRESENT)) { logic_f(0); goto out; }
+    if (!(obj_flags(si) & OBJ_ACTIVE)) {
+        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
         boss_setup(8, 8, 0);
         place_at_home();
         /* the four drop points start staggered */

@@ -8,7 +8,7 @@
 /* first run: set the door up where the stage placed it */
 static void door_setup(void)
 {
-    obj_flags(si) |= OF_ACTIVE | OF_SOLID;
+    obj_flags(si) |= OBJ_ACTIVE | OBJ_SOLID;
     obj_anim(si) = 0;
     obj_frame(si) = di;
     ax = obj_home_x(si);
@@ -64,29 +64,29 @@ void boss_door_run(void)
 {
     uint16_t save_di = di, save_cx = cx;
     di = DOOR_FRAMES;
-    if (!(obj_flags(si) & OF_ACTIVE)) {
-        if (!(obj_flags(si) & OF_PRESENT)) { logic_f(0); goto out; }
+    if (!(obj_flags(si) & OBJ_ACTIVE)) {
+        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
         door_setup();
         goto out;
     }
     di = obj_frame(si);
     al = 0x80;
     call_asm(ASM_DRAW_OBJECT);
-    if (obj_flags(si) & OF_GONE) { logic_f(1); goto out; }
+    if (obj_flags(si) & OBJ_GONE) { logic_f(1); goto out; }
     if (game_state & 0x40) {                        /* player died: reset */
-        obj_flags(si) &= ~OF_TOUCHED;
+        obj_flags(si) &= ~OBJ_TOUCHED;
         logic_f(obj_flags(si));
         obj_anim(si) = 0;
         goto out;
     }
     if (door_state & 0x20) {                        /* boss beaten: the door stays shut */
-        if (!(obj_flags(si) & OF_TOUCHED)) { logic_f(0); goto out; }
-        obj_flags(si) |= OF_GONE;
+        if (!(obj_flags(si) & OBJ_TOUCHED)) { logic_f(0); goto out; }
+        obj_flags(si) |= OBJ_GONE;
         logic_f(1);
         goto out;
     }
     if (game_state & 3) {                           /* going through */
-        if (!(obj_flags(si) & OF_TOUCHED)) { logic_f(0); goto out; }
+        if (!(obj_flags(si) & OBJ_TOUCHED)) { logic_f(0); goto out; }
         if (obj_anim(si) >= 0x20) { set_cf(0); set_zf(obj_anim(si) == 0x20); goto out; }
         if (obj_anim(si) < 0x10) { door_opening(); goto out; }
         dx = 0;
@@ -106,9 +106,9 @@ void boss_door_run(void)
         }
         goto out;
     }
-    if (!(obj_flags(si) & OF_TOUCHED)) { logic_f(0); goto out; }
+    if (!(obj_flags(si) & OBJ_TOUCHED)) { logic_f(0); goto out; }
     /* touched: the boss comes in and the stage freezes for the door */
-    obj_flags(OBJ_LIST) = OF_PRESENT;
+    obj_flags(OBJ_LIST) = OBJ_PRESENT;
     bx = stage_index;
     ax = V16(bx + boss_handlers);
     obj_handler(OBJ_LIST) = ax;
@@ -137,8 +137,8 @@ void exit_door_run(void)
 {
     uint16_t save_di = di, save_cx = cx;
     di = DOOR_FRAMES;
-    if (!(obj_flags(si) & OF_ACTIVE)) {
-        if (!(obj_flags(si) & OF_PRESENT)) { logic_f(0); goto out; }
+    if (!(obj_flags(si) & OBJ_ACTIVE)) {
+        if (!(obj_flags(si) & OBJ_PRESENT)) { logic_f(0); goto out; }
         door_setup();
         goto out;
     }
@@ -146,13 +146,13 @@ void exit_door_run(void)
     al = 0x80;
     call_asm(ASM_DRAW_OBJECT);
     if (!(door_state & 0x80)) {
-        obj_flags(si) &= ~OF_TOUCHED;
+        obj_flags(si) &= ~OBJ_TOUCHED;
         logic_f(obj_flags(si));
         goto out;
     }
     if (obj_anim(si) >= 0x20) { set_cf(0); set_zf(obj_anim(si) == 0x20); goto out; }
     if (obj_anim(si) == 0) {
-        if (!(obj_flags(si) & OF_TOUCHED)) { logic_f(0); goto out; }
+        if (!(obj_flags(si) & OBJ_TOUCHED)) { logic_f(0); goto out; }
         ax = 0;
         scroll_step_x = 0; scroll_step_y = 0;
         walk_step_x = 0; walk_step_y = 0;
