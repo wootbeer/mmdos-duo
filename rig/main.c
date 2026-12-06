@@ -26,9 +26,10 @@
 #include <setjmp.h>
 #include "../game/x86.h"
 #include "../game/digest.h"
+#include "verify.h"
 
-void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, int m, int strict_flags, int lim);
-void lift_report(const Lifted *t, int n);
+void cpu_step(void);                    /* the 8086 interpreter (cpu.c) */
+
 extern const Lifted mm3_lifted[]; extern const int mm3_nlifted;
 extern const Lifted mm1_lifted[]; extern const int mm1_nlifted;
 void ovl_loaded(void);
@@ -216,6 +217,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-Sraw") && i + 1 < argc) raw_file = argv[++i];
         else if (!strcmp(argv[i], "-A") && i + 1 < argc) spk_file = argv[++i];
     }
+    eng_interpreter = cpu_step;            /* the engine runs the original's instructions here */
     eng_image_init(argv[1]);
     if (eng_image_load(argv[2])) { fprintf(stderr, "cannot load %s\n", argv[2]); return 1; }
     if (getenv("RIG_UNPACK_CHECK")) {
@@ -236,8 +238,8 @@ int main(int argc, char **argv)
     /* -c runs no original code at all: the C unpacks the EXE too (RIG_STUB=1: the stub does, as in -v) */
     if (lmode == 1 && !getenv("RIG_STUB") && eng_image_unpack() < 0) return 1;
     const Lifted *lt = NULL; int ln = 0;
-    if (game && !strcmp(game, "mm3")) { lt = mm3_lifted; ln = mm3_nlifted; lift_init(lt, ln, 0x0000, 0x0000, lmode, strict, lim); }
-    else if (game && !strcmp(game, "mm1")) { lt = mm1_lifted; ln = mm1_nlifted; lift_init(lt, ln, 0x0FFA, 0x0FFA, lmode, strict, lim); lift_measure_overlays(0x2FB0, ovl_loaded); }
+    if (game && !strcmp(game, "mm3")) { lt = mm3_lifted; ln = mm3_nlifted; lift_init(lt, ln, 0x0000, 0x0000, lmode); verify_init(strict, lim); }
+    else if (game && !strcmp(game, "mm1")) { lt = mm1_lifted; ln = mm1_nlifted; lift_init(lt, ln, 0x0FFA, 0x0FFA, lmode); verify_init(strict, lim); verify_measure_overlays(0x2FB0, ovl_loaded); }
     if (state_file) {
         if (!game || (strcmp(game, "mm1") && strcmp(game, "mm3"))) { fprintf(stderr, "-S needs -g mm1|mm3\n"); return 1; }
         if (!(st.f = fopen(state_file, "w"))) { perror(state_file); return 1; }
@@ -271,7 +273,7 @@ int main(int argc, char **argv)
     if (spk) fclose(spk);
     shot(dir, frames, text);
     eng_display_debug();
-    if (lt) lift_report(lt, ln);
+    if (lt) verify_report(lt, ln);
     if (getenv("RIG_PROF")) prof_dump();
     printf("frames %llu, instructions %llu, mode %02X, CS:IP %04X:%04X\n",
            (unsigned long long)eng_clock_frame(), (unsigned long long)eng_icount, eng_display_mode(), cpu.s[CS], cpu.ip);

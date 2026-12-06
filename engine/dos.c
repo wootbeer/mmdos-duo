@@ -130,7 +130,7 @@ static void bios_timer(void)
 
 static void bios_kbd_irq(void)
 {
-    uint8_t sc = cpu.in8(0x60);
+    uint8_t sc = eng_port_in(0x60);
     if (sc == 0x2A || sc == 0x36) M.shift_state |= 3;
     else if (sc == 0xAA || sc == 0xB6) M.shift_state &= ~3;
     else if (!(sc & 0x80) && M.bk_n < 32) {
@@ -176,7 +176,12 @@ int eng_rom_step(void)
     return 0;
 }
 
+void (*eng_interpreter)(void);
+
 void eng_step(void)
 {
-    if (!eng_rom_step()) cpu_step();
+    if (eng_rom_step()) return;
+    if (eng_interpreter) { eng_interpreter(); return; }
+    fprintf(stderr, "no 8086 interpreter in this build: original code reached at %04X:%04X\n", cpu.s[CS], cpu.ip);
+    exit(3);
 }

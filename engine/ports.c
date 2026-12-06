@@ -12,8 +12,6 @@
 void eng_ports_init(void)
 {
     M.joy_buttons = 0xF0; M.joy_x = M.joy_y = 40;
-    cpu.in8 = eng_port_in; cpu.out8 = eng_port_out; cpu.callback = eng_bios_call;
-    cpu.rd = eng_display_read; cpu.wr = eng_display_write; cpu.io_lo = 0xA0000; cpu.io_hi = 0xC0000;
 }
 
 uint8_t eng_port_in(uint16_t p)

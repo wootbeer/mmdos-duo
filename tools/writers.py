@@ -4,7 +4,7 @@
   python3 tools/writers.py mm1 w1.txt w2.txt ...     [--bytes] [--min N]
 
 The rig puts each byte's last write down to the innermost converted routine running (the original
-running; see rig/lift.c). This merges several runs (several cards and stages) and prints the
+running; see rig/verify.c). This merges several runs (several cards and stages) and prints the
 regions of the game's memory, relative to the load segment, with the kinds of code that wrote them:
   game     the game's logic (objects, player, weapons, the stage, the main loop, ...)
   driver   the video drivers (MM1 vdrv_*.c; MM3 video_*.c, cga_setup.c)

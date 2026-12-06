@@ -16,9 +16,9 @@ typedef struct { uint16_t para, off; void (*fn)(void); const char *name; int ret
 
 extern const Lifted mm1_lifted[], mm3_lifted[];
 extern const int mm1_nlifted, mm3_nlifted;
-/* m: 0 off, 1 run the C, 2 check the C against the original */
-void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, int m, int strict_flags, int lim);
-void lift_report(const Lifted *t, int n);
+/* the table in use (engine/lift.c), the code and data segments relative to the load segment;
+   m: 0 off, 1 run the C, 2 check the C against the original (the rig's verify_init then) */
+void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, int m);
 #include <setjmp.h>
 /* when the program exits to DOS from inside C, longjmp here (with 2) */
 void lift_on_exit(jmp_buf *j);
@@ -26,7 +26,4 @@ void lift_on_exit(jmp_buf *j);
 void lift_overlay(const char *name);
 /* run a converted routine found by its address, as the rig would: with its time (ovl_call) */
 void lift_call(const Lifted *l);
-/* measuring the original's time (RIG_MEASURE): probe() is called when the code enters the overlay
-   segment (para, relative to the load segment), to call lift_overlay for what is loaded there */
-void lift_measure_overlays(uint16_t para, void (*probe)(void));
 #endif

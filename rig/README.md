@@ -1,14 +1,17 @@
 Test rig
 ========
 
-A small PC in C that runs the original executables: an 8086 interpreter (`cpu.c`), and a PC with
-EGA, CGA and Tandy video, the timer, PIC, keyboard, joystick and PC speaker ports, plus the BIOS and
-DOS services the games call, written in C (`pc.c`). Time comes from the instruction count only
-(5 million instructions a second, 60 Hz frames), so every run with the same input is identical.
+The original executables on the engine's machine (`engine/`: the virtual clock with the timer,
+interrupt controller and retrace, memory and the EXE loader, EGA, CGA, Tandy and text video,
+keyboard, joystick and PC speaker ports, the BIOS and DOS services the games call, all in C) plus
+an 8086 interpreter (`cpu.c`, handed to the engine as `eng_interpreter`). Time comes from the
+instruction count only (5 million instructions a second, 60 Hz frames), so every run with the
+same input is identical.
 
 It is for development: to see what the original does, and to check the C version (`game/`) against it,
-routine by routine. The SDL2 program (`platform/`, on `engine/`) uses the PC (`machine.c` registers and memory, `pc.c`,
-`lift.c`, `exepack.c`) but not the interpreter: it links `nocpu.c`, which stops if original code is reached.
+routine by routine (`verify.c`, on the engine's dispatch `engine/lift.c`). The SDL2 program
+(`platform/`, on `engine/`) runs on the same machine, the same source files, but links nothing
+from here: it has no interpreter, and stops if original code is reached.
 
 ```
 make -C rig
@@ -44,7 +47,7 @@ Environment variables:
 
 - `RIG_COV=file` writes which code-segment offsets ran (one byte each), adding to what is there.
 - `RIG_ASM=1` with `-c` lists where original instructions still run (none now: with `-c` the EXE
-  is unpacked in C, and the BIOS "ROM" stubs are run in C by `pc_rom_step`).
+  is unpacked in C, and the BIOS "ROM" stubs are run in C by `eng_rom_step`).
 - `RIG_STUB=1` with `-c` unpacks the EXE with LINK's stub on the interpreter, as without `-c`.
 - `RIG_UNPACK_CHECK=1` unpacks in C, then with the stub, and compares the machines and times at the entry.
 - `RIG_PROF=1` samples where the time goes.

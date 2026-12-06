@@ -24,13 +24,6 @@ typedef struct Cpu {
     uint16_t ip, flags;
     uint8_t *memory;             /* 1 MB + 64K for wrap-around-free access */
     int halted;
-    /* hooks into the machine */
-    uint8_t (*in8)(uint16_t port);
-    void (*out8)(uint16_t port, uint8_t v);
-    void (*callback)(int n);    /* opcode 0F n: BIOS/DOS services in C */
-    uint8_t (*rd)(uint32_t a);  /* memory with side effects (video RAM); NULL = plain */
-    void (*wr)(uint32_t a, uint8_t v);
-    uint32_t io_lo, io_hi;      /* linear range that goes through rd/wr */
 } Cpu;
 
 extern Cpu cpu;
@@ -44,9 +37,16 @@ void wb(uint32_t a, uint8_t v);
 uint16_t rw(uint32_t a);
 void ww(uint32_t a, uint16_t v);
 
-void cpu_step(void);            /* the interpreter: rig/cpu.c (the client links rig/nocpu.c) */
-/* one instruction at CS:IP: the BIOS "ROM"'s stubs in C, else the interpreter's */
+/* the machine behind the CPU: I/O ports (engine/ports.c), the BIOS's services (engine/dos.c) */
+uint8_t eng_port_in(uint16_t port);
+void eng_port_out(uint16_t port, uint8_t v);
+void eng_bios_call(int n);
+
+/* one instruction at CS:IP: the BIOS "ROM"'s stubs run in C (engine/dos.c), anything else
+   needs the interpreter: eng_interpreter, the rig's (rig/cpu.c). The engine has none (NULL): it
+   runs only C, so reaching original code stops it, saying where */
 void eng_step(void);
+extern void (*eng_interpreter)(void);
 
 #define AL (*(uint8_t *)&cpu.r[AX])
 #define AH (((uint8_t *)&cpu.r[AX])[1])
