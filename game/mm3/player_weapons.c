@@ -87,6 +87,7 @@ static int weapon_shoot(Mm3Obj *p, int k)
         shot_box(s);
     }
     sound_start(SOUND_SHOT);
+    sh_sound_at(SOUND_SHOT, p->x);
     return SHOT_FIRED;
 }
 
@@ -174,6 +175,7 @@ static void debris_burst(uint16_t x, uint16_t y)
     big->left = x - 0x14; big->right = x + 0x13;
     big->top = y - 0x14; big->bottom = y + 0x13;
     sound_start(SOUND_BLOCK_BREAKS);
+    sh_sound_at(SOUND_BLOCK_BREAKS, x);
 }
 
 // @lift C850 near plain=debris_burst
@@ -212,6 +214,7 @@ static void shot_against_map(Mm3Obj *s)
     call_asm(ASM_BREAKS_BLOCK);
     if (!get_cf()) {
         sound_start(SOUND_CLINK);
+        sh_sound_at(SOUND_CLINK, s->x);
         s->flags &= ~OBJ_ACTIVE;
         return;
     }
@@ -336,6 +339,7 @@ static void item_take(uint8_t n)
         break;
     }
     sound_start(SOUND_ITEM);
+    sh_sound_at(SOUND_ITEM, player_obj()->x);
 }
 
 // @lift CAF3 near plain=item_take
@@ -362,6 +366,7 @@ uint8_t touch_player(Mm3Obj *e, uint8_t type)
         if (type & 0x3F) { item_take(type); return 1; }
         if (!(weapon == 2 && (shot_obj(0)->flags & OBJ_ACTIVE))) {
             sound_start(SOUND_HURT);
+            sh_sound_at(SOUND_HURT, p->x);
             p->state = STATE_JUMP;
             p->timer = 0;
             p->flags |= OBJ_HURT;
@@ -376,6 +381,7 @@ uint8_t touch_player(Mm3Obj *e, uint8_t type)
         if (!(s->flags & OBJ_ACTIVE) || !boxes_meet(s, e)) continue;
         s->flags &= ~OBJ_ACTIVE;
         sound_start(SOUND_SHOT_HIT);
+        sh_sound_at(SOUND_SHOT_HIT, e->x);
         shots_hit++;
     }
     return shots_hit;

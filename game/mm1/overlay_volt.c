@@ -786,7 +786,10 @@ static void volt_walkers_frame(void)
         bx = fl;                                    /* (pop bx: the flags stay in bx) */
         if (o->energy == 0) { ovl_burst(&drops, o); continue; }
         uint8_t a = ++o->anim;
-        if (!(a & 0x0F) && q.got == QS_QUEUED) ovl_sound(SND_HUM);
+        if (!(a & 0x0F) && q.got == QS_QUEUED) {
+            ovl_sound(SND_HUM);
+            sh_sound_at(SND_HUM, o->x);
+        }
         o->frame = (uint16_t)(FR_WALKER + (a & 4 ? FRAME_SIZE : 0) + (a & 8 ? 2 * FRAME_SIZE : 0));
         Mm1Move m = ovl_move_x(o, o->walk_speed);
         if (m.hit) {
@@ -821,7 +824,10 @@ static void volt_bolts_fly(void)
         b->frame = a == 1 ? FR_BOLT + 2 * FRAME_SIZE : a == 0 ? FR_BOLT + FRAME_SIZE : FR_BOLT;
         ax = b->frame;                              /* (as the original leaves it) */
         if ((int8_t)--b->count >= 0) continue;     /* waiting */
-        if (b->count == 0xFF) ovl_sound(SND_THROW);
+        if (b->count == 0xFF) {
+            ovl_sound(SND_THROW);
+            sh_sound_at(SND_THROW, b->x);
+        }
         b->x += (uint16_t)b->vx;
         b->y += (uint16_t)b->vy;
         volt_hit(b, 0);
@@ -963,7 +969,10 @@ static void volt_sparks_frame(void)
             o->x += (uint16_t)o->vx;
             if (o->x > o->spark_right || o->x <= o->spark_left) {
                 o->vx = -o->vx;
-                if (q.got == QS_QUEUED) ovl_sound(SND_SPARK);
+                if (q.got == QS_QUEUED) {
+                    ovl_sound(SND_SPARK);
+                    sh_sound_at(SND_SPARK, o->x);
+                }
             }
             volt_hit(o, 0);
             continue;
@@ -981,7 +990,10 @@ static void volt_sparks_frame(void)
         o->vx = (int16_t)o->spout_vx;
         o->vy = -6;
         ax = o->spout_vx;                           /* (as the original leaves it) */
-        if (q.got == QS_QUEUED) ovl_sound(SND_SPARK);
+        if (q.got == QS_QUEUED) {
+            ovl_sound(SND_SPARK);
+            sh_sound_at(SND_SPARK, o->x);
+        }
     }
     ovl_loop_end(SPARKS, SPARKS_LAST);
     ovl_leave(s);

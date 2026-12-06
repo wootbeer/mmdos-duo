@@ -261,10 +261,14 @@ static void player_move(Mm1Obj *p)
     Mm1Move mx = mm1_obj_move_x(SEG_CODE0, p, (int16_t)move_dx);
     uint16_t was = p->state;
     Mm1Move my = mm1_obj_move_y(SEG_CODE0, p, (int16_t)move_dx, (int16_t)move_dy, c.pull);
-    if (!(p->flags & OBJ_HURT) && (was & STATE_AIR) && !(p->state & STATE_AIR)) mm1_sound_start(SND_LAND);
+    if (!(p->flags & OBJ_HURT) && (was & STATE_AIR) && !(p->state & STATE_AIR)) {
+        mm1_sound_start(SND_LAND);
+        sh_sound_at(SND_LAND, p->x);
+    }
     uint8_t damage = my.scan.damage < mx.scan.damage ? mx.scan.damage : my.scan.damage;
     if (damage && (damage >= 0x20 || !(p->flags & OBJ_HURT)) && !(vid_flags & VF_INVINCIBLE)) {
         mm1_sound_start(SND_HURT);
+        sh_sound_at(SND_HURT, p->x);
         p->flags |= OBJ_HURT;
         p->state = STATE_JUMP;
         p->timer = 0;
