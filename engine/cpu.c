@@ -1,13 +1,14 @@
 /* cpu.c - the 8086's registers and memory bus, and how an interrupt is entered (cpu.h): what the
  * converted C and the engine's machine need of the CPU. The interpreter is the rig's (rig/cpu.c). */
 #include "cpu.h"
+#include "display/display.h"
 
 Cpu cpu;
 
 uint8_t rb(uint32_t a)
 {
     a &= 0xFFFFF;
-    if (cpu.rd && a >= cpu.io_lo && a < cpu.io_hi) return cpu.rd(a);
+    if (a >= 0xA0000 && a < 0xC0000) return eng_display_read(a);    /* video memory */
     return cpu.memory[a];
 }
 uint64_t cpu_writes;
@@ -17,7 +18,7 @@ void wb(uint32_t a, uint8_t v)
     a &= 0xFFFFF;
     cpu_writes++;
     if (cpu_write_hook) cpu_write_hook(a);
-    if (cpu.wr && a >= cpu.io_lo && a < cpu.io_hi) { cpu.wr(a, v); return; }
+    if (a >= 0xA0000 && a < 0xC0000) { eng_display_write(a, v); return; }
     if (a >= 0xF0000) return;                    /* ROM */
     cpu.memory[a] = v;
 }

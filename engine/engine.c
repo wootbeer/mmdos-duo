@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-/* rig/lift.c: called as each converted routine is entered (NULL in the rig) */
+/* engine/lift.c: called as each converted routine is entered (NULL in the rig) */
 extern void (*lift_enter_hook)(const Lifted *l);
 
 static const GameModule *eng_cur;
@@ -119,7 +119,7 @@ static int eng_load_exe(const GameModule *g, const char *dir)
     if (!eng_file_find(dir, g->exe, exe, sizeof exe)) snprintf(exe, sizeof exe, "%s/%s", dir, g->exe);
     eng_image_init(dir);
     if (eng_image_load(exe) || eng_image_unpack() < 0) { fprintf(stderr, "cannot load %s\n", exe); return 0; }
-    lift_init(g->lifted, *g->nlifted, g->code_para, g->data_para, 1, 0, 0);
+    lift_init(g->lifted, *g->nlifted, g->code_para, g->data_para, 1);
     return 1;
 }
 

@@ -4,7 +4,7 @@
  * camera and screen state, sprite queue, sound pointer, random seed (and MM1's stage overlay), and
  * not what the drivers own (tile and sprite buffers, row tables, the sprite being drawn), video
  * memory, the stack, the LZW table or file buffers. The regions were chosen with RIG_WRITERS
- * (rig/lift.c, tools/writers.py). The rig writes a trace of digests with -S (rig/main.c), and
+ * (rig/verify.c, tools/writers.py). The rig writes a trace of digests with -S (rig/main.c), and
  * tools/statediff.py compares two. */
 #ifndef GAME_DIGEST_H
 #define GAME_DIGEST_H

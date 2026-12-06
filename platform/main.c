@@ -2,9 +2,9 @@
  *
  * The platform layer (platform/, SDL2): window, picture, sound device, input, settings, ini.
  * Pick a game, then it runs as it did on DOS, setup screen and all, on the engine
- * (engine/engine.h, no SDL: the game modules, clock, memory, files, sound and music), whose
- * games' code is all C (game/), on the test rig's PC (rig/: memory, video, timer, keyboard, DOS
- * files) but without its 8086 interpreter: the EXE is unpacked in C and no original instruction runs (rig/nocpu.c stops
+ * (engine/engine.h, no SDL: the machine, the game modules, sound and music), whose games' code
+ * is all C (game/), on the engine's machine (clock, memory, video cards, ports, BIOS and DOS) with
+ * no 8086 interpreter: the EXE is unpacked in C and no original instruction runs (eng_step stops
  * with the address if one would). The original game files are needed. They are looked
  * for in the folders given on the command line, then gamefiles/mm1 and gamefiles/mm3 next to
  * the program and in the current folder. On Android: in the app's own files (where the game

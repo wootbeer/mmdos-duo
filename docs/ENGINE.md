@@ -56,17 +56,20 @@ of primitives, with **two game modules** on top. We do not try to merge the play
 What the "emulated PC" still does
 ---------------------------------
 
-No 8086 instruction runs any more (`rig/nocpu.c`). What is left:
+No 8086 instruction runs any more, and since Phase 3 the client links nothing from `rig/` (the
+machine below is `engine/`; the rig runs the originals on the same files, with its interpreter).
+What is left of the PC:
 
 | Part | Where | Note |
 |---|---|---|
-| Registers as the calling convention | `game/x86.h`, `@lift` wrappers, `*_regs`, `call_asm` | Keeps the verifier working |
-| 1 MB address space, `LIN(seg, off)` | `cpu.memory`, `V8`/`V16`, `GAME_VIEW` | Data full of 16-bit offsets |
-| EGA planes, latches, CRTC, attribute registers | `rig/pc.c` | Small; it is the original look |
-| CGA/Tandy memory at B800 | plain memory | |
-| PIT, PIC, keyboard, port 201h | `pc_service`, `in8`/`out8` | Interrupts drive sound, ticks, keys |
-| Speaker | port 61h + PIT 2 → `pc_speaker` → `engine/audio` | |
-| BIOS/DOS | files, memory blocks, video mode, text | Small |
+| Registers as the calling convention | `game/x86.h`, `@lift` wrappers, `*_regs`, `call_asm` | `cpu` is a scratch struct (`engine/cpu.h`); keeps the verifier working |
+| 1 MB address space, `LIN(seg, off)` | `engine/image.c` (`cpu.memory`, `V8`/`V16`, `GAME_VIEW`) | Data full of 16-bit offsets; the same segments as the reference |
+| EGA planes, latches, CRTC, attribute registers | `engine/display/display.c` | Small; it is the original look |
+| CGA/Tandy memory at B800 | plain memory, shown by `engine/display` | |
+| PIT, PIC, retrace | `engine/clock.c` (`eng_clock_service`) | Interrupts drive sound, ticks, keys |
+| Keyboard, port 201h | `engine/ports.c` | Keys delivered by the clock |
+| Speaker | port 61h + PIT 2 → `eng_clock_speaker` → `engine/audio` | |
+| BIOS/DOS | `engine/dos.c`: files (`engine/files.c`), memory blocks (`engine/image.c`), video mode, text | Small |
 | Control flow | the game owns the loop; host called from `spend()`/`idle()` | No per-frame step, so no save states |
 | Time | `costs.txt` + `spend()`, 60 Hz retrace | The original's pacing |
 
@@ -82,13 +85,13 @@ Target architecture
    image     the games' memory (segments), snapshot/restore, state digest and traces
    input     buttons → each game's keys (through its own key handler)
    files     game files (any case), DOS-style open/read for the loaders
-   display/  Original path: EGA, CGA, Tandy, text device models moved from rig/pc.c
+   display/  Original path: EGA, CGA, Tandy, text device models (moved from rig/pc.c in Phase 3)
    scene/    scene tap (driver calls + game state) → Enhanced renderer: tiles, sprites,
              HUD, text; any size, aspect and precision; looks (EGA/CGA/Tandy palettes)
    audio/    speaker model (Original), sequencer and voices (Enhanced), mixer, effects
    prims/    (Phase 6) shared scans, friction, sprite queue, frame-end counters
  game/mm1, game/mm3            the two game modules (one source for the rig and the engine)
- rig/                          the reference PC and the verifier, unchanged
+ rig/                          the 8086 interpreter and the verifier, on engine/'s machine
  decomp/                       unchanged
 ```
 
@@ -107,7 +110,9 @@ typedef struct GameModule {
 **Game data, in stages.** Now: typed views over the emulated memory. Phase 3: the same bytes in an
 `EngImage` (the game's segments as plain arrays, no PC around them); offsets stay offsets, a snapshot is
 a `memcpy`, and in the engine build `cpu` is a scratch struct so the same game source builds for the rig
-and the engine. Phase 5, only where an enhancement needs it: native state, each with a serializer to the
+and the engine. (Done in Phase 3 as the image's 1 MB with the segments where the reference has them,
+owned by `engine/image.c`; splitting it into per-segment arrays waits for Phase 4, when the register
+layer and `LIN` addressing go.) Phase 5, only where an enhancement needs it: native state, each with a serializer to the
 original layout so the digest still compares.
 
 **State digest:** the canonical state at every game frame end (variables, objects, map and tile tables,
@@ -125,7 +130,7 @@ shifted 4 pixels, mirrored in place, drawn behind foreground tiles through tile 
 off; animated tiles paced by `phase[4]`; energy bars and tiles straight onto the shown page; CGA mode 4
 from main-memory buffers copied to interleaved banks; MM1's Tandy mode 9; the setup screen in text mode.
 
-- **Original path (default):** the games' own drivers over the device models moved from `rig/pc.c` to
+- **Original path (default):** the games' own drivers over the device models (moved from `rig/pc.c` in Phase 3) in
   `engine/display`. Exact by construction.
 - **Enhanced path:** a scene tap records each driver call with its meaning (picture rows, sprites decoded
   to 8-bit indexed pixels *before* the driver converts them in place, tiles and masks, map tiles, scroll,
@@ -225,6 +230,7 @@ files and memory blocks into the image (same segments as the reference). P3.c de
 `engine/display`; video and speaker port writes go straight to them. P3.d `cpu` as a scratch struct; `pc.c`
 no longer linked in the client. *Milestone:* the client links no `rig/` file but the generated tables; all
 references match. *Risk:* pacing drift (port `pc_service` line for line, use the pacing check).
+*Done*: see "Phase 3: the PC replaced by engine services" below.
 
 **Phase 4: per-frame stepping; the register layer goes (verifier's end).** P4.a MM3 screens as state
 machines. P4.b MM1 screens. P4.c drop wrappers and `*_regs`, `call_asm` → direct calls inside `CHARGED`
@@ -415,7 +421,7 @@ screen comes from each game's **context hook** (`game/mm1/context.c`, `game/mm3/
 `engine/context.h`), which only reads: in the original several screens differ only by where the
 program is (the title picture's wait, the stage select's, the weapon menu's, pause), not by any
 variable, so the hook is told of each converted routine the game enters (`lift_enter_hook` in
-`rig/lift.c`, called from `lift_call` and `CHARGED`; NULL in the rig) and reads the game's
+`engine/lift.c` since Phase 3, called from `lift_call` and `CHARGED`; NULL in the rig) and reads the game's
 variables at each display frame:
 
 | Screen | MM1 | MM3 |
@@ -709,6 +715,41 @@ Self-check, every display frame of each script (`--selfcheck`, default settings)
 | `mm3_stage6` | 2992 | 1368 | 1624 | 0 |
 | `mm3_tandy` | 2962 | 1526 | 1436 | 0 |
 | all 99 | 246323 | 98305 | 148018 | 0 |
+
+Phase 3: the PC replaced by engine services
+-------------------------------------------
+
+The test rig's PC (`rig/pc.c`, `machine.c`, `nocpu.c`, `lift.c`, `exepack.c`) is now the engine's
+machine, one implementation that the client and the rig both link; the client links no `rig/`
+file (only the generated tables, `game/<game>/lifted.c`, come from the build), and the rig links
+`engine/`'s machine plus its interpreter and checker.
+
+| Package | Files | What |
+|---|---|---|
+| P3.a | `engine/clock.c`, `engine/machine.h`, `engine/cpu.c` | the virtual clock: time (`eng_icount`, out of `cpu`), the PIT with the speaker's gate, the PIC, the retrace, `eng_clock_service` (the old `pc_service`, line for line), the run loops; the machine's state in one struct (`EngMachine`) for snapshots |
+| P3.b | `engine/image.c`, `engine/exepack.c`, `engine/dos.c`, `engine/files.c` | power on, the EXE loader and EXEPACK unpacking, DOS's memory blocks and snapshots in the image; the BIOS and DOS services (ROM stubs, int 21h, 16h, 1Ah, the IRQ handlers); the open files by handle |
+| P3.c | `engine/display/display.c`, `engine/ports.c` | the EGA/CGA/Tandy/text device models and the video BIOS; the I/O ports, each to its model; keyboard and joystick. `inb`/`outb` go straight to them |
+| P3.d | `engine/cpu.h`, `engine/lift.c`, `rig/verify.c` | `cpu` is registers and flags only (the memory bus goes to the display directly, no hooks); the dispatch of converted routines (`call_asm`, `spend`, `idle`, `CHARGED`) is `engine/lift.c`, the rig's checks (`-v`, `RIG_COV`, `RIG_ASM`, `RIG_MEASURE`, `RIG_WRITERS`, `RIG_TIMECHECK`) are `rig/verify.c` through a `LiftChecker`; the interpreter is `eng_interpreter` (the rig sets it; NULL in the client, where `eng_step` stops at original code) |
+
+Kept as it was: the 1 MB address space with the program at DOS's load segment (the images'
+segments are the reference's, so the state digest, `V8`/`V16`, `GAME_VIEW` and the scripts' pokes
+are unchanged); the cost tables and every place time is charged; the order of the service's work
+(timer, key, interrupt, frame end).
+
+Checks, after each package: the client's `--shot`, `--wav` and `--state` against a client built
+from `7ee1eab`, byte for byte, on all 99 scripts; `--selfcheck` the same on all 99 (98305 Enhanced
+of 246323 frames, 0 mismatches) and `--seq-check` (21201 events, 0 mismatches); `tools/reference.py
+check` 0 of 99 differ (rig screen hashes, state and speaker traces). At the end: `rig -v` with
+every call checked (`-n 10000000`) 0 differ on 12 scripts (`mm1_ega`, `mm1_cga`, `mm1_tandy`, the
+four `mm1_ovl_*`, `mm3_stage1`, `mm3_cga`, `mm3_tandy`, `mm3_p2_boss_rain`, `mm3_p4_weapon3`; the
+same numbers of checks as the `7ee1eab` rig); `RIG_UNPACK_CHECK` 0 differences for both EXEs;
+`RIG_ASM` 0 original instructions; `tools/c_calls.py` unchanged; `tools/check_views.py`
+and `tools/build.py` pass; no warnings in `make -C rig`, `make -C platform` and CMake; the Android APK
+builds (Gradle, three ABIs).
+
+Left for Phase 4: the game still owns its loop (`run`) and the clock calls the host from inside it,
+so there is no `step()`, no save states; the register layer (`*_regs`, `call_asm`, interrupt
+vectors through the ROM stubs) stays because the verifier needs it.
 
 Main risks
 ----------

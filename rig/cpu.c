@@ -1,7 +1,8 @@
 /* cpu.c - 8086 interpreter (with the 80186 additions) for the test rig.
  * Only what real-mode DOS games need: no protected mode, no FPU. Opcode 0F nn calls back
- * into C (the rig's BIOS and DOS live behind those). The registers and memory are in
- * machine.c; the client links nocpu.c instead of this file (it runs no original code). */
+ * into C (the engine's BIOS and DOS, engine/dos.c). The registers, the memory bus, the ports
+ * and the time are the engine's (engine/cpu.h, engine/clock.h): the rig hands this to the
+ * engine as eng_interpreter; the client has none (it runs no original code). */
 #include "../engine/cpu.h"
 #include "../engine/clock.h"
 #include <stdio.h>
@@ -155,12 +156,12 @@ static void string_op(uint8_t op)
             else alu(7, AL, rb(LIN(cpu.s[ES], cpu.r[DI])), 0);
             cpu.r[DI] += d; break;
         case 0x6C: case 0x6D:
-            wb(LIN(cpu.s[ES], cpu.r[DI]), cpu.in8(cpu.r[DX]));
-            if (w) wb(LIN(cpu.s[ES], cpu.r[DI] + 1), cpu.in8(cpu.r[DX] + 1));
+            wb(LIN(cpu.s[ES], cpu.r[DI]), eng_port_in(cpu.r[DX]));
+            if (w) wb(LIN(cpu.s[ES], cpu.r[DI] + 1), eng_port_in(cpu.r[DX] + 1));
             cpu.r[DI] += d; break;
         case 0x6E: case 0x6F:
-            cpu.out8(cpu.r[DX], rb(LIN(src, cpu.r[SI])));
-            if (w) cpu.out8(cpu.r[DX] + 1, rb(LIN(src, cpu.r[SI] + 1)));
+            eng_port_out(cpu.r[DX], rb(LIN(src, cpu.r[SI])));
+            if (w) eng_port_out(cpu.r[DX] + 1, rb(LIN(src, cpu.r[SI] + 1)));
             cpu.r[SI] += d; break;
         }
         if (!rep) return;
@@ -191,8 +192,8 @@ static int cond(int c)
     return (c & 1) ? !r : !!r;
 }
 
-static void out16(uint16_t p, uint16_t v) { cpu.out8(p, v); cpu.out8(p + 1, v >> 8); }
-static uint16_t in16(uint16_t p) { return cpu.in8(p) | cpu.in8(p + 1) << 8; }
+static void out16(uint16_t p, uint16_t v) { eng_port_out(p, v); eng_port_out(p + 1, v >> 8); }
+static uint16_t in16(uint16_t p) { return eng_port_in(p) | eng_port_in(p + 1) << 8; }
 
 void cpu_step(void)
 {
@@ -228,7 +229,7 @@ void cpu_step(void)
     case 0x06: push(cpu.s[ES]); break;
     case 0x07: cpu.s[ES] = pop(); break;
     case 0x0E: push(cpu.s[CS]); break;
-    case 0x0F: cpu.callback(fetch8()); break;
+    case 0x0F: eng_bios_call(fetch8()); break;
     case 0x16: push(cpu.s[SS]); break;
     case 0x17: cpu.s[SS] = pop(); break;
     case 0x1E: push(cpu.s[DS]); break;
@@ -340,17 +341,17 @@ void cpu_step(void)
             if (cpu.r[CX] && (op == 0xE2 || (op == 0xE1 && z) || (op == 0xE0 && !z))) cpu.ip += d;
             break; }
         case 0xE3: { int8_t d = fetch8(); if (!cpu.r[CX]) cpu.ip += d; break; }
-        case 0xE4: AL = cpu.in8(fetch8()); break;
+        case 0xE4: AL = eng_port_in(fetch8()); break;
         case 0xE5: cpu.r[AX] = in16(fetch8()); break;
-        case 0xE6: cpu.out8(fetch8(), AL); break;
+        case 0xE6: eng_port_out(fetch8(), AL); break;
         case 0xE7: out16(fetch8(), cpu.r[AX]); break;
         case 0xE8: t16 = fetch16(); push(cpu.ip); cpu.ip += t16; break;
         case 0xE9: t16 = fetch16(); cpu.ip += t16; break;
         case 0xEA: { uint16_t o = fetch16(), s = fetch16(); cpu.ip = o; cpu.s[CS] = s; break; }
         case 0xEB: { int8_t d = fetch8(); cpu.ip += d; break; }
-        case 0xEC: AL = cpu.in8(cpu.r[DX]); break;
+        case 0xEC: AL = eng_port_in(cpu.r[DX]); break;
         case 0xED: cpu.r[AX] = in16(cpu.r[DX]); break;
-        case 0xEE: cpu.out8(cpu.r[DX], AL); break;
+        case 0xEE: eng_port_out(cpu.r[DX], AL); break;
         case 0xEF: out16(cpu.r[DX], cpu.r[AX]); break;
         case 0xF4: cpu.halted = 1; break;
         case 0xF5: cpu.flags ^= F_CF; break;
