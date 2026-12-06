@@ -6,6 +6,9 @@
 #ifndef MM1_STAGE_PLAY_H
 #define MM1_STAGE_PLAY_H
 #include "object.h"
+#include "../shared/tiles.h"
+#include "../shared/sprites.h"
+#include "../shared/screen.h"
 
 /* memory through ds and es, and in the data segment, as lvalues */
 #define D8(o)       (cpu.memory[LIN(ds, (uint16_t)(o))])
@@ -41,9 +44,12 @@
 #define last_scancode   V8(0x1205)
 #define slowdown        V16(0x1206)     /* F1/F2 */
 #define auto_scroll     V16(0x1208)     /* vertical scroll to do, when the player stands near the bottom */
-#define move_dx         V16(0x120A)     /* this frame's movement of the object being moved */
-#define move_dy         V16(0x120C)
-#define door_tile       V16(0x120E)     /* map offset of a door tile touched */
+#define MOVE_DX         0x120A
+#define move_dx         V16(MOVE_DX)    /* this frame's movement of the object being moved */
+#define MOVE_DY         0x120C
+#define move_dy         V16(MOVE_DY)
+#define DOOR_TILE       0x120E
+#define door_tile       V16(DOOR_TILE)  /* map offset of a door tile touched */
 #define screen_state    V8(0x1210)      /* 80h: a screen transition is running */
 #define lives           V8(0x1211)
 #define energy_tanks    V8(0x1212)
@@ -168,18 +174,11 @@ Mm1Move mm1_obj_move_y(uint16_t seg, Mm1Obj *o, int16_t across, int16_t step, in
 void mm1_move_x_regs(const Mm1Move *m, uint8_t phys);  /* the registers the wrappers leave */
 void mm1_move_y_regs(const Mm1Move *m, uint8_t phys);
 
-/* sprite_queue.c: how queueing a sprite went */
-enum { QS_FULL, QS_RIGHT, QS_LEFT, QS_BELOW, QS_ABOVE, QS_QUEUED };  /* the list is full, it is off the screen that way, queued */
-typedef struct {
-    uint8_t got;                /* QS_* */
-    uint8_t mode, facing;
-    uint16_t slot, limit;       /* the queue entry, and its list's last */
-    uint16_t left, top, width, tall;    /* the sprite on the map (tall: rows, with the width's high byte) */
-    uint16_t sx, sy;            /* the screen's top left (to the tile) */
-    uint16_t line, skip;        /* queued: the screen row it starts at, rows cut off at the top */
-    uint8_t rows;               /* the rows left after those */
-    uint8_t one_was;            /* QUEUE_ONE: the slot's use count before */
-} Mm1Queued;
+/* sprite_queue.c: how queueing a sprite went (the shared queue's, game/shared/sprites.h; MM1's
+   queue has no clip, so never SQ_CLIPPED) */
+enum { QS_FULL = SQ_FULL, QS_RIGHT = SQ_RIGHT, QS_LEFT = SQ_LEFT, QS_BELOW = SQ_BELOW, QS_ABOVE = SQ_ABOVE,
+       QS_QUEUED = SQ_QUEUED };    /* the list is full, it is off the screen that way, queued */
+typedef ShQueued Mm1Queued;
 void mm1_sprites_draw(void);
 Mm1Queued mm1_sprite_queue(uint16_t seg, const Mm1Obj *o, uint16_t frame, uint8_t mode);
 void mm1_queue_regs(const Mm1Queued *r);
