@@ -6,6 +6,7 @@
  * drawn through the driver table (5E19) and the page shown through 5E1D, as the original. */
 #include "level_objects.h"
 #include "video.h"
+#include "../digest.h"
 
 static Mm3SpriteLists *lists(void) { return mm3_sprites(); }
 
@@ -213,6 +214,7 @@ static void frame_finish(void)
     c->map_at = n->map_at;
     c->page = n->page;
     s->next.page = page;
+    if (mm3_frame_hook) mm3_frame_hook();           /* the state digest (game/digest.h) */
 }
 
 // @lift B839 near plain=frame_finish

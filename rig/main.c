@@ -9,6 +9,10 @@
  *   -t  print the text screen at the end (and with each screenshot)
  *   -H  print a hash of the screen at every frame end ("H frame hash"), to compare runs' timing
  *       (tools/timing.py)
+ *   -S FILE  the state trace (needs -g, and -c or -v): a line at the end of every game frame,
+ *       "display-frame game-frame digest" (game/digest.h; tools/statediff.py compares two)
+ *   -Sraw FILE  with -S: the state itself at every game frame, as changes (for statediff.py)
+ *   -A FILE  the speaker's events: "time-us on divisor" at each change of the gate or divisor
  */
 #include "cpu.h"
 #include "pc.h"
@@ -17,6 +21,7 @@
 #include <string.h>
 #include <setjmp.h>
 #include "../game/x86.h"
+#include "../game/digest.h"
 
 void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, int m, int strict_flags, int lim);
 void lift_report(const Lifted *t, int n);
@@ -94,11 +99,76 @@ static void hash_screen(long fr)
 
 static void apply_events(long fr)
 {
+    void (*wh)(uint32_t) = cpu_write_hook;
+    cpu_write_hook = NULL;                      /* a poke is the script's, not the routine's that runs (RIG_WRITERS) */
     for (int i = 0; i < nev; i++) if (evs[i].frame == fr) {
         if (evs[i].poke == 1) SET8(game_dseg, evs[i].off, evs[i].val);
         else if (evs[i].poke == 2) SET16(game_dseg, evs[i].off, evs[i].val);
         else key_event(evs[i].down ? evs[i].sc : evs[i].sc | 0x80);
     }
+    cpu_write_hook = wh;
+}
+
+/* ---- the state trace (-S, -Sraw) ---- */
+static struct {
+    FILE *f, *raw;
+    int (*regions)(StateRegion *r);
+    uint64_t (*digest)(void);
+    unsigned long frames;                   /* game frames so far */
+    uint8_t *prev, *now;                    /* the state, regions one after another */
+    uint32_t size;
+} st;
+
+static void put32(FILE *f, uint32_t v) { uint8_t b[4] = { v, v >> 8, v >> 16, v >> 24 }; fwrite(b, 1, 4, f); }
+
+/* the regions once, at the head of the raw file; their layout is the game's, the same every frame */
+static void state_raw_head(const char *game)
+{
+    StateRegion r[STATE_REGIONS_MAX];
+    int n = st.regions(r);
+    fprintf(st.raw, "MMSTATE 1 %s\n", game);
+    st.size = 0;
+    for (int i = 0; i < n; i++) { fprintf(st.raw, "R %s %04X %X\n", r[i].seg, r[i].off, r[i].len); st.size += r[i].len; }
+    fprintf(st.raw, "END\n");
+    st.prev = calloc(1, st.size); st.now = calloc(1, st.size);
+}
+
+/* a game frame has ended: its digest, and the bytes that changed since the last one */
+static void state_frame(void)
+{
+    unsigned long g = st.frames++;
+    fprintf(st.f, "%llu %lu %016llX\n", (unsigned long long)pc_frame(), g, (unsigned long long)st.digest());
+    if (!st.raw) return;
+    StateRegion r[STATE_REGIONS_MAX];
+    int n = st.regions(r);
+    uint32_t at = 0;
+    for (int i = 0; i < n; i++) { memcpy(st.now + at, &cpu.memory[r[i].lin], r[i].len); at += r[i].len; }
+    /* runs of changed bytes (the first frame: all), joined across gaps under 8 bytes */
+    uint32_t runs[2 * 4096]; int nr = 0;
+    for (uint32_t a = 0; a < st.size && nr < 4096;) {
+        if (g && st.now[a] == st.prev[a]) { a++; continue; }
+        uint32_t b = a + 1, same = 0;
+        while (b < st.size && (same < 8 || nr == 4095)) {
+            if (g && st.now[b] == st.prev[b]) same++; else same = 0;
+            b++;
+        }
+        b -= same;
+        runs[2 * nr] = a; runs[2 * nr + 1] = b - a; nr++;
+        a = b;
+    }
+    fputc('F', st.raw); put32(st.raw, (uint32_t)pc_frame()); put32(st.raw, (uint32_t)g); put32(st.raw, (uint32_t)nr);
+    for (int i = 0; i < nr; i++) {
+        put32(st.raw, runs[2 * i]); put32(st.raw, runs[2 * i + 1]);
+        fwrite(st.now + runs[2 * i], 1, runs[2 * i + 1], st.raw);
+    }
+    uint8_t *t = st.prev; st.prev = st.now; st.now = t;
+}
+
+/* ---- the speaker's events (-A) ---- */
+static FILE *spk;
+static void speaker_event(double us, int on, uint16_t div)
+{
+    fprintf(spk, "%.1f %d %u\n", us, on, div);
 }
 
 /* frame fr has just ended */
@@ -116,6 +186,7 @@ int main(int argc, char **argv)
     if (argc < 3) { fprintf(stderr, "usage: rig GAMEDIR EXE [-f N] [-i SCRIPT] [-s DIR] [-e N] [-t]\n"); return 1; }
     long frames = 600, every = 60; const char *dir = NULL; int text = 0;
     const char *game = NULL; int lmode = 0, strict = 0, lim = 0;
+    const char *state_file = NULL, *raw_file = NULL, *spk_file = NULL;
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "-f") && i + 1 < argc) frames = atol(argv[++i]);
         else if (!strcmp(argv[i], "-i") && i + 1 < argc) load_script(argv[++i]);
@@ -129,6 +200,9 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-vf")) { lmode = 2; strict = 1; }
         else if (!strcmp(argv[i], "-n") && i + 1 < argc) lim = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-ta")) text = 2;
+        else if (!strcmp(argv[i], "-S") && i + 1 < argc) state_file = argv[++i];
+        else if (!strcmp(argv[i], "-Sraw") && i + 1 < argc) raw_file = argv[++i];
+        else if (!strcmp(argv[i], "-A") && i + 1 < argc) spk_file = argv[++i];
     }
     pc_init(argv[1]);
     if (pc_load(argv[2])) { fprintf(stderr, "cannot load %s\n", argv[2]); return 1; }
@@ -152,6 +226,24 @@ int main(int argc, char **argv)
     const Lifted *lt = NULL; int ln = 0;
     if (game && !strcmp(game, "mm3")) { lt = mm3_lifted; ln = mm3_nlifted; lift_init(lt, ln, 0x0000, 0x0000, lmode, strict, lim); }
     else if (game && !strcmp(game, "mm1")) { lt = mm1_lifted; ln = mm1_nlifted; lift_init(lt, ln, 0x0FFA, 0x0FFA, lmode, strict, lim); lift_measure_overlays(0x2FB0, ovl_loaded); }
+    if (state_file) {
+        if (!game || (strcmp(game, "mm1") && strcmp(game, "mm3"))) { fprintf(stderr, "-S needs -g mm1|mm3\n"); return 1; }
+        if (!(st.f = fopen(state_file, "w"))) { perror(state_file); return 1; }
+        int mm1 = !strcmp(game, "mm1");
+        st.regions = mm1 ? mm1_state_regions : mm3_state_regions;
+        st.digest = mm1 ? mm1_state_digest : mm3_state_digest;
+        if (mm1) mm1_frame_hook = state_frame; else mm3_frame_hook = state_frame;
+        fprintf(st.f, "# state trace %s: display-frame game-frame digest\n", game);
+        if (raw_file) {
+            if (!(st.raw = fopen(raw_file, "wb"))) { perror(raw_file); return 1; }
+            state_raw_head(game);
+        }
+    }
+    if (spk_file) {
+        if (!(spk = fopen(spk_file, "w"))) { perror(spk_file); return 1; }
+        fprintf(spk, "# speaker: time-us on divisor\n");
+        pc_speaker = speaker_event;
+    }
     /* the per-frame work happens in on_frame, which the machine calls at every frame end,
        even when the game is deep in converted C that never comes back to this loop */
     run.frames = frames; run.every = every; run.dir = dir; run.text = text;
@@ -161,6 +253,9 @@ int main(int argc, char **argv)
     int how = setjmp(run.done);
     if (!how) while (pc_run_frame()) {}
     if (how != 1) printf("exited at frame %llu\n", (unsigned long long)pc_frame());
+    if (st.f) fclose(st.f);
+    if (st.raw) fclose(st.raw);
+    if (spk) fclose(spk);
     shot(dir, frames, text);
     pc_debug();
     if (lt) lift_report(lt, ln);
