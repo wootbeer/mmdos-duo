@@ -183,6 +183,7 @@ static int rain_frame(Mm3Obj *o)
                 shot_drop_charged(o, SLOT(k + 2), x, y, RAIN_DROP_ANIM);
             }
             enemy_sound(SOUND_BOSS_BEATEN);
+            sh_sound_at(SOUND_BOSS_BEATEN, o->x);
             return ENDED_BY_STEP;
         }
     }
@@ -354,6 +355,7 @@ static int runner_frame(Mm3Obj *o)
     }
     if (o->count && --o->count == 8) {
         enemy_sound(SOUND_BOSS_SHOT);
+        sh_sound_at(SOUND_BOSS_SHOT, o->x);
         int16_t speed = ahead(o, 12);
         shot_put_if_free_charged(o, SLOT(1), speed, 0, SHOT_ANIM(4));
         int16_t slower = speed >> 2;
@@ -404,12 +406,14 @@ static int twin_frame(Mm3Obj *o)
     }
     if (k < 4) {
         enemy_sound(SOUND_BOSS_SHOT);
+        sh_sound_at(SOUND_BOSS_SHOT, o->x);
         lob_launch_charged(o, SLOT(k + 1), drop_x[k], (int16_t)vx, (uint8_t)(vx >> 8), SHOT_ANIM(4));
     }
     uint8_t hits = enemy_touched(o, TOUCH_SHOOTABLE);
     if (!hits) return ENDED_TEST(0);
     if (!enemy_damage(o, o->count == 0 ? TWIN_DAMAGE : TWIN2_DAMAGE, hits)) return ENDED_BY_STEP;
     enemy_sound(SOUND_BOSS_BEATEN);
+    sh_sound_at(SOUND_BOSS_BEATEN, o->x);
     o->health = BOSS_HEALTH;
     o->count++;
     if (o->count < 2) return ENDED(1, 0);

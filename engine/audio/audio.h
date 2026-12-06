@@ -21,6 +21,13 @@ extern const char *const eng_kind_keys[ENG_KINDS];      /* "shots", ... (ini) */
 
 enum { ENG_REVERB_OFF, ENG_REVERB_LOW, ENG_REVERB_MEDIUM, ENG_REVERB_HIGH, ENG_REVERB_COUNT };
 
+/* the Enhanced path's instruments (voices.c) */
+enum { ENG_INST_SQUARE, ENG_INST_PULSE25, ENG_INST_PULSE12, ENG_INST_TRIANGLE, ENG_INST_SOFT, ENG_INST_COUNT };
+extern const char *const eng_inst_names[ENG_INST_COUNT];    /* "Square", "Pulse 25%", ... (menu) */
+extern const char *const eng_inst_keys[ENG_INST_COUNT];     /* "square", "pulse25", ... (ini) */
+extern const int eng_inst_defaults[ENG_KINDS];              /* the instrument of each kind, by default */
+#define ENG_MAX_CHANNELS 8
+
 typedef struct {
     int volume;         /* 0 to 100 */
     int speaker;        /* a small speaker's gentle low pass */
@@ -36,6 +43,13 @@ typedef struct {
     int music_duck;     /* percent the music goes down to while an effect sounds; 100: no ducking */
     int music_mute_jingles; /* the game's jingles (death, boss beaten) silent while a track plays */
     int music_fade_ms;  /* fade between tracks */
+    /* the Enhanced path (sequencer.c, voices.c): the game's sound lists played on voices */
+    int enhanced;       /* 0: the speaker (the Original path, the default) */
+    int channels;       /* voices, 1 to ENG_MAX_CHANNELS: a new sound takes a free one */
+    int instruments;    /* 0: every sound a plain square; 1: inst[] by kind, with envelopes */
+    int inst[ENG_KINDS];            /* ENG_INST_* of each kind of sound */
+    int chorus;         /* a second, detuned oscillator on each voice */
+    int positional;     /* a sound panned by where its source is on the screen */
 } EngAudioSettings;
 
 /* the settings used from the next render on */
@@ -53,6 +67,25 @@ extern long eng_audio_changes;          /* speaker changes so far */
    the frames made. max must be at least 16384 to keep every sample */
 #define ENG_AUDIO_MAX_FRAMES 16384
 int eng_audio_render(double now_us, int16_t *out, int max);
+
+/* ---- the sequencer (sequencer.c): the game's sound starts and timer ticks, tapped ----
+   The engine hears from the game (game/shared/sound.h, sh_sound_tap) each sound it starts and
+   each tick of its timer, and plays the same lists of divisors on voices (the Enhanced path);
+   the game's own speaker goes on as before (the Original path). Times are machine time (us). */
+/* sound n started: its divisors (up to the 0 that ends them), its kind (ENG_KIND_*), and
+   whether it is a jingle (the others stop for it) */
+void eng_seq_start(double us, int n, const uint16_t *notes, int len, int kind, int jingle);
+void eng_seq_tick(double us);           /* a timer tick: each voice its next divisor */
+void eng_seq_stop(double us);           /* the speaker off for good (the game left) */
+/* the sound n started last comes from pan -1 (left) .. 1 (right) */
+void eng_seq_at(double us, int n, float pan);
+/* the self-check (docs/ENGINE.md, "Sound"): one square voice following the game's single
+   voice exactly must give the same events (time, on, divisor) as the speaker. Open starts it
+   (path: where the report goes, or NULL for stderr only); the engine passes each speaker
+   change on; close writes the counts. Returns the mismatches */
+int eng_seq_check_open(const char *path);
+void eng_seq_check_speaker(double us, int on, uint16_t div);
+long eng_seq_check_close(long *compared);
 
 /* ---- custom music (music.c) ---- */
 /* the music folder; a track's name is relative to it (or absolute) */

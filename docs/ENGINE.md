@@ -183,6 +183,7 @@ Correctness
 | State trace | digest at each game frame end + display frame number, engine vs `rig -c` (`tools/statediff.py`) | every phase, every script |
 | Screen hash | 320x200 indexed + palette each display frame, Original path vs `rig -c -H` | every phase |
 | Enhanced = Original at 1:1 | same run, every frame | from Phase 2 |
+| Sequencer = speaker | one square voice against the speaker's events, same run (`--seq-check`) | from Phase 2 |
 | Speaker stream | (time, on, divisor) events; the WAV byte for byte at defaults | every phase |
 | Enhancements are view-only | everything on: state trace equals the default run | from Phase 2 |
 | Pacing | each game frame on the same display frame as the reference | Original timing |
@@ -294,7 +295,7 @@ Enhancements at a glance (all off by default, all view-only)
 | High-refresh interpolation | 2 | |
 | Look independent of the card | 2 | |
 | Sharper sprites (xBR/HQ per layer, replacement packs) | 2 | |
-| More channels, instruments, envelopes, positional stereo | 2 | the game's single voice stays in its state |
+| More channels, instruments, envelopes, positional stereo | 2 (done) | the game's single voice stays in its state; see "Phase 2: sound" |
 | Locked 60/70 Hz pacing | 3 | after the P0.d data |
 | Save states, rewind | 4 | |
 | Widescreen: Dimmed sides (scenery + culled sprites, original enemy range) | 2, 5 | view-only |
@@ -436,6 +437,83 @@ and the state is never written (the reference check passes with the hook built i
 tones mapped, a script's WAV has each tone where its screen is; the `--log-context` of the
 scripts of the stage select, the stages, bosses, deaths, game over, the weapon menu, weapons got,
 pause, Wily's stages and the endings (with their pokes) shows each screen where its pictures do.
+
+Phase 2: sound (P2.e, P2.f)
+---------------------------
+
+**The tap.** `game/shared/sound.h` has a read-only tap, `sh_sound_tap` (NULL in the rig): the
+engine hears each sound the game starts (`sh_sound_start`, after it has pointed `sound_ptr` at
+the list and turned the speaker on: the number and a pointer to the divisors), each timer tick
+(`sh_sound_tick`, after the speaker's work), the speaker turned off for good (`mm1_pit_restore`,
+`timer_restore`: `sh_sound_stop`) and where a sound comes from (`sh_sound_at(n, map_x)`, below).
+None of these writes memory or a register; the game still drives its speaker and keeps
+`sound_ptr`, so the state, the Original path and the verifier are untouched.
+
+**The sequencer** (`engine/audio/sequencer.c`) copies a started sound's divisors (up to the 0)
+and steps each voice at the ticks, at their machine time; its voices (`voices.c`) play on the
+speaker's timeline (`spk_time_us`), in place of the speaker's square when Enhanced is on, then
+through the same options (`fx_run_stereo`: volume, speaker tone, bass per side, chorus and
+reverb as before) and the music with its ducking (a voice sounding ducks it, as a speaker note
+does; a jingle's voice is muted under a track when asked). With the Enhanced path off the
+voices' events are drained and nothing of them is mixed: the output is byte-identical.
+
+- Channels: with one, a new sound cuts the old (as the speaker). With more, a sound takes the
+  voice already playing it (restarted), else a free one, else the one started longest ago.
+  Jingles (sound 7: the player bursting, a boss beaten) stop the other voices; sounds started
+  during a jingle take other voices (on the speaker they would cut it). Sound 0, or a list
+  that starts with its 0, stops every voice.
+- A voice is silent from a sound's start to the next tick. The speaker, at a start, sounds the
+  divisor it was last given until that tick (the blip of the last note): the self-check's model
+  keeps that, the voices leave it out.
+- Instruments: square, pulse 25%, pulse 12.5% (polyBLEP), triangle, soft (a sine with a little
+  third harmonic), with an attack, a decay to a sustain and a release; a new note (from
+  silence, or a leap over a semitone after a note held two ticks) starts the attack again, so
+  sweeps glide. Defaults: shots pulse 25%, hits and blasts square, items triangle, menus pulse
+  12.5%, other soft. Without Instruments each voice is a plain square switched as the speaker.
+- Chorus: a second oscillator 8 cents sharp, spread left and right. Positional stereo: the
+  voice is panned by its source's screen x (`(x - 160) / 160 * 0.8`, linear, centre at unity).
+
+**Self-check** (`--seq-check file`): a model of the single voice, run from the same starts and
+ticks, gives the events the speaker should give; they are compared with the speaker's own
+changes in the same run, reduced to what is heard (the state after all changes at one time,
+since a divisor is written a byte at a time; only changes; the divisor of an off speaker left
+out). Result: **0 mismatches on all 99 scripts, 21201 events compared** (19 scripts have none:
+the setup screen and quits). No case needed special handling: the game silences the speaker
+only at a list's 0 (stepped by the model too) and when it restores the timer (the stop tap);
+a sound cut mid-list is a new start, done the same way; sound starts with the sound off do not
+reach the tap (nor the speaker). The check was shown to catch a fault (a wrong divisor at a
+start gives mismatches).
+
+**P2.f, positional stereo.** `sh_sound_at(n, map_x)` after a start, at each place that starts
+a sound for something on the map; the context hook's `screen_x` makes the map x a screen x
+from the camera (MM1 `shown.x`, MM3 `camera_x`). Attributed:
+
+| Game | Sound | Where | x of |
+|---|---|---|---|
+| MM1 | shot, item, hurt, landing, hurt by tiles | `weapons.c`, `player_update.c` | the player |
+| | a shot hits | `weapons.c` `shot_touch` | the shot |
+| | explosion | `weapons.c` `mm1_explosion_start` | its place |
+| | the player or a boss bursting (jingle) | `death_and_victory.c` `start_pieces` | its place |
+| | spawned enemies, bombs, throws, guns, sparks, hums, bolts, rocks, drips, jets, the Wily machine beaten | `overlay_sonic.c`, `overlay_enemies.c`, `overlay_wily.c`, `overlay_dyna.c`, `overlay_volt.c` | the object (the gun's muzzle) |
+| | event tiles (gates) | `overlay_common.c` `flash_step` | the tile's column |
+| MM3 | shot, item, hurt (by enemies and tiles), landing | `player_weapons.c`, `player_move.c` | the player |
+| | a shot hits, a shot clinks | `player_weapons.c` | the enemy, the shot |
+| | a block breaks | `player_weapons.c` `debris_burst` | the block |
+| | falling blocks land | `enemies.c` | the block |
+| | boss shots, a boss beaten (and the rain, the twin's round) | `robot_masters.c` | the boss |
+| | the sparkles of a boss beaten (jingle) | `stage_flow.c` `beaten_frame` | the boss |
+
+Left in the middle: the menus and setup screens (MM1 `setup_text.c`, `menus.c`, the weapon
+menu's sound in `death_and_victory.c`; MM3 `menus.c`, `disk_errors.c`, `level_begin.c`), the
+player's death jingle in MM3 (`stage_flow.c` `dying_frame`, the player's place is the middle
+anyway), and MM3's hurt by a platform (`platform_contact.c` only leaves the registers; the
+sound comes from `player_hurt`, attributed).
+
+Checks: `--wav` and `--shot` byte-identical to a client built from `7c1dec1` on all 99
+scripts with default settings; with every sound option on (Enhanced, 4 channels, instruments,
+chorus, positional, stereo, reverb, bass, speaker tone, a kind's volume) the state trace
+(`--state`) equals the default run's on all 99; `tools/reference.py check` 0 of 99 differ;
+`tools/c_calls.py` unchanged; `rig -v` spot checks of both games pass.
 
 Main risks
 ----------

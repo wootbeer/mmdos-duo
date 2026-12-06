@@ -68,6 +68,25 @@
 #music_mute_jingles = 0
 # the fade between tracks, ms
 #music_fade = 1000
+# the Enhanced sound path (README, "Enhanced sound"): 1 = the game's sounds played on voices
+# instead of the speaker. Nothing in the game changes; these only change what you hear
+#enhanced = 0
+# voices, 1 to 8: with more than one, a new sound takes a free voice instead of cutting the
+# last one off (the player's burst and a boss beaten still play alone)
+#channels = 1
+# 1 = each kind of sound its instrument, with an attack, decay and release on its notes:
+# square, pulse25, pulse12, triangle or soft
+#instruments = 0
+#inst_shots = pulse25
+#inst_hits = square
+#inst_blasts = square
+#inst_items = triangle
+#inst_menus = pulse12
+#inst_other = soft
+# 1 = a second oscillator a little sharper on each voice (a chorus)
+#chorus = 0
+# 1 = a sound is panned by where its source (the player, an enemy, a shot) is on the screen
+#positional = 0
 
 [music]
 # Your own tracks for the games' screens: OGG Vorbis, MP3, FLAC or WAV files in a music folder

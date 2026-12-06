@@ -850,7 +850,10 @@ static void dyna_drips_frame(void)
         o->flags &= ~OBJ_ACTIVE;                    /* splashed */
         o->count = o->drip_again;
         al = o->count;                              /* (as the original leaves it) */
-        if (q.got == QS_QUEUED) ovl_sound(SND_SPLASH);
+        if (q.got == QS_QUEUED) {
+            ovl_sound(SND_SPLASH);
+            sh_sound_at(SND_SPLASH, o->x);
+        }
     }
     ovl_loop_end(DRIPS, DRIPS_LAST);
     ovl_leave(s);
@@ -898,6 +901,7 @@ static void dyna_rocks_frame(void)
         if (q.got == QS_QUEUED && m.move == 0 && (o->flags & ROCK_FRESH)) {   /* landed on screen */
             o->flags &= ~ROCK_FRESH;
             ovl_sound(SND_ROCK);
+            sh_sound_at(SND_ROCK, o->x);
         }
         uint16_t y = (uint16_t)(o->y + m.move);
         if (y >= o->rock_bottom) {                  /* down past the bottom: to the top */
@@ -933,6 +937,7 @@ static void dyna_jets_frame(void)
             if (--o->count != 0) continue;
             o->frame = FR_JET_FIRE;
             ovl_sound(SND_JET);
+            sh_sound_at(SND_JET, o->x);
         }
         if (parity_even(++o->anim)) {
             uint16_t f = (uint16_t)(o->frame + FRAME_SIZE);

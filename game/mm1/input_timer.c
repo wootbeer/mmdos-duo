@@ -222,6 +222,7 @@ void mm1_pit_restore(void)
 {
     set_if(0);
     outb(PORT_B, inb(PORT_B) & ~SPEAKER_ON);
+    sh_sound_stop();
     outb(PIT_CTRL, PIT_CH0_SQUARE);
     outb(PIT_CH0, 0);
     outb(PIT_CH0, 0);

@@ -40,6 +40,7 @@ static void start_pieces(uint16_t x, uint16_t y)
     for (int i = 0; i < PIECES; i++) { p->x[i] = x; p->y[i] = y; }
     death_frame = 2;
     mm1_sound_start(SND_DEATH);
+    sh_sound_at(SND_DEATH, x);
 }
 
 /* move and draw the eight pieces, with a three-frame animation: the last piece's queueing,
