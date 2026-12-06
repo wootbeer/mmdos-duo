@@ -1,6 +1,6 @@
 /* level_objects.h - names for the routines from 9D45 to B9CA still in register-era C: the object
- * list, the sprite queues, loading a level from disk and the start of a level (the enemies and
- * their shots: enemy.h; the platforms: object.h).
+ * list and the sprite queues (loading a level from disk and the start of a level: level_files.h;
+ * the enemies and their shots: enemy.h; the platforms: object.h).
  * Names are ours. The address is where the original keeps it. */
 #ifndef LEVEL_OBJECTS_H
 #define LEVEL_OBJECTS_H
@@ -99,30 +99,6 @@ enum {
 #define drv_message         V16(0x5E27)
 #define drv_palette         V16(0x5E29)
 
-/* the level files */
-#define file_name           V16(0x53BD)         /* points at the name, "...?xx" */
-#define file_ext            V16(0x53BF)         /* points at the '.' of the extension */
-#define file_error          V8(0x53C1)          /* why the game stops: 0 ... 5 */
-#define file_handle         V16(0x53C2)
-#define file_pos            V16(0x5906)
-#define file_left           V16(0x5908)
-#define file_buf_seg        V16(0x590A)
-#define lzw_out_seg         V16(0x590C)
-#define disk_prompt_on      V8(0x53BC)
-#define line_buf            0x53C4              /* a decoded line / tile, also a word for loading objects */
-
-/* LZW (12-bit codes, packed from the top) */
-#define lzw_bits            V16(0xB1E3)         /* bits waiting in the buffer */
-#define lzw_buf_lo          V16(0xB1E5)
-#define lzw_buf_hi          V16(0xB1E7)
-#define lzw_next_code       V16(0xB1E9)
-#define lzw_code            V16(0xB1EB)
-#define lzw_prev            V16(0xB1ED)
-#define lzw_first           V16(0xB1EF)
-#define lzw_stack_n         V16(0xB1F1)         /* FFFF: nothing read yet */
-#define lzw_suffix          0x139D              /* byte per code */
-#define lzw_prefix          0x273A              /* word per code */
-
 /* the player's box */
 #define player_left     (player_obj()->left)
 #define player_x        (player_obj()->x)
@@ -134,13 +110,6 @@ enum {
 /* routines elsewhere, called through call_asm */
 #define PLAY_SOUND      0xBA9B          /* ax = sound */
 #define RAND_NEXT       0x5F0A
-/* the file reader, ours, but called through call_asm: on a read error it goes to the
-   fatal-error screen (FILE_FATAL) and never comes back, which C callers cannot follow */
-#define FILE_READ       0xB0CB          /* open file_name, read it into file_buf_seg, close it */
-#define FILE_BYTE       0xB13B          /* al = next byte (ah = 0) */
-#define FILE_WORD       0xB168          /* ax = next word */
-#define FILE_COPY       0xB194          /* ax bytes to es:di */
-#define FILE_FATAL      0xB044          /* the error screen for file_error, then out to DOS */
 
 /* flags as the x86 sets them (flags_logic: object.h) */
 static inline void flags_cmp(uint16_t a, uint16_t b) { set_cf(a < b); set_zf(a == b); }
@@ -178,16 +147,4 @@ void spr_flush(void);
 void spr_queue(void);
 void frame_end(void);
 void restart_camera(void);
-void disk_prompt_show(void);
-void text_print_cs(void);
-void lzw_reset(void);
-void lzw_next_byte(void);
-void lzw_next_word(void);
-void lzw_unpack(void);
-void lzw_read_code(void);
-void lzw_unwind(void);
-void obj_clear(void);
-void objects_load(void);
-void objects_from_map(void);
-void tile_anims_from_map(void);
 #endif
