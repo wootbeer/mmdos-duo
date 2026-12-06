@@ -2,309 +2,320 @@
  * sequence, and the weapon menu. The calls that wait for a key (game over, the weapon got, the
  * weapon menu) can't be checked by the verifier: under -v such a call of player_death or
  * mm1_boss_beaten is reported as not checked and runs as C (the other calls are checked), and
- * the weapon menu is nocheck. They are checked by running them (rig -c). */
+ * the weapon menu is nocheck. They are checked by running them (rig -c).
+ *
+ * Plain C (docs/CONVERTING.md): mm1_death_frame, mm1_boss_frame and mm1_weapon_choose do the
+ * work; the @lift functions leave the result in the flags. The video driver and the overlay
+ * are register code: before each call into them the registers are what the original has there
+ * (what queue_sprite and play_sound left: mm1_queue_regs, mm1_sound_regs), since they keep some
+ * and those are what the routines leave. */
 #include "menus.h"
 
 /* death and victory: eight pieces flying out from a point (code segment) */
-#define piece_x(i)      V16(0x0B35 + 2 * (i))
-#define piece_y(i)      V16(0x0B45 + 2 * (i))
-#define piece_dx(i)     V16(0x0B55 + 2 * (i))
-#define piece_dy(i)     V16(0x0B65 + 2 * (i))
+GAME_VIEW_BEGIN
+typedef struct GAME_VIEW { uint16_t x[8], y[8]; int16_t step_x[8], step_y[8]; } Mm1Pieces;
+GAME_VIEW_END
+_Static_assert(sizeof(Mm1Pieces) == 0x40, "Mm1Pieces");
+#define PIECES_AT       0x0B35
+#define PIECES          8
 #define SPRITE_OBJ      0x0A87          /* an object used just to draw a sprite at a place */
+#define FR_PIECE        0x09BD          /* the pieces' three frames, for death_frame 2, 1, 0 */
+#define FR_BEAM         0x09F3          /* the beam that comes down to the player */
+#define FR_BEAM_IN      0x0A05          /* the player beaming in */
+#define BURST_FRAMES    0x40            /* death_timer: bursting until this, then beaming in */
+#define DEATH_FRAMES    0x80
+#define GAME_OVER_SIGN  0x0D76          /* CONTINUE / STAGES: 2 rows of 4 screen tiles */
+#define WEAPON_SIGN     0x0D3E          /* the weapon menu: 7 rows of 8 screen tiles */
+#define DIGIT(n)        (uint8_t)(0xE8 + (n))   /* the screen tile of a digit */
+#define BAR_COLOUR      3               /* the player's energy bar */
 
-/* start the eight pieces at ax, bx (si ends at -2 like the original's loop) */
-static void start_pieces(void)
+static Mm1Pieces *pieces(void) { return (Mm1Pieces *)VPTR(PIECES_AT); }
+
+/* ---- what the death and the boss share ---- */
+
+/* start the eight pieces at x, y */
+static void start_pieces(uint16_t x, uint16_t y)
 {
-    for (si = 0x0E; !(si & 0x8000); si -= 2) {
-        V16(0x0B35 + si) = ax;
-        V16(0x0B45 + si) = bx;
-    }
+    Mm1Pieces *p = pieces();
+    for (int i = 0; i < PIECES; i++) { p->x[i] = x; p->y[i] = y; }
     death_frame = 2;
-    ax = SND_DEATH;
-    play_sound();
+    mm1_sound_start(SND_DEATH);
 }
 
-/* move and draw the eight pieces, with a three-frame animation */
-static void draw_pieces(void)
+/* move and draw the eight pieces, with a three-frame animation: the last piece's queueing,
+   and the frame (*frame) */
+static Mm1Queued draw_pieces(uint16_t *frame)
 {
-    si = 0x0E;
-    ax = SEG_CODE0; ds = ax;
-    do {
-        ax = V16(0x0B55 + si) + V16(0x0B35 + si);
-        V16(SPRITE_OBJ + O_X) = ax;
-        V16(0x0B35 + si) = ax;
-        ax = V16(0x0B65 + si) + V16(0x0B45 + si);
-        V16(SPRITE_OBJ + O_Y) = ax;
-        V16(0x0B45 + si) = ax;
-        di = death_frame == 2 ? 0x09BD : death_frame == 1 ? 0x09CF : 0x09E1;
-        uint16_t ssi = si;
-        si = SPRITE_OBJ;
-        al = 2;
-        queue_sprite();
-        si = ssi;
-        si -= 2;
-    } while (!(si & 0x8000));
+    Mm1Pieces *p = pieces();
+    Mm1Obj *o = mm1_cobj(SPRITE_OBJ);
+    uint16_t f = (uint16_t)(FR_PIECE + (2 - death_frame) * FRAME_SIZE);
+    Mm1Queued q;
+    for (int i = PIECES - 1; i >= 0; i--) {
+        o->x = p->x[i] = (uint16_t)(p->x[i] + p->step_x[i]);
+        o->y = p->y[i] = (uint16_t)(p->y[i] + p->step_y[i]);
+        q = mm1_sprite_queue(SEG_CODE0, o, f, 2);
+    }
     death_timer++;
     if (--death_frame & 0x8000) death_frame = 2;
+    *frame = f;
+    return q;
 }
 
-// @lift 467E near
+/* the registers the original has after drawing the pieces: queue_sprite's, ds = the code
+   segment, si = -2 (its loop's end), di = the frame */
+static void pieces_regs(const Mm1Queued *q, uint16_t frame)
+{
+    mm1_queue_regs(q);
+    ds = SEG_CODE0; si = 0xFFFE; di = frame;
+}
+
+/* queue the sprite object's frame (mode), and the registers as the original has them after */
+static void queue_sprite_obj(uint16_t frame, uint8_t mode)
+{
+    Mm1Queued q = mm1_sprite_queue(SEG_CODE0, mm1_cobj(SPRITE_OBJ), frame, mode);
+    mm1_queue_regs(&q);
+    ds = SEG_CODE0; si = SPRITE_OBJ; di = frame;
+}
+
+/* the end of the frame, as finish_frame: ds, si, di kept, ax = the page shown */
+static void frame_end(void)
+{
+    uint16_t sds = ds, ssi = si, sdi = di;
+    mm1_frame_end();
+    ax = mm1_screen()->shown.mem;
+    ds = sds; si = ssi; di = sdi;
+}
+
+/* the player back at the stage's start (al as the original has it, for the overlay) */
+static void back_to_start(int refill)
+{
+    al = (uint8_t)refill;
+    mm1_player_to_start(refill);
+}
+
+/* ---- the player's death ---- */
+
 /* one frame of the player's death: he bursts (40h frames), then a life is taken (game over
    when none are left: wait for C to continue, or S for the stage select, not in the intro or
-   Wily's stage) and he beams in again (40h frames). cf set to go back to the stage select */
+   Wily's stage) and he beams in again (40h frames). DEATH_* says how it went */
+int mm1_death_frame(void)
+{
+    Mm1Obj *p = mm1_player();
+    mm1_vid_scroll(0, 0);
+    if (death_timer == 0) start_pieces(p->x, p->y);
+    if (death_timer < BURST_FRAMES) {               /* bursting; the enemies go on */
+        uint16_t f;
+        Mm1Queued q = draw_pieces(&f);
+        pieces_regs(&q, f);
+        mm1_stage_enemies();
+        frame_end();
+        return DEATH_GOES_ON;
+    }
+    if (death_timer == BURST_FRAMES) {
+        if (!(--lives & 0x80)) {
+            last_scancode = 0;
+            back_to_start(0);
+            death_timer++;
+            return DEATH_BACK_IN;
+        }
+        lives = 2;                                  /* game over */
+        for (int i = 0; i < 8; i++)                 /* the CONTINUE / STAGES sign */
+            mm1_vid_screen_tile(V8(GAME_OVER_SIGN + i), (uint16_t)(0xA0 + 0x20 * (i / 4)), (uint16_t)(8 + i % 4));
+        si = 8;
+        for (;;) {                                  /* C to continue, S for the stage select */
+            al = 1;
+            if (last_scancode == KEY_C_UP) {
+                last_scancode = 0;
+                back_to_start(1);                   /* the weapons refilled */
+                death_timer++;                      /* and he beams in */
+                return DEATH_BACK_IN;
+            }
+            if (!(stage_now & (STAGE_INTRO | STAGE_WILY)) && last_scancode == KEY_S_UP) {
+                last_scancode = 0;
+                input_bits = 0;
+                screen_state = 0;
+                death_timer = 0;
+                return DEATH_TO_SELECT;
+            }
+            idle();
+        }
+    }
+    if (death_timer < DEATH_FRAMES) {               /* beaming in */
+        Mm1Obj *o = mm1_cobj(SPRITE_OBJ);
+        o->x = p->x;
+        o->y = (uint16_t)(p->y - 0x40);
+        queue_sprite_obj(FR_BEAM_IN, 2);
+        frame_end();
+        death_timer++;
+        return DEATH_BACK_IN;
+    }
+    p->energy = ENERGY_FULL;                        /* death_timer is 80h: done */
+    screen_state = 0;
+    death_timer = 0;
+    return DEATH_DONE;
+}
+
+// @lift 467E near plain=mm1_death_frame
+/* cf set to go back to the stage select; zf set when it is over */
 void player_death(void)
 {
-    bx = 0; cx = 0;
-    call_asm(VID_SCROLL);
-    if (death_timer == 0) {
-        ax = V16(PLAYER + O_X);
-        bx = V16(PLAYER + O_Y);
-        start_pieces();
+    switch (mm1_death_frame()) {
+    case DEATH_GOES_ON:   set_cf(0); break;
+    case DEATH_BACK_IN:   set_cf(0); set_zf(0); break;
+    case DEATH_DONE:      set_cf(0); set_zf(1); break;
+    case DEATH_TO_SELECT: set_cf(1); set_zf(1); break;
     }
-    if (death_timer < 0x40) {                       /* bursting; the enemies go on */
-        draw_pieces();
-        ax = SEG_DATA0; ds = ax;
-        al = screen_state;
-        bx = cam_tile_x;
-        cx = cam_tile_y;
-        call_far(M16(SEG_CODE0, STAGE_ENEMIES + 2), V16(STAGE_ENEMIES), 0);
-        finish_frame();
-        set_cf(0);
-        return;
-    }
-    if (death_timer == 0x40) {
-        al = 0;
-        if (--lives & 0x80) {                       /* game over */
-            lives = 2;
-            bx = 0xA0;
-            si = 0;
-            for (;;) {                              /* the CONTINUE / STAGES sign: 8 screen tiles, two rows of 4 */
-                cx = 8;
-                for (;;) {
-                    ah = V8(0x0D76 + si);
-                    call_asm(VID_CHAR);
-                    cx++;
-                    si++;
-                    if (si >= 8) goto wait_key;
-                    if (si & 3) continue;
-                    break;
-                }
-                bx += 0x20;
-            }
-wait_key:
-            for (;;) {                              /* C to continue, S for the stage select */
-                al = 1;
-                if (last_scancode == KEY_C_UP) {
-                    last_scancode = 0;
-                    place_player_at_start();        /* al = 1: the weapons refilled */
-                    death_timer++;                  /* and he beams in */
-                    set_cf(0); set_zf(0);
-                    return;
-                }
-                if (!(stage_now & 0xC0) && last_scancode == KEY_S_UP) {   /* not in the intro or Wily's stage */
-                    last_scancode = 0;
-                    input_bits = 0;
-                    screen_state = 0;
-                    death_timer = 0;
-                    set_cf(1); set_zf(1);
-                    return;
-                }
-                idle();
-            }
-        }
-        last_scancode = 0;
-        place_player_at_start();
-        death_timer++;
-        set_cf(0); set_zf(0);
-        return;
-    }
-    if (death_timer < 0x80) {                       /* beaming in */
-        V16(SPRITE_OBJ + O_X) = V16(PLAYER + O_X);
-        ax = V16(PLAYER + O_Y) - 0x40;
-        V16(SPRITE_OBJ + O_Y) = ax;
-        ax = SEG_CODE0; ds = ax;
-        di = 0x0A05;
-        si = SPRITE_OBJ;
-        al = 2;
-        queue_sprite();
-        finish_frame();
-        death_timer++;
-        set_cf(0); set_zf(0);
-        return;
-    }
-    set_cf(0); set_zf(death_timer == 0x80);
-    V8(PLAYER + O_ENERGY) = 0x20;
-    screen_state = 0;
-    death_timer = 0;
 }
 
-/* the end of mm1_boss_beaten */
-static void boss_beaten_done(void)
+/* ---- the boss beaten ---- */
+
+/* the end of it: the player's energy full, the screen as usual */
+static void boss_done(void)
 {
-    V8(PLAYER + O_ENERGY) = 0x20;
+    mm1_player()->energy = ENERGY_FULL;
     screen_state = 0;
     death_timer = 0;
-    set_cf(1);
 }
 
-// @lift 481F near
+/* a picture on the screen, with no camera offset and the sprite queue empty */
+static void picture_screen(uint16_t name)
+{
+    Mm1Screen *v = mm1_screen();
+    Mm1SpriteQueue *q = mm1_sprq();
+    CHARGED(load_picture, mm1_load_picture(SEG_CODE0, name));
+    v->shown.fine_x = 0; v->shown.fine_y = 0;
+    q->one_used = 0;
+    q->back_end = SPRQ_A;
+    q->front_end = SPRQ_B;
+}
+
 /* one frame after a boss is beaten: he bursts (40h frames), a beam comes down to the player,
    then the weapon got is shown (WPNSCN.STA) until Space, and after the third boss the skull
-   (SKULL.STA). cf set when it is over. The intro and Wily stages end at once */
-void mm1_boss_beaten(void)
+   (SKULL.STA). BOSS_OVER when it is over (BOSS_AT_ONCE: the intro and Wily stages end at once) */
+int mm1_boss_frame(void)
 {
-    if (stage_now & 0xC0) { set_zf(0); boss_beaten_done(); return; }
-    if (death_timer == 0) {
-        ax = boss_x;
-        bx = boss_y;
-        start_pieces();
+    if (stage_now & (STAGE_INTRO | STAGE_WILY)) { boss_done(); return BOSS_AT_ONCE; }
+    if (death_timer == 0) start_pieces(boss_x, boss_y);
+    if (death_timer < BURST_FRAMES) {
+        uint16_t f;
+        Mm1Queued q = draw_pieces(&f);
+        pieces_regs(&q, f);
+        frame_end();
+        return BOSS_GOES_ON;
     }
-    if (death_timer < 0x40) {
-        draw_pieces();
-        goto next_frame;
-    }
-    if (death_timer == 0x40) {
-        V16(SPRITE_OBJ + O_X) = V16(PLAYER + O_X);
-        ax = SEG_DATA0; ds = ax;
-        ax = cam_y_next;
-        V16(SPRITE_OBJ + O_Y) = ax;
-        screen_state |= 0x80;
+    Mm1Obj *o = mm1_cobj(SPRITE_OBJ);
+    if (death_timer == BURST_FRAMES) {
+        o->x = mm1_player()->x;
+        o->y = cam_y_next;                          /* from the top of the screen */
+        screen_state |= SCREEN_CHANGING;
         death_timer++;
     }
-    V16(SPRITE_OBJ + O_Y) += 6;                     /* the beam comes down */
-    ax = SEG_CODE0; ds = ax;
-    di = 0x09F3;
-    si = SPRITE_OBJ;
-    al = 0x82;
-    queue_sprite();
-    ax = V16(SPRITE_OBJ + O_Y);
-    if (ax < V16(PLAYER + O_Y)) goto next_frame;
+    o->y += 6;                                      /* the beam comes down */
+    queue_sprite_obj(FR_BEAM, 0x82);
+    if (o->y < mm1_player()->y) {
+        ax = o->y;                                  /* as the original has it */
+        frame_end();
+        return BOSS_GOES_ON;
+    }
 
     /* the weapon screen */
-    dx = SEG_CODE0; ds = dx; dx = 0x1367;           /* SELECT.FRM */
-    di = SEG_CODE0; es = di; di = 0x0B80;
-    ax = SEG_GFX_BUF; cx = 0xFF00;
-    call_asm(0x3165);
-    dx = SEG_CODE0; ds = dx; dx = 0x1334;           /* WPNSCN.STA */
-    call_asm(0x3107);
-    ax = SEG_DATA0; ds = ax;
-    scroll_x = 0; scroll_y = 0;
-    DATA16(0x8808) = 0; DATA16(0x880E) = 0;
-    ax = SEG_CODE0; ds = ax;
-    sprq_one_used = 0;
-    sprq_a_end = SPRQ_A;
-    sprq_b_end = SPRQ_B;
-    si = 0x1060;
-    di = (stage_now & 1) ? 0x0BEC : (stage_now & 2) ? 0x0C22 : 0x0C58;   /* the boss's picture */
-    V16(si + O_X) = 0x22;
-    V16(si + O_Y) = 0x12;
-    al = 2;
-    queue_sprite();
-    finish_frame();
+    Mm1Loaded frm;
+    CHARGED(load_sprites, frm = mm1_load_sprites(SEG_CODE0, FILE_SELECT_FRM, SEG_CODE0, SELECT_FRAMES, SEG_GFX_BUF, GFX_ROOM));
+    (void)frm;
+    picture_screen(FILE_WPNSCN_STA);
+    mm1_screen()->shown.x = 0; mm1_screen()->shown.y = 0;
+    o = mm1_cobj(MENU_SPRITE);
+    o->x = 0x22; o->y = 0x12;
+    uint16_t picture = (stage_now & STAGE_SONIC) ? BOSS_PICTURE_SONIC
+                     : (stage_now & STAGE_VOLT) ? BOSS_PICTURE_VOLT : BOSS_PICTURE_DYNA;
+    Mm1Queued q = mm1_sprite_queue(SEG_CODE0, o, picture, 2);
+    mm1_queue_regs(&q);
+    ds = SEG_CODE0; si = MENU_SPRITE; di = picture;
+    frame_end();
     last_scancode = 0;
     input_bits = 0;
     mm1_wait_for_space();
     last_scancode = 0;
     input_bits = 0;
-    if (((bosses_beaten | stage_now) & 7) == 7) {   /* the three beaten: the skull, until Space */
-        dx = SEG_CODE0; ds = dx; dx = 0x133F;       /* SKULL.STA */
-        call_asm(0x3107);
-        ax = SEG_DATA0; ds = ax;
-        DATA16(0x8808) = 0; DATA16(0x880E) = 0;
-        ax = SEG_CODE0; ds = ax;
-        sprq_one_used = 0;
-        sprq_a_end = SPRQ_A;
-        sprq_b_end = SPRQ_B;
-        finish_frame();
+    if (((bosses_beaten | stage_now) & STAGE_MASTERS) == STAGE_MASTERS) {  /* the skull, until Space */
+        picture_screen(FILE_SKULL_STA);
+        frame_end();
         mm1_wait_for_space();
         last_scancode = 0;
         input_bits = 0;
     }
-    boss_beaten_done();
-    return;
-
-next_frame:
-    finish_frame();
-    set_cf(0);
+    boss_done();
+    return BOSS_OVER;
 }
 
-// @lift 4A67 near nocheck
+// @lift 481F near plain=mm1_boss_frame
+/* cf set when it is over (zf clear if at once) */
+void mm1_boss_beaten(void)
+{
+    int r = mm1_boss_frame();
+    if (r == BOSS_AT_ONCE) set_zf(0);
+    set_cf(r != BOSS_GOES_ON);
+}
+
+/* ---- the weapon menu ---- */
+
 /* Esc: the weapon menu. Draws it (lives, energy tanks, the energy of each weapon got) and waits
    for a choice: P the buster, S/V/D a weapon got. Meanwhile E uses an energy tank, F10 empties
    the player's energy (!) and F4 recalibrates the joystick (when on). F10 and F4 act again and
-   again until another key, as the key stays the last one seen. Returns weapon = the choice */
-void weapon_menu(void)
+   again until another key, as the key stays the last one seen. Returns the weapon chosen (and
+   sets weapon); the shots are gone */
+uint16_t mm1_weapon_choose(void)
 {
-    ax = SND_PAUSE;
-    play_sound();
-    bx = 0x40;
-    si = 0;
-    for (;;) {                                      /* seven lines of eight characters */
-        cx = 0x0B;
-        for (;;) {
-            ah = V8(0x0D3E + si);
-            call_asm(VID_CHAR);
-            cx++;
-            si++;
-            if (si >= 0x38) goto counts;
-            if (si & 7) continue;
-            break;
-        }
-        bx += 0x20;
-    }
-counts:
-    bx = 0x80; cx = 0x11;
-    ah = lives + 0xE8;                              /* digits */
-    call_asm(VID_CHAR);
-    bx += 0x40;
-    ah = energy_tanks + 0xE8;
-    call_asm(VID_CHAR);
-    bx = 0xFC; cx = 0x0C;
-    dh = V8(PLAYER + O_ENERGY); dl = 3;
-    call_asm(VID_BAR_TEXT);
-    static const struct { uint8_t boss, index, colour; } bars[3] = { { 4, 2, 9 }, { 1, 0, 0x0D }, { 2, 1, 7 } };
-    for (int i = 0; i < 3; i++) {
-        cx++;
-        if (bosses_beaten & bars[i].boss) {
-            dh = weapon_energy(bars[i].index);
-            dl = bars[i].colour;
-            call_asm(VID_BAR_TEXT);
-        }
-    }
+    Mm1Obj *p = mm1_player();
+    mm1_sound_start(SND_PAUSE);
+    mm1_sound_regs(SND_PAUSE);
+    for (int i = 0; i < 0x38; i++)                  /* seven lines of eight characters */
+        mm1_vid_screen_tile(V8(WEAPON_SIGN + i), (uint16_t)(0x40 + 0x20 * (i / 8)), (uint16_t)(0x0B + i % 8));
+    mm1_vid_screen_tile(DIGIT(lives), 0x80, 0x11);
+    mm1_vid_screen_tile(DIGIT(energy_tanks), 0xC0, 0x11);
+    mm1_vid_screen_bar(0xFC, 0x0C, p->energy, BAR_COLOUR);
+    /* the weapons got: their bars, in their colours */
+    static const struct { uint8_t boss, index, colour; } bars[3] = {
+        { STAGE_DYNA, 2, 9 }, { STAGE_SONIC, 0, 0x0D }, { STAGE_VOLT, 1, 7 },
+    };
+    for (int i = 0; i < 3; i++)
+        if (bosses_beaten & bars[i].boss)
+            mm1_vid_screen_bar(0xFC, (uint16_t)(0x0D + i), weapon_energy(bars[i].index), bars[i].colour);
 
+    /* the choice: the buster, or a weapon got */
+    static const struct { uint8_t key, boss; } choices[4] = {
+        { KEY_P_UP, 0 }, { KEY_S_UP, STAGE_SONIC }, { KEY_V_UP, STAGE_VOLT }, { KEY_D_UP, STAGE_DYNA },
+    };
     for (;;) {
-        if (joystick_on && last_scancode == KEY_F4_UP) call_asm(0x17C8);   /* joystick_center */
+        if (joystick_on && last_scancode == KEY_F4_UP) call_asm(A_JOYSTICK_CENTER);
         if (last_scancode == KEY_F10_UP) {
-            bx = 0xFC; cx = 0x0C; dx = 3;
-            V8(PLAYER + O_ENERGY) = dh;             /* 0 */
-            call_asm(VID_BAR_TEXT);
+            p->energy = 0;
+            mm1_vid_screen_bar(0xFC, 0x0C, 0, BAR_COLOUR);
         }
         if (last_scancode == KEY_E_UP) {
             last_scancode = 0;
-            if (V8(PLAYER + O_ENERGY) != 0x20 && energy_tanks != 0) {
+            if (p->energy != ENERGY_FULL && energy_tanks != 0) {
                 energy_tanks--;
-                V8(PLAYER + O_ENERGY) = 0x20;
-                bx = 0xFC; cx = 0x0C;
-                dh = V8(PLAYER + O_ENERGY); dl = 3;
-                call_asm(VID_BAR_TEXT);
-                bx = 0xC0; cx = 0x11;
-                ah = energy_tanks + 0xE8;
-                call_asm(VID_CHAR);
+                p->energy = ENERGY_FULL;
+                mm1_vid_screen_bar(0xFC, 0x0C, p->energy, BAR_COLOUR);
+                mm1_vid_screen_tile(DIGIT(energy_tanks), 0xC0, 0x11);
             }
         }
-        /* the choice: the buster, or a weapon got */
-        static const struct { uint8_t key, boss; } choices[4] = {
-            { KEY_P_UP, 0 }, { KEY_S_UP, 1 }, { KEY_V_UP, 2 }, { KEY_D_UP, 4 },
-        };
-        for (int w = 0; w < 4; w++) {
+        for (uint16_t w = 0; w < 4; w++) {
             if (last_scancode == choices[w].key && (w == 0 || (bosses_beaten & choices[w].boss))) {
-                ax = w;
-                weapon = ax;
-                for (int i = 0; i < 3; i++) V8(SHOT0 + OBJ_SIZE * i + O_FLAGS) &= 0x7F;   /* the shots gone */
-                set_cf(0); set_zf(V8(SHOT_LAST + O_FLAGS) == 0);
-                return;
+                weapon = w;
+                for (int i = 0; i < SHOT_COUNT; i++) mm1_shot(i)->flags &= ~OBJ_ACTIVE;   /* the shots gone */
+                return w;
             }
         }
         idle();
     }
+}
+
+// @lift 4A67 near nocheck plain=mm1_weapon_choose
+/* ax = the weapon chosen; zf: the last shot's flags are 0 */
+void weapon_menu(void)
+{
+    ax = mm1_weapon_choose();
+    set_cf(0); set_zf(mm1_shot(SHOT_COUNT - 1)->flags == 0);
 }
