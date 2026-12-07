@@ -87,10 +87,37 @@ enum { W_BUSTER, W_SONIC, W_VOLT, W_DYNA };
 /* draw_bar: the bosses' bar */
 #define BAR_BOSS        0x0BF5
 
+/* ---- the registers ----
+   Plain code does the work with parameters and results; what the original leaves in the
+   registers (which the rig's verifier compares at the entries) is left in REGS(...) lines, the
+   rig's alone. Where a leftover reaches the game (its memory or a decision), it is a value the
+   plain code carries: an event's answer (Mm1Transition, below), OvlLeft, a parameter.
+   OVL_REGS: the shared code's register work, done in the client too while an overlay there is
+   still register code (GAME_MACHINE; the others leave it to the rig) */
+#if GAME_REGS
+#define OVL_REGS(...) do { __VA_ARGS__; } while (0)
+#else
+#define OVL_REGS(...) ((void)0)
+#endif
+
+/* What the original has in ah and bx as an enemies' frame goes on: what the last of the game's
+   routines it called left there, or the overlay's own code after it. It reaches the game once:
+   the intro's and Wily's stages end with al = 1 from their enemies' routine and ah, bx as they
+   are, which the game keeps as the boss's place (boss_x, boss_y: saved and hashed, though not
+   used then). So the helpers below keep it, in both builds, from the routines' results
+   (leftovers.c: mm1_queue_ax ...), and the overlay's own code with ovl_leaves_* where it leaves
+   something there (the rig's registers too). mm1_stage_enemies starts it as the game calls
+   the entry (ah of the data segment, bx the camera's column) */
+typedef struct { uint8_t ax_high; uint16_t bx_word; } OvlLeft;   /* ah, bx */
+extern OvlLeft ovl_left;
+static inline void ovl_leaves_ax(uint16_t v) { OVL_REGS(ax = v); ovl_left.ax_high = (uint8_t)(v >> 8); }
+static inline void ovl_leaves_ah(uint8_t v) { OVL_REGS(ah = v); ovl_left.ax_high = v; }
+static inline void ovl_leaves_bx(uint16_t v) { OVL_REGS(bx = v); ovl_left.bx_word = v; }
+
 /* ---- the game's routines, as the overlays call them (far, through the header) ----
-   Each calls the plain function, and leaves the registers its wrapper leaves; the inputs the
-   wrapper keeps (si the object, di the frame, ah the pull) are set first. ds = the overlay
-   (ovl_enter). */
+   Each calls the plain function, and (in the rig) leaves the registers its wrapper leaves; the
+   inputs the wrapper keeps (si the object, di the frame, ah the pull) are set first. ds = the
+   overlay (ovl_enter). */
 Mm1Queued ovl_queue(Mm1Obj *o, uint16_t frame, uint8_t mode);       /* queue_sprite: .got QS_QUEUED */
 Mm1Move ovl_move_x(Mm1Obj *o, int16_t step);                         /* move_object_x */
 Mm1Move ovl_move_y(Mm1Obj *o, int16_t across, int16_t step, int8_t pull);   /* move_object_y */
@@ -98,30 +125,86 @@ void ovl_sound(uint16_t n);                                          /* play_sou
 void ovl_sound_keep_ax(uint16_t n);                                  /* the same in push ax, pop ax */
 /* what shots did to an object: hits (cl: how many, or HIT_BLAST) and the weapon they were (ah) */
 typedef struct { uint8_t hits, arm; } OvlHit;  /* arm: the weapon (weapon is the game's variable) */
-/* object o against the player and his shots (kind: HIT_*, or an item's kind 1-6). It calls
-   collide_with_player as register code (what that leaves is only its wrapper's to work out),
-   with the inputs set from o and its frame; si, di kept around it */
+/* object o against the player and his shots (kind: HIT_*, or an item's kind 1-6): it calls
+   collide_with_player with the box of o's frame (the rig: si, di kept around it) */
 OvlHit ovl_collide_obj(Mm1Obj *o, uint8_t kind);
-/* the video driver's draw_bar (far, register code): column, units, colour */
+/* the video driver's draw_bar (far): column, units, colour */
 void ovl_draw_bar(uint16_t column, uint8_t units, uint8_t colour);
-/* the start and end of an object routine: push ds, di; ds = cs (through ax) ... pop di, ds */
+/* the video driver's draw_tile (far): tile at map column col, row, if it is on the screen */
+void ovl_draw_tile(uint8_t tile, uint16_t col, uint16_t row);
+/* the start and end of an object routine: push ds, di; ds = cs (through ax: OvlLeft's ah) ...
+   pop di, ds. Only OvlLeft in the client */
 typedef struct { uint16_t seg, dst; } OvlSaved;   /* ds, di */
 OvlSaved ovl_enter(void);
 void ovl_leave(OvlSaved s);
 /* the end of a loop over the objects first..last (add si, 1Ch; cmp si, last; ja): si past the
-   last, the flags of the compare */
+   last, the flags of the compare (the rig's) */
 void ovl_loop_end(uint16_t first, uint16_t last);
+
+/* ---- the entries, and the routines reached by their offset ----
+   The game calls an overlay's entries far (STAGE_START ...: overlay_common.c), and the overlay
+   keeps routines in variables and tables (the event running now ends through EVENT_END, the
+   restart after a death through RESTART, a door's event through DOOR_EVENTS, the transition
+   the game runs next). Each overlay lists them by offset at its end (OvlRoutine), with the plain
+   function of what each is; they run charged by their records (the original's time). */
+/* where the player starts: map column, row (ax, bx) */
+typedef struct { uint16_t col, row; } OvlStart;
+/* the enemies' frame's answer: over (cf) when the boss is beaten or the stage is over, and x, y
+   (ax, bx), which the game keeps as the boss's place */
+typedef struct { int over; uint16_t x, y; } OvlFrame;
+/* the camera as the game gives it to a screen transition: its tile (ax, bx), its place next
+   frame (cx, dx) */
+typedef struct { uint16_t col, row, x, y; } OvlCamera;
+/* An event: a door's routine, run when the player touches the door (ovl_touched) and then as
+   the screen transition (STAGE_SCROLL) each frame while it says the screen changes. It answers
+   in *t, which holds what it is given (the registers the game reads back, by what they mean):
+   on a touch, state SCREEN_CHANGING, no tile, `right` the event itself (the game keeps it as
+   the transition to run) and `row` the door; as the transition, the camera's registers. Each
+   event changes what it sets, and so do the event ends it runs (OvlEndFn) */
+typedef void OvlEventFn(Mm1Transition *t, const OvlCamera *cam);
+typedef void OvlEndFn(Mm1Transition *t);
+typedef struct {
+    uint16_t off;
+    void (*fn)(void);                                   /* register code (an overlay not plain yet) */
+    OvlStart (*start)(int afresh);                      /* the entries */
+    int (*can_break)(uint16_t arm, uint16_t at);
+    Mm1Touched (*touch)(uint8_t state, uint16_t door);
+    OvlFrame (*enemies)(uint8_t screen, uint16_t col, uint16_t row);
+    OvlEventFn *event;                                  /* a door's event, or a transition */
+    OvlEndFn *end;                                      /* an event's end (EVENT_END) */
+    OvlStart (*restart)(void);                          /* after a death (RESTART) */
+} OvlRoutine;
+extern const OvlRoutine ovl_secur_routines[], ovl_sonic_routines[], ovl_volt_routines[],
+                        ovl_dyna_routines[], ovl_wily_routines[];
+/* run the loaded overlay's routine at off, charged by its record */
+void ovl_run_event(uint16_t off, Mm1Transition *t, const OvlCamera *cam);
+void ovl_run_end(uint16_t off, Mm1Transition *t);
+OvlStart ovl_run_restart(uint16_t off);
+/* an event's answers (and in the rig the registers): ax = state, a = 0 over (nothing more to
+   do), 1 the stage is over; al = 80h the game waits, bx = cx = 0 (ah kept: no tile); and a tile
+   to draw at col, row; ax = state (80h, C0h: the player is walked too), the scroll right, down */
+void ovl_answer(Mm1Transition *t, uint16_t state);
+void ovl_answer_wait(Mm1Transition *t);
+void ovl_answer_tile(Mm1Transition *t, uint8_t tile, uint16_t col, uint16_t row);
+void ovl_answer_walk(Mm1Transition *t, uint16_t state, uint16_t right, uint16_t down);
+#if GAME_LIFT
+/* the rig's wrappers of an overlay's routines: the registers in, the plain function, what the
+   game reads back out (the rest are the leftovers the plain code left) */
+void ovl_event_regs(OvlEventFn *fn);
+void ovl_end_regs(OvlEndFn *fn);
+void ovl_touch_regs(Mm1Touched (*fn)(uint8_t state, uint16_t door));
+void ovl_start_regs(OvlStart (*fn)(int afresh));
+void ovl_restart_regs(OvlStart (*fn)(void));
+void ovl_break_regs(int (*fn)(uint16_t arm, uint16_t at));
+void ovl_enemies_regs(OvlFrame (*fn)(uint8_t screen, uint16_t col, uint16_t row));
+#endif
 
 /* ---- overlay_common.c: what the overlays share (each has its own copy of the code; these
    take its addresses) ---- */
 extern char ovl_name[9];                /* the overlay loaded now ("SONIC") */
 void ovl_loaded(void);
-/* run the overlay's routine at off (the routine pointers it keeps in variables and tables) */
+/* run the overlay's routine at off as register code (the overlays not plain yet) */
 void ovl_call(uint16_t off);
-/* each overlay's routines by their offset, at the end of its file (ovl_call, the entries) */
-typedef struct { uint16_t off; void (*fn)(void); } OvlRoutine;
-extern const OvlRoutine ovl_secur_routines[], ovl_sonic_routines[], ovl_volt_routines[],
-                        ovl_dyna_routines[], ovl_wily_routines[];
 uint16_t rol16(uint16_t v, int n);
 /* an overlay's random seed, next drop slot, items (those up to items_dropped are drop slots)
    and the screen state the game passes to its enemies */
@@ -152,9 +235,10 @@ GAME_VIEW_BEGIN
 typedef struct GAME_VIEW OvlBlock { uint16_t at; int8_t energy; uint8_t damage[3]; } OvlBlock;
 GAME_VIEW_END
 _Static_assert(sizeof(OvlBlock) == 6, "OvlBlock");
-/* can weapon ax break the block at map offset di? The blocks first..last take damage until
-   their energy is gone: cf set then (the overlay's STAGE_BREAK) */
-void ovl_can_break(uint16_t first, uint16_t last);
+/* can weapon break the block at map offset at? The blocks first..last take damage until their
+   energy is gone: 1 then (cf, the overlay's STAGE_BREAK) */
+int ovl_breaks(uint16_t first, uint16_t last, uint16_t arm, uint16_t at);
+void ovl_can_break(uint16_t first, uint16_t last);      /* the same in registers: ax, di; cf */
 /* tiles that come and go, by a script of steps (FFh at the end): at its count, a tile is put
    at a column and row (and drawn if on screen, hurting the player there), with a sound. The
    variables: the script's start, where it is (0: off), the count and what it goes round at,
@@ -169,32 +253,32 @@ typedef struct GAME_VIEW OvlFlash {
 GAME_VIEW_END
 _Static_assert(sizeof(OvlFlashStep) == 8, "OvlFlashStep");
 _Static_assert(sizeof(OvlFlash) == 12, "OvlFlash");
-/* every step of the script at vars (an OvlFlash) whose count has come. ds is left at the data
-   segment */
+/* every step of the script at vars (an OvlFlash) whose count has come. (The rig: ds is left at
+   the data segment) */
 void ovl_flash_tiles(uint16_t vars);
 
-/* ---- the screen transitions (STAGE_SCROLL): their results are the game's registers, al = the
-   screen state (0 over, 80h the game waits, C0h and the player is walked), ah = a tile to draw
-   at column di, row dx, bx and cx the player's walk ---- */
-/* the player touches door tile dx (0: none): find it in the list at tiles (FFFFh at the end) and
-   run its event from the list at events, with al = 80h, ah = 0 and the event's step (at
-   step_var) back at 0. Else (and for none) the routine none, the transition that does nothing.
-   Returns the event's al and bx = the event's routine, the transition from then on */
-void ovl_touch(uint16_t tiles, uint16_t events, uint16_t none, uint16_t step_var);
-/* the transition when there is none: al = 0, it is over */
-void ovl_no_transition(void);
-/* draw tile ah at map column di, row bx if it is on screen (the video driver's draw_tile) */
-void ovl_draw_tile(void);
-/* the sound of a gate, ax kept */
-void ovl_sound_8(void);
+/* ---- doors and the screen transitions (STAGE_SCROLL: Mm1Transition, the events above) ---- */
+/* an overlay's doors: the list of their tiles (FFFFh at the end), their events, the transition
+   when there is none, its event's step */
+typedef struct { uint16_t tiles, events, none, step; } OvlDoors;
+/* the player touches door tile `door` (0: none): find it in the list and run its event, with
+   the event's step back at 0 (the game waits: state 80h). Else (and for none) the transition
+   that does nothing. The event's answer: the state, and the transition from then on (the event,
+   unless its work left another value there) */
+Mm1Touched ovl_touched(const OvlDoors *d, uint8_t state, uint16_t door);
+void ovl_touch(uint16_t tiles, uint16_t events, uint16_t none, uint16_t step_var);  /* in registers: al, dx */
+/* the transition when there is none: over (al = 0) */
+void ovl_none(Mm1Transition *t, const OvlCamera *cam);
+void ovl_no_transition(void);                           /* in registers */
 /* a gate's variables (its event's step, the tile column and row drawn) and tiles: opening
    (even steps, odd steps, odd steps with 2 set), closing (even, odd steps); how far the player
    is walked a frame (8 right, FFF8h left) */
 typedef struct { uint16_t step, col, row; uint8_t open_even, open_odd, open_odd2, close_even, close_odd; uint16_t walk; } Gate;
 /* steps 1-15 of a gate event (the game waits, al = 80h): it opens (three tiles, the row going
    up after the first), the player is walked in (al = C0h, bx = the gate's walk) for eight
-   frames, it closes. Returns 0 when the step is past them (ax = 0) */
-int ovl_gate_steps(const Gate *g);
+   frames, it closes: the answer in *t. Returns 0 when the step is past them (ax = 0) */
+int ovl_gate_step(const Gate *g, Mm1Transition *t);
+int ovl_gate_steps(const Gate *g);                      /* in registers */
 
 /* ---- overlay_enemies.c: enemies in more than one overlay (Wily's stage has copies) ---- */
 /* the swingers first..last (frames frame, +12h): their speeds swing (by var[1] and var[3] a
