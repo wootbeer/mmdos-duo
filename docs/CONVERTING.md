@@ -396,6 +396,15 @@ both builds: interrupt handlers, the program's entry and its exits, DOS and BIOS
 - A routine whose plain function is shared by several routines (MM3's four item placers) has no
   `plain=` marker on any of them: `c_calls.py` would count each call of the plain function as a
   call of the one marked.
+- `c_calls.py` reads only `game/mm1` and `game/mm3`. When code moves into `game/shared/` and it
+  calls a converted routine (a driver's scroll drawing its tiles, the sprite draw calling its blit),
+  it calls it through a function the game's own body passes (`ShTileFn`, the blit callback), naming
+  the game's plain function there, with a small adapter where the order of the arguments differs.
+  The call then stays in the game's file, where `c_calls.py` sees it, and the call table and
+  costs.txt stay as they were. Do not put such functions in the rules struct: its initialiser
+  would add calls from wherever it is. Spends stay where and as split as the original's were (MM3
+  spends the scroll's tile crossings on their own; its Tandy routines spend nothing): a flag in the
+  rules struct says which, and an untimed game must not call `spend(0)`, which still polls.
 
 ### MM3's level files
 
