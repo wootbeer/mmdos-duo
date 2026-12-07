@@ -4,8 +4,7 @@
  * back to the platform, which comes back for the next frame. The two take turns: only one of
  * them ever runs, so they share the engine's state with no locking.
  *
- * Backends: Windows fibers (CreateFiber/SwitchToFiber); elsewhere (Linux, macOS, Android, a web
- * build with pthreads) a second thread with a strict hand-off (a mutex and a condition
+ * Backends: Windows fibers (CreateFiber/SwitchToFiber); elsewhere (Linux, macOS, Android) a second thread with a strict hand-off (a mutex and a condition
  * variable), which costs two thread switches a frame. */
 #ifndef ENG_FIBER_H
 #define ENG_FIBER_H
