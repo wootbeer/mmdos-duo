@@ -3,6 +3,7 @@
 
 [keys]
 # extra keys for the game's controls, by SDL key name. The games' own keys keep working.
+# The settings menu's Controls page sets these (and [pad]), and writes both sections whole.
 # controls: up, down, left, right, jump, fire, enter, esc
 #jump = Z
 #fire = X
@@ -10,7 +11,7 @@
 [pad]
 # gamepad buttons, by SDL name (a, b, x, y, back, start, leftshoulder, rightshoulder,
 # dpup, dpdown, dpleft, dpright), up to three per control. Back opens the settings, unless
-# it is given to a control here.
+# it is given to a control here. none = no button.
 #jump = a
 #fire = b, x
 #enter = start
