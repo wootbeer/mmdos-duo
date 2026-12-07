@@ -240,8 +240,7 @@ machines. P4.b MM1 screens. P4.c drop wrappers and `*_regs`, `call_asm` → dire
 (cost table by function), split by file; *done as one tree*: the client builds `game/` without the
 wrappers and the register layer, the rig builds the same files with them (no `engine/games/` copies;
 see "P4.c: one source, two builds"). P4.d save states, rewind, instant restart. *Milestone:* state,
-screen and speaker traces match `c-reference` on every script. *New:* save states, rewind, quick restart; a
-web build becomes possible.
+screen and speaker traces match `c-reference` on every script. *New:* save states, rewind, quick restart.
 
 **Phase 5: native data where needed; widescreen.** Larger sprite lists, objects outside the view, native
 asset tables, each with a serializer to the original layout. Widescreen has three settings:
@@ -851,7 +850,7 @@ frame. **(b) was chosen**, with a little of (a) where save states need it:
   verifier's reason to keep it as it is. With (b) not a line of the game's logic changes, the rig
   runs the same source, and every screen steps.
 - `engine/fiber.c` has two backends: Windows fibers (MSVC and MinGW), and elsewhere (Linux, macOS,
-  Android, a web build with pthreads) a second thread with a strict hand-off (mutex and condition
+  Android) a second thread with a strict hand-off (mutex and condition
   variable: only one side ever runs, so they share the engine with no locking). The cost is two
   thread switches per display frame, unmeasurable next to a frame's work. A 16 MB stack (the
   converted C nests deeply).
@@ -925,8 +924,7 @@ save, frame for frame (`engine/state.c`).
   Enhanced picture (smooth, widescreen) and Enhanced sound (4 channels, instruments, positional,
   reverb) on (45 saves), and inside the weapon menu and the pause (F9) of both games.
 
-Left: a web build
-(the thread backend needs pthreads in WebAssembly, or a fiber backend on Asyncify); states smaller
+Left: states smaller
 than the machine's 1 MB (a rewind ring of deltas is already small).
 
 ### P4.c: one source, two builds
