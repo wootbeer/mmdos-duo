@@ -20,6 +20,7 @@ typedef struct {
     uint16_t top_clip, clip;    /* bytes: rows cut off the top sprite, and of the one queued; 0: no clip */
     uint16_t view_rows;         /* the view's height in rows */
     ShAddr screen;              /* the screen state (the view's position: cur.x, cur.y) */
+    int (*view_extra)(void);    /* Widescreen "Wide" (view.h): the view's extension each side, 0 the original */
 } ShSpriteQueue;
 
 /* how queueing went: where it stopped, and the original's working values there (for the
@@ -37,11 +38,16 @@ typedef struct {
     uint8_t  rows;              /* the rows left after those */
     uint16_t over;              /* rows past the bottom (as a signed count) */
     uint8_t  top_was;           /* the top sprite: its count before */
+    uint8_t  wide;              /* Wide: on the screen in the wider view only (SQ_QUEUED, no entry) */
 } ShQueued;
 
 /* queue the sprite of a frame (f: its sprite part) of an object at (x, y) facing that way
    (80h: left): as the top sprite, on the back list or the front list (mode), if it is in view
-   and there is room */
+   and there is room.
+   Widescreen "Wide" (view_extra > 0): the view is that much wider each side. A sprite in the wider
+   view but outside the original's is on the screen for the game (SQ_QUEUED, .wide) but takes no
+   entry: the driver draws the original's page; the Enhanced picture draws it from the tap
+   (VT_CULLED). So the lists keep their original sizes, and a full list still says so first */
 ShQueued sh_sprite_queue(const ShSpriteQueue *q, const ShFrameSprite *f, uint8_t facing, uint16_t x, uint16_t y, uint8_t mode);
 /* draw every queued sprite (the back list, the top sprite, the front list) with draw(entry),
    and empty the queue */
