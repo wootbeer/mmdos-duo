@@ -196,8 +196,9 @@ static int carrier_bomb(const OvlDrops *d, const OvlCarrier *c)
     return 0;
 }
 
-/* the carrier flies: gone A0h past the player; the buster takes a unit a hit, Sonic and
-   explosions destroy it, and let its bomb fall */
+/* the carrier flies: gone A0h past the player (the screen's half; Widescreen "Wide": and the
+   view's extension); the buster takes a unit a hit, Sonic and explosions destroy it, and let its
+   bomb fall */
 static void carrier_flies(const OvlDrops *d, const OvlCarrier *c, Mm1Obj *o)
 {
     si = c->carrier;                                /* (as the original has it) */
@@ -207,14 +208,14 @@ static void carrier_flies(const OvlDrops *d, const OvlCarrier *c, Mm1Obj *o)
     if (o->energy == 0) { ovl_burst(d, o); return; }
     o->frame = ++o->anim & 1 ? c->frame_carrier : c->frame_carrier + FRAME_SIZE;
     o->x += (uint16_t)o->vx;
-    uint16_t x = ovl_player()->x;
+    uint16_t x = ovl_player()->x, past = (uint16_t)(0xA0 + mm1_view_extra());
     int ahead;
     if (o->vx < 0) {                                /* flying left */
-        x -= 0xA0;
+        x -= past;
         if (x & 0x8000) x = 0;
         ahead = x < o->x;
     } else {
-        x += 0xA0;
+        x += past;
         ahead = x > o->x;
     }
     if (!ahead) {                                   /* far enough past the player: gone */

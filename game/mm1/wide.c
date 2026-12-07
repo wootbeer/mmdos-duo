@@ -21,8 +21,8 @@ static const Mm1WideStage mm1_wide_stages[] = {
     { "SECUR", 1, { 0 } },
     { "SONIC", 1, { 0x05CA, 0 } },
     { "VOLT",  0, { 0x07A0, 0 } },
-    { "DYNA",  0, { 0x0A34, 0 } },
-    { "WILEY", 0, { 0x0628, 0x0740, 0x09C4, 0x0A6C, 0 } },  /* the three again, Wily's machine */
+    { "DYNA",  1, { 0x0A34, 0 } },
+    { "WILEY", 1, { 0x0628, 0x0740, 0x09C4, 0x0A6C, 0 } },  /* the three again, Wily's machine */
 };
 
 int mm1_view_extra(void)
