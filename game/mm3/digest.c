@@ -21,7 +21,7 @@ void (*mm3_frame_hook)(void);
 
 int mm3_state_regions(StateRegion *r)
 {
-    static const struct { const char *seg; uint16_t para, off; uint32_t len; } parts[] = {
+    static const StatePart parts[] = {
         { "ds",  0x0000, 0x0000, 0x53C4 },
         { "ds",  0x0000, 0x55C4, 0x0379 },
         { "ds",  0x0000, 0x594A, 0x003F },
@@ -29,17 +29,7 @@ int mm3_state_regions(StateRegion *r)
         { "ds",  0x0000, 0x5E09, 0x1ACE },
         { "map", 0x0D8A, 0x0000, 0x7C00 },
     };
-    int n = (int)(sizeof parts / sizeof parts[0]);
-    for (int i = 0; i < n; i++)
-        r[i] = (StateRegion){ parts[i].seg, parts[i].off, parts[i].len, LIN(game_dseg + parts[i].para, parts[i].off) };
-    return n;
+    return state_regions_of(r, parts, (int)(sizeof parts / sizeof parts[0]), game_dseg);
 }
 
-uint64_t mm3_state_digest(void)
-{
-    StateRegion r[STATE_REGIONS_MAX];
-    int n = mm3_state_regions(r);
-    uint64_t h = STATE_HASH_INIT;
-    for (int i = 0; i < n; i++) h = state_hash(h, &cpu.memory[r[i].lin], r[i].len);
-    return h;
-}
+uint64_t mm3_state_digest(void) { return state_digest_of(cpu.memory, mm3_state_regions); }

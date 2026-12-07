@@ -62,6 +62,34 @@ _Static_assert(sizeof(ShView) == 0x12, "ShView");
 _Static_assert(sizeof(ShScreen) == 0x40, "ShScreen");
 static inline ShScreen *sh_screen(ShAddr a) { return (ShScreen *)sh_at(a, 0); }
 enum { SH_EDGE_RIGHT = 1, SH_EDGE_LEFT = 2, SH_EDGE_DOWN = 4, SH_EDGE_UP = 8 };
+/* ShScreen.vflags both games' drivers read alike; ShSpriteDraw.mirror, ShSprite.facing */
+enum { SH_VF_NO_MASKING = 0x01, SH_VF_OPAQUE = 0x02 };
+#define SH_SPR_MIRROR   0x80
+/* what both keep right after the screen state (MM1 in Mm1Screen, MM3 as variables of its own) */
+GAME_VIEW_BEGIN
+typedef struct GAME_VIEW ShScreenMap {
+    uint16_t x_max;             /* 40 the camera's limits, the map's height */
+    uint16_t height, y_max;
+    uint16_t below;             /* 46 map bytes from the view's top row to the row below it */
+} ShScreenMap;
+GAME_VIEW_END
+static inline ShScreenMap *sh_screen_map(ShScreen *s) { return (ShScreenMap *)(s + 1); }
+
+/* a driver's tile draw, tile at seg:at in a page: the games' own plain function of the routine,
+   which the shared drivers' code draws through (so tools/c_calls.py, which reads only the games'
+   files, still sees each game's calls) */
+typedef void ShTileFn(uint8_t tile, uint16_t seg, uint16_t at);
+
+/* what drawing a sprite queue entry did (both games' drivers), for the wrappers */
+typedef struct {
+    uint8_t drawn;              /* 0: all of it off the left edge */
+    uint8_t mirrored;           /* the image was mirrored first */
+    uint8_t masked;             /* drawn behind the tiles (not VF_NO_MASKING or VF_OPAQUE) */
+    uint16_t src;               /* the rows the blit started from */
+    uint16_t at;                /* where the blit started (without the page); not drawn: the row's offset */
+    uint16_t cut;               /* not drawn: the columns off the left edge */
+    uint16_t over;              /* drawn: its right end past the row (cols + column - row bytes) */
+} ShDrawn;
 
 /* ---- sprites: a frame's sprite part, the image header, a queue entry (the same in both) ---- */
 GAME_VIEW_BEGIN

@@ -285,13 +285,28 @@ screen state in segment 0000 and MM3 the map in a segment of its own):
 | `screen.c`: frame end, scroll bookkeeping, mirroring in place, DOS memory, driver table | `sprite_queue.c`, `vdrv.h`, `vdrv_common.c` | `sprite_list.c`, `video_ega.c` | the screen state (`ShScreen`, the same layout up to the width), the flip table, the table's slots |
 | `sound.c`: starting a sound, the timer tick's speaker work | `sprite_queue.c`, `input_timer.c` | `player_move.c`, `system.c` | `ShSound`: where the lists and variables are, MM3's tick count and cli |
 | `keyboard.c`: a key to input_bits and the slowdown, the handler's acknowledge | `input_timer.c` | `system.c` | `ShKeys`: where the variables are |
+| `ega.c`: mode 0Dh and its tables, a tile (latched) and its mask, a view, the scroll, energy bars, the masked and unmasked blit, drawing a sprite (cut, shifted copy, mirrored), the loaders' shifted copy, tiles and bars straight on the screen | `vdrv_ega.c` | `video_ega.c` | `ShEga`: the screen state and the map (`ShAddr`), the masks' segment, the scene tap's page lookup, the tiles, row and mirror tables, a page's size, the rows in view (13/14), MM3's separately spent scroll, the original's instruction counts |
+| `cga.c`: a tile and its mask, a view, the scroll, energy bars, tiles and bars straight on the screen (B800) | `vdrv_cga.c` | `video_cga_p1.c`, `video_cga_p2.c` | `ShCga`: the screen state and the map, the tiles' segment and offset, the row table, a page's size, the rows in view, the split scroll spend, a tile's instructions |
+| `tandy.c`: a tile and its mask, a view, the scroll (with the masks), energy bars, tiles and bars straight on the screen (B800, four banks) | `vdrv_tandy.c` | `video_tandy.c` | `ShTandy`: the screen state and the map, the tiles' segment, the row table, whether the time is spent (MM3's Tandy routines spend none) and a tile's instructions |
+| `shared.h` (`ShScreenMap`, `ShDrawn`, `ShTileFn`): the map sizes after the screen state, a drawn sprite's result, the tile callback | the drivers | the drivers | |
+| `sh_sound_now` (`sound.c`): the sound playing (the context's) | `context.c` | `context.c` | `ShSound` |
+| `state_regions_of`, `state_digest_of` (`game/digest.h`): the digest's regions from a table of parts | `digest.c` | `digest.c` | a `StatePart` table and its base (MM1 `SEG_LOADED`, MM3 `game_dseg`) |
 
 Not shared, because the behaviour differs: the moves through the map (`mm1_obj_move_x/y` and
 `obj_move_x/y`: MM3 has platforms, slides and other landing rules), the animated tiles (MM1 has a
 start phase in the tile's bits, other bit meanings, and MM3's are timed), the joystick (one fixed loop
 against four averaged reads), the timer install and restore (MM3 checks the old vector and starts with
 another sound pointer), the slowdown delay (spent differently), and the register leftovers of every
-wrapper. The wrappers, the plain functions' names and `tools/c_calls.py`'s view stay as they were.
+wrapper. In the video drivers: showing a page (MM1 rotates three pages with its own retrace wait, MM3
+flips two; MM1's CGA copies the page to the screen, MM3's by rows), the clears (colours, sizes and the
+pages they touch differ), the loaders' formats (MM1 planar rows and tiles, MM3 a pixel a byte with
+nibble swaps; only the shifted sprite copy is shared), the CGA and Tandy sprites (MM3 draws pictures
+straight on the screen through its CGA blit and spends other counts at the right edge; MM1's unmasked
+Tandy blit differs from MM3's), the menus and setup screens, `wide.c` (overlay names against stage
+numbers) and the context's animation and limits (other animation tables, the map height from other
+places). The shared drivers call the tiles and sprites through the game's own plain function (a
+`ShTileFn` or blit callback the game passes), so `tools/c_calls.py`, which reads only the games'
+files, sees the same calls. The wrappers, the plain functions' names and `tools/c_calls.py`'s view stay as they were.
 
 Enhancements at a glance (all off by default, all view-only)
 ------------------------------------------------------------

@@ -6,6 +6,7 @@
  * +4980h; the screen at B800 is 320x200, 80 bytes a row, even rows at 0 and odd rows at 2000h.
  * Sprites are a mask byte and a pixel byte for each 4 pixels. */
 #include "video.h"
+#include "../shared/cga.h"
 #include "../shared/vtap.h"
 
 static Mm3Screen *scr(void) { return mm3_screen(); }
@@ -329,23 +330,10 @@ void cga_animate_tiles(void)
 }
 #endif /* GAME_LIFT */
 
-/* where row line / 2 (even), tile column col is on the screen: rows of 54h less 2 a row, 50h a
-   row pair */
-static uint16_t cga_shown_at(uint16_t line, uint16_t col)
-{
-    uint16_t half = line >> 1;
-    return (uint16_t)(row_offset(half) - (half << 1) + (col << 2));
-}
-
 /* tile straight on the screen at row line / 2 (even), tile column col */
 static void cga_tile_put_shown(uint8_t tile, uint16_t line, uint16_t col)
 {
-    uint16_t at = cga_shown_at(line, col), src = (uint16_t)(tile * CGA_TILE_BYTES);
-    vtap_foreign(VT_SCREEN);
-    for (int k = 0; k < 8; k++, src += 8, at += CGA_SCREEN_ROW) {
-        vid_copy(cga_tiles_seg, src, VSEG_CGA, at, 4);                      /* even row */
-        vid_copy(cga_tiles_seg, (uint16_t)(src + 4), VSEG_CGA, (uint16_t)(at + CGA_BANK), 4);  /* odd row */
-    }
+    sh_cga_tile_shown(&mm3_cga, tile, line, col);
 }
 
 #if GAME_LIFT
@@ -353,7 +341,7 @@ static void cga_tile_put_shown(uint8_t tile, uint16_t line, uint16_t col)
 /* 5E23: ah = the tile, bx = row (row_offset index), cx = column. ds, bx, cx, si kept */
 void cga_draw_tile_shown(void)
 {
-    uint16_t at = cga_shown_at(bx, cx);
+    uint16_t at = sh_cga_screen_at(&mm3_cga, bx, cx);
     cga_tile_put_shown(ah, bx, cx);
     es = VSEG_CGA;
     ax = (uint16_t)(ah * CGA_TILE_BYTES);
@@ -367,19 +355,7 @@ void cga_draw_tile_shown(void)
 static void cga_bar_put_shown(uint16_t line, uint16_t col, uint8_t units, uint8_t colour)
 {
     (void)colour;
-    uint16_t at = (uint16_t)(screen_row_offset(line) + (col << 2) + 3);
-    vtap_foreign(VT_SCREEN);
-    SET8(VSEG_CGA, at, 0);
-    SET8(VSEG_CGA, (uint16_t)(at + 1), 0);
-    at += CGA_BANK - CGA_SCREEN_ROW;            /* the odd row above */
-    for (int k = 0; k < 32; k++, at -= CGA_SCREEN_ROW) {
-        units--;
-        uint8_t v = (units & 0x80) ? 0 : 0xFF;
-        SET8(VSEG_CGA, at, v);
-        SET8(VSEG_CGA, (uint16_t)(at + 1), v);
-        SET8(VSEG_CGA, (uint16_t)(at - CGA_BANK), 0);
-        SET8(VSEG_CGA, (uint16_t)(at - CGA_BANK + 1), 0);
-    }
+    sh_cga_bar_shown((uint16_t)(screen_row_offset(line) + (col << 2) + 3), units);
 }
 
 #if GAME_LIFT
@@ -457,9 +433,7 @@ static void cga_screen_draw(void)
     Mm3Screen *s = scr();
     s->cur.page = cga_page0;
     s->next.page = cga_page1;
-    uint16_t at = 0, map = s->cur.map_at;
-    for (int r = 0; r < CGA_VIEW_ROWS; r++, at += CGA_TILE_ROWS, map += s->width)
-        for (int c = 0; c < VIEW_COLS; c++) cga_tile_put(map_byte(map + c), s->cur.page, (uint16_t)(at + 4 * c));
+    sh_cga_view(&mm3_cga, s->cur.page, s->cur.map_at, cga_tile_put);
 }
 
 #if GAME_LIFT

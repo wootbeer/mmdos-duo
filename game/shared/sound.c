@@ -21,6 +21,17 @@ int sh_sound_start(const ShSound *s, uint16_t n)
     return 1;
 }
 
+int sh_sound_now(const ShSound *s)
+{
+    uint16_t p = V16(s->ptr_loc);
+    int best = -1;
+    for (int n = 0; n <= s->last; n++) {
+        uint16_t at = V16((uint16_t)(s->lists_loc + 2 * n));
+        if (at <= p && (best < 0 || at >= V16((uint16_t)(s->lists_loc + 2 * best)))) best = n;
+    }
+    return best;
+}
+
 int sh_sound_tick(const ShSound *s)
 {
     uint16_t note = V16(V16(s->ptr_loc));

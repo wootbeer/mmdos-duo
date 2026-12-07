@@ -55,7 +55,8 @@
 /* the driver's table of routines (drv_*, VDRV_ENTRIES): mm1.h */
 extern const uint16_t vdrv_slots[VDRV_ENTRIES];         /* drv_load_row ... drv_free */
 #define buf_seg(i)      V16(0x13B6 + 2 * (i))  /* Tandy and CGA: the memory they allocated */
-#define vid_row(r)      V16((uint16_t)(0x13C8 + 2 * (r)))   /* offset of screen row r (208 rows) in a page */
+#define VID_ROWS        0x13C8          /* words: the offset of each screen row (208 rows) in a page */
+#define vid_row(r)      V16((uint16_t)(VID_ROWS + 2 * (r)))
 #define VID_FLIP        0x1568
 #define vid_flip(b)     V8(VID_FLIP + (uint8_t)(b))         /* a byte's pixels mirrored */
 #define ega_palette     0x115D
