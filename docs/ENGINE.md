@@ -972,6 +972,13 @@ place at SECUR's and Wily's end and the kind DYNA's rocks and jets collide as (k
 routines' plain results, `game/mm1/leftovers.c`). The `@lift` wrappers and every other leftover
 (`REGS` lines, the `*_regs` of `leftovers.c`) are the rig's alone (`#if GAME_LIFT`), so the rig still
 checks the five entries call by call. docs/CONVERTING.md, "MM1's overlays", has the details.
+Checks (against a client built from `2996192`, the commit before): `--shot`, `--wav` and `--state`
+byte-identical on all 99 scripts, default and with the Enhanced picture and sound; `--selfcheck` 0
+mismatches (98305 enhanced frames of 246323); `--seq-check` 0 on 99; Wide 0 of 12 differ; the
+save-state gate on 17 MM1 scripts (all `mm1_ovl_*` and `mm1_p2_*`, the four cards, the ending) all
+51 saves match; `tools/reference.py check` 0 of 99; `rig -v -n 10000000` 0 differ on all 33 MM1
+scripts; `RIG_ASM` 0 original instructions on all 33; `tools/c_calls.py` unchanged for both games
+(rig and `--client`); `check_views.py`, `build.py` pass; no warnings (make, CMake, the APK).
 
 Checks (against a client built from `2a7019b`, the commit before P4.c): `--shot`, `--wav` and
 `--state` byte-identical on all 99 scripts in the default settings and with the Enhanced picture
