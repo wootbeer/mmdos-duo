@@ -3,10 +3,10 @@
  * addresses and frames; these take them.
  *
  * Plain C (overlay.h, docs/CONVERTING.md): objects are Mm1Objs, the game's routines are called
- * through the ovl_* helpers, and what the original leaves in the registers (which reaches the
- * enemies entry's return) is left too: by the helpers, and where the original's own code leaves
- * something that can get there, by a line marked "(as the original ...)". */
-#define GAME_MACHINE                    /* register code in both builds (overlay.h) */
+ * through the ovl_* helpers, and the bosses say when they are beaten (OvlFrame). What the
+ * original leaves in the registers (which reaches the rig's checked entries) is left in REGS
+ * lines, and in ah and bx (which reach the game: OvlLeft) by ovl_leaves_*, marked "(as the
+ * original leaves it)". */
 #include "overlay.h"
 
 #define SND_BOMB        5               /* the carrier's bomb bursts */
@@ -22,7 +22,7 @@
 static void face_player(Mm1Obj *o)
 {
     o->facing = ovl_player()->x > o->x ? 0 : 0xFF;
-    es = ovl_header()->player.seg;
+    REGS(es = ovl_header()->player.seg);
 }
 
 /* a boss beaten in Wily's stage bursts; then door tile `tile` goes to pending (the way opens) */
@@ -34,14 +34,23 @@ static void rematch_burst(Mm1Obj *o, uint16_t pending, uint8_t tile)
     } else if (parity_even(o->timer)) o->frame -= FRAME_SIZE;
 }
 
-/* a boss beaten in his own stage: gone, and the enemies' routine says where (cf, ax, bx) */
-static void boss_gone(Mm1Obj *o)
+/* a boss beaten in his own stage: gone, and the enemies' frame is over, where he was (cf, ax,
+   bx) */
+static OvlFrame boss_gone(Mm1Obj *o)
 {
     o->flags &= ~OBJ_ACTIVE;
-    set_zf(o->flags == 0);
-    ax = o->x;
-    bx = o->y;
-    set_cf(1);
+    REGS(set_zf(o->flags == 0));
+    ovl_leaves_ax(o->x);
+    ovl_leaves_bx(o->y);
+    REGS(set_cf(1));
+    return (OvlFrame){ 1, o->x, o->y };
+}
+
+/* the enemies' frame goes on (cf clear) */
+static OvlFrame boss_not_gone(void)
+{
+    REGS(set_cf(0));
+    return (OvlFrame){ 0, 0, 0 };
 }
 
 /* an explosion piece takes units from boss o: 1 if he is beaten */
@@ -61,29 +70,40 @@ typedef struct { uint8_t units[3], hurts[3]; } BossDamage;
 static int boss_shot(Mm1Obj *o, uint8_t n, uint8_t arm, const BossDamage *t)
 {
     int k = arm == W_BUSTER ? 0 : arm == W_SONIC ? 1 : 2;
-    ch = 0;
-    ah = arm == W_BUSTER ? 0xFF : (uint8_t)(arm - 2);
-    al = t->units[k];
+    ovl_leaves_ah(arm == W_BUSTER ? 0xFF : (uint8_t)(arm - 2));
+    REGS(ch = 0; al = t->units[k]);
     if (!t->hurts[k]) return 0;
-    for (cx = n;; ) {
+    int beaten = 0;
+    uint8_t left = n;
+    for (;;) {
         int8_t e = (int8_t)o->energy;
         o->energy -= t->units[k];
-        if (e <= (int8_t)t->units[k]) return 1;
-        if (--cx == 0) return 0;
+        if (e <= (int8_t)t->units[k]) { beaten = 1; break; }
+        if (--left == 0) break;
     }
+    REGS(cl = left);
+    return beaten;
 }
 
 int ovl_hit_sonic_kills_obj(Mm1Obj *o, OvlHit h)
 {
     if (h.hits == 0) return 0;
     if (h.hits & HIT_BLAST) return 1;
-    ch = 0;
-    ah = (uint8_t)(h.arm - 1);
-    if (!(ah & 0x80)) return (--ah & 0x80) != 0;    /* Sonic destroys it, Volt and Dyna nothing */
-    for (cx = h.hits;; ) {                          /* the buster: a unit a hit */
-        if ((int8_t)o->energy-- <= 1) return 1;
-        if (--cx == 0) return 0;
+    REGS(ch = 0);
+    uint8_t arm = (uint8_t)(h.arm - 1);             /* (counted down in ah, as the original leaves it) */
+    ovl_leaves_ah(arm);
+    if (!(arm & 0x80)) {                            /* Sonic destroys it, Volt and Dyna nothing */
+        ovl_leaves_ah(--arm);
+        return (arm & 0x80) != 0;
     }
+    int beaten = 0;
+    uint8_t left = h.hits;
+    for (;;) {                                      /* the buster: a unit a hit */
+        if ((int8_t)o->energy-- <= 1) { beaten = 1; break; }
+        if (--left == 0) break;
+    }
+    REGS(cl = left);
+    return beaten;
 }
 
 /* ---- the swingers and the droppers ---- */
@@ -99,7 +119,7 @@ void ovl_swingers(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t fra
             if (ovl_burst(d, o) && (o->flags & OBJ_AGAIN)) {     /* it comes back */
                 o->flags |= OBJ_ACTIVE;
                 o->x += o->var[0];
-                ax = o->var[0];                     /* (as the original leaves it) */
+                ovl_leaves_ax(o->var[0]);           /* (as the original leaves it) */
                 o->energy = 1;
             }
             continue;
@@ -154,7 +174,7 @@ static void bomb_bursts(const OvlCarrier *c, Mm1Obj *b)
         p->vx = vx[k];
         p->vy = -0x0F;
     }
-    bx = b->y;                                      /* (as the original leaves it) */
+    ovl_leaves_bx(b->y);                            /* (as the original leaves it) */
     ovl_sound(SND_BOMB);
     sh_sound_at(SND_BOMB, b->x);
 }
@@ -173,8 +193,9 @@ static int carrier_bomb(const OvlDrops *d, const OvlCarrier *c)
                 p->vy++;
                 p->vx = 0;
             }
-            es = ovl_header()->player.seg;          /* (as the original leaves them) */
-            ax = pl->x & 0xFF80; bx = p->x & 0xFF80; cx = 0;
+            ovl_leaves_ax(pl->x & 0xFF80);          /* (as the original leaves them) */
+            ovl_leaves_bx(p->x & 0xFF80);
+            REGS(es = ovl_header()->player.seg; cx = 0);
             continue;
         }
         if (p->frame != c->frame_bomb) {            /* a piece: spinning */
@@ -202,7 +223,7 @@ static int carrier_bomb(const OvlDrops *d, const OvlCarrier *c)
    bomb fall */
 static void carrier_flies(const OvlDrops *d, const OvlCarrier *c, Mm1Obj *o)
 {
-    si = c->carrier;                                /* (as the original has it) */
+    REGS(si = c->carrier);                      /* (as the original has it) */
     if (!(o->flags & OBJ_ACTIVE)) return;
     ovl_queue(o, o->frame, QUEUE_OPAQUE);
     if (ovl_frozen(d)) return;
@@ -221,8 +242,9 @@ static void carrier_flies(const OvlDrops *d, const OvlCarrier *c, Mm1Obj *o)
     }
     if (!ahead) {                                   /* far enough past the player: gone */
         o->flags &= ~OBJ_ACTIVE;
-        ax = (uint16_t)o->vx; cx = x;               /* (as the original leaves them) */
-        es = ovl_header()->player.seg; bx = ovl_header()->player.off;
+        ovl_leaves_ax((uint16_t)o->vx);             /* (as the original leaves them) */
+        ovl_leaves_bx(ovl_header()->player.off);
+        REGS(cx = x; es = ovl_header()->player.seg);
         return;
     }
     if (!ovl_hit_sonic_kills_obj(o, ovl_collide_obj(o, HIT_SHOTS | HIT_THROUGH))) return;
@@ -242,7 +264,7 @@ void ovl_carrier(const OvlDrops *d, const OvlCarrier *c)
     carrier_flies(d, c, o);
     uint8_t all = o->flags;
     for (int k = 0; k < 4; k++) all |= b[k].flags;
-    al = all;                                       /* (as the original leaves it) */
+    REGS(al = all);                             /* (as the original leaves it) */
     if (!(all & OBJ_ACTIVE) && (o->flags & OBJ_AGAIN)) {     /* all gone: it comes again */
         Mm1Obj *pl = ovl_player();
         o->flags |= OBJ_ACTIVE;
@@ -258,8 +280,9 @@ void ovl_carrier(const OvlDrops *d, const OvlCarrier *c)
         b->y = (uint16_t)(o->y + 0x0C);
         b->vx = o->vx;
         b->vy = 0;
-        ax = (uint16_t)o->vx;                       /* (as the original leaves them) */
-        es = ovl_header()->player.seg; bx = ovl_header()->player.off;
+        ovl_leaves_ax((uint16_t)o->vx);             /* (as the original leaves them) */
+        ovl_leaves_bx(ovl_header()->player.off);
+        REGS(es = ovl_header()->player.seg);
     }
     ovl_leave(s);
 }
@@ -302,9 +325,9 @@ void ovl_vents(const OvlDrops *d, const OvlVents *v)
         }
         Mm1Queued q = ovl_queue(o, o->frame, QUEUE_FRONT);
         if (ovl_frozen(d)) continue;
-        cx = cpu.flags | 0xF002;                    /* (pushf, pop cx: the flags stay in cx) */
+        REGS(cx = cpu.flags | 0xF002);          /* (pushf, pop cx: the flags stay in cx) */
         uint16_t frame = o->frame + FRAME_SIZE;     /* growing */
-        ax = frame;                                 /* (as the original leaves it) */
+        ovl_leaves_ax(frame);                       /* (as the original leaves it) */
         if (frame > v->frame + 3 * FRAME_SIZE) {    /* it has thrown: gone for a while */
             o->flags &= ~OBJ_ACTIVE;
             o->count = v->again;
@@ -390,7 +413,7 @@ static int sonicman_moves(const OvlDrops *d, const OvlSonicman *b, Mm1Obj *o)
     if (h.hits & HIT_BLAST) {
         if (boss_blast(o, 0x10)) goto beaten;
         h.hits &= ~HIT_BLAST;
-        cl = h.hits;                                /* (as the original leaves it) */
+        REGS(cl = h.hits);                      /* (as the original leaves it) */
     }
     if (h.hits && boss_shot(o, h.hits, h.arm, &damage)) goto beaten;
     return 0;
@@ -402,19 +425,19 @@ beaten:
     return 1;
 }
 
-void ovl_sonicman(const OvlDrops *d, const OvlSonicman *b)
+OvlFrame ovl_sonicman(const OvlDrops *d, const OvlSonicman *b)
 {
     OvlSaved s = ovl_enter();
     Mm1Obj *o = ovl_obj(b->boss), *w = ovl_obj(b->waves);
-    si = b->boss;                                   /* (as the original has it) */
-    if (!(o->flags & OBJ_ACTIVE)) { set_zf(1); goto done; }
+    REGS(si = b->boss);                         /* (as the original has it) */
+    if (!(o->flags & OBJ_ACTIVE)) { REGS(set_zf(1)); goto done; }
     if (sonicman_moves(d, b, o)) {
-        boss_gone(o);
+        OvlFrame f = boss_gone(o);
         ovl_leave(s);
-        return;
+        return f;
     }
     if (!(w->flags & OBJ_ACTIVE)) {
-        if (o->y != b->throw_y) { set_zf(0); goto done; }
+        if (o->y != b->throw_y) { REGS(set_zf(0)); goto done; }
         sonicman_throws(b, o);
     }
     for (int k = 0; k < 3; k++) {
@@ -431,15 +454,16 @@ void ovl_sonicman(const OvlDrops *d, const OvlSonicman *b)
         ovl_collide_obj(&w[k], HIT_THROUGH);
     }
     ovl_loop_end(b->waves, b->waves + 2 * OBJ_SIZE);
-    if (w->state != 0) set_zf(0);                   /* out: they go when their count is out */
-    else if ((int8_t)--w->count >= 0) set_zf(w->count == 0);
+    if (w->state != 0) REGS(set_zf(0));         /* out: they go when their count is out */
+    else if ((int8_t)--w->count >= 0) REGS(set_zf(w->count == 0));
     else {
         w->flags &= ~OBJ_ACTIVE;
-        set_zf(w->flags == 0);
+        REGS(set_zf(w->flags == 0));
     }
-done:
-    set_cf(0);
+done:;
+    OvlFrame f = boss_not_gone();
     ovl_leave(s);
+    return f;
 }
 
 /* ---- Voltman ---- */
@@ -533,7 +557,7 @@ hit:;
     if (h.hits & HIT_BLAST) {
         if (boss_blast(o, 2)) goto beaten;
         h.hits &= ~HIT_BLAST;
-        cl = h.hits;                                /* (as the original leaves it) */
+        REGS(cl = h.hits);                      /* (as the original leaves it) */
     }
     if (h.hits && boss_shot(o, h.hits, h.arm, &damage)) goto beaten;
     return 0;
@@ -570,19 +594,20 @@ static void voltman_shots(const OvlDrops *d, const OvlVoltman *b)
     }
 }
 
-void ovl_voltman(const OvlDrops *d, const OvlVoltman *b)
+OvlFrame ovl_voltman(const OvlDrops *d, const OvlVoltman *b)
 {
     OvlSaved s = ovl_enter();
     Mm1Obj *o = ovl_obj(b->boss);
-    si = b->boss;                                   /* (as the original has it) */
+    REGS(si = b->boss);                         /* (as the original has it) */
     if ((o->flags & OBJ_ACTIVE) && voltman_moves(d, b, o)) {
-        boss_gone(o);
+        OvlFrame f = boss_gone(o);
         ovl_leave(s);
-        return;
+        return f;
     }
     voltman_shots(d, b);
-    ovl_loop_end(b->shield, b->shield + 5 * OBJ_SIZE);
+    ovl_loop_end(b->shield, b->shield + 5 * OBJ_SIZE);     /* (cf clear: its compare's) */
     ovl_leave(s);
+    return (OvlFrame){ 0, 0, 0 };
 }
 
 /* ---- Dynaman ---- */
@@ -628,58 +653,55 @@ static int dynaman_moves(const OvlDrops *d, const OvlDynaman *b, Mm1Obj *o)
 static void dynaman_bomb(const OvlDrops *d, const OvlDynaman *b)
 {
     Mm1Obj *o = ovl_obj(b->boss), *bomb = ovl_obj(b->bomb);
-    if (!(o->flags & OBJ_ACTIVE)) { flags_zc(1, 0); return; }
-    si = b->bomb;                                   /* (as the original has it) */
+    if (!(o->flags & OBJ_ACTIVE)) { REGS(flags_zc(1, 0)); return; }
+    REGS(si = b->bomb);                         /* (as the original has it) */
     if (!(bomb->flags & OBJ_ACTIVE)) {
         if (bomb->anim != 0) {                      /* its wait */
             bomb->anim--;
-            flags_zc(bomb->anim == 0, 0);
+            REGS(flags_zc(bomb->anim == 0, 0));
             return;
         }
-        if (o->y > 0x480) { flags_zc(0, 0); return; }
+        if (o->y > 0x480) { REGS(flags_zc(0, 0)); return; }
         bomb->flags |= OBJ_ACTIVE;
         bomb->x = o->x;
         bomb->y = o->y;
         bomb->vy = 0;
-        ax = o->x; bx = o->y;                       /* (as the original leaves them) */
-        flags_zc(0, 0);
+        ovl_leaves_ax(o->x);                        /* (as the original leaves them) */
+        ovl_leaves_bx(o->y);
+        REGS(flags_zc(0, 0));
         return;
     }
     ovl_queue(bomb, bomb->frame, QUEUE_BACK | QUEUE_OPAQUE);
-    if (ovl_frozen(d)) { flags_zc(0, 0); return; }
+    if (ovl_frozen(d)) { REGS(flags_zc(0, 0)); return; }
     Mm1Move m = ovl_move_y(bomb, 0, 0, PULL_JUMP);
     bomb->y += m.move;
     if (m.hit & TILE_FLOOR) C16(b->pending) = b->landed_tile;  /* landed: the game blows it up */
     else {
         OvlHit h = ovl_collide_obj(bomb, HIT_SHOTS | HIT_THROUGH);
-        if (h.hits == 0) { flags_zc(1, 0); return; }
-        if (h.hits & HIT_BLAST) { flags_zc(0, 0); return; }
-        ah = (uint8_t)(h.arm - 2);               /* (as the original leaves it) */
-        if (ah & 0x80) { flags_zc(0, 0); return; }  /* the buster, Sonic: nothing */
+        if (h.hits == 0) { REGS(flags_zc(1, 0)); return; }
+        if (h.hits & HIT_BLAST) { REGS(flags_zc(0, 0)); return; }
+        uint8_t arm = (uint8_t)(h.arm - 2);
+        ovl_leaves_ah(arm);                         /* (as the original leaves it) */
+        if (arm & 0x80) { REGS(flags_zc(0, 0)); return; }  /* the buster, Sonic: nothing */
     }
     bomb->flags &= ~OBJ_ACTIVE;
     bomb->anim = 0x24;                              /* it comes again after a while */
-    flags_zc(bomb->flags == 0, 0);
+    REGS(flags_zc(bomb->flags == 0, 0));
 }
 
-void ovl_dynaman(const OvlDrops *d, const OvlDynaman *b)
+OvlFrame ovl_dynaman(const OvlDrops *d, const OvlDynaman *b)
 {
     OvlSaved s = ovl_enter();
     Mm1Obj *o = ovl_obj(b->boss);
-    si = b->boss;                                   /* (as the original has it) */
+    REGS(si = b->boss);                         /* (as the original has it) */
     if ((o->flags & OBJ_ACTIVE) && dynaman_moves(d, b, o)) {
-        boss_gone(o);
+        OvlFrame f = boss_gone(o);
         ovl_leave(s);
-        return;
+        return f;
     }
     dynaman_bomb(d, b);
-    set_cf(0);
+    OvlFrame f = boss_not_gone();
     ovl_leave(s);
+    return f;
 }
 
-/* ---- register-era names (overlay.h) ---- */
-
-int ovl_hit_sonic_kills(void)
-{
-    return ovl_hit_sonic_kills_obj(ovl_obj(si), (OvlHit){ cl, ah });
-}

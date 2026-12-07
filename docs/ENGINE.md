@@ -942,13 +942,21 @@ open's handle).
 
 What stays register code in the client, in files marked `GAME_MACHINE` (registers in both builds):
 the machine's interface (interrupt handlers, the programs' entry and exit, DOS and BIOS calls in
-`game/shared/machine.c`, MM3's disk errors and system routines) and MM1's five overlays. An overlay's
-220 routines are register code throughout (their entries get what the last enemy left in the
-registers, and some of it reaches memory). The client reaches them without the game's tables: each
-overlay file ends with its routines by offset, and `ovl_call` and the five entries run the loaded
-overlay's function directly, charged by its record. The game routines the overlays call keep the
-original's registers in both builds (`game/mm1/leftovers.c`). Converting the overlays' own code to
-plain C is what is left of the register layer.
+`game/shared/machine.c`, MM3's disk errors and system routines).
+
+MM1's five overlays came last (their entries get what the last enemy left in the registers, and
+some of it reaches memory or a decision). They are plain C now in the client: each routine is a
+function with parameters and results, and each overlay file ends with the routines the game and
+the overlay reach by offset, typed (`.start`, `.can_break`, `.touch`, `.enemies`, `.event`, `.end`,
+`.restart`): the five entries call the loaded overlay's function directly and `ovl_run_event`,
+`ovl_run_end`, `ovl_run_restart` run the ones its variables point at, each charged by its record.
+What carries between routines is named state: an event's answer (`Mm1Transition`, which the event's
+end can change), the entries' answers (`OvlStart`, `Mm1Touched`, `OvlFrame`: the boss's place), and
+`OvlLeft`, what the original has in ah and bx as the enemies' frame goes on, which reaches the boss's
+place at SECUR's and Wily's end and the kind DYNA's rocks and jets collide as (kept from the game
+routines' plain results, `game/mm1/leftovers.c`). The `@lift` wrappers and every other leftover
+(`REGS` lines, the `*_regs` of `leftovers.c`) are the rig's alone (`#if GAME_LIFT`), so the rig still
+checks the five entries call by call. docs/CONVERTING.md, "MM1's overlays", has the details.
 
 Checks (against a client built from `2a7019b`, the commit before P4.c): `--shot`, `--wav` and
 `--state` byte-identical on all 99 scripts in the default settings and with the Enhanced picture

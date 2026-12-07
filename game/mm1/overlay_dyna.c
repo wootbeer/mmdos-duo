@@ -5,12 +5,11 @@
  * gate and the boss, who jumps about and throws a bomb that the game blows up where it lands.
  * Source: decomp/mm1/overlays/DYNA.ASM.
  *
- * Plain C (overlay.h, docs/CONVERTING.md): each routine's work is a static function with
- * parameters, and its @lift function a thin wrapper that gives register code the registers and
- * flags the original leaves. The game reaches the entry points (start_position, can_break,
- * touch, enemies, and the events and no_transition as the screen transition), the events' ends
- * through EVENT_END and the restarts through RESTART; the rest only this file's C calls. */
-#define GAME_MACHINE                    /* register code in both builds (overlay.h) */
+ * Plain C (overlay.h, docs/CONVERTING.md): each routine is a static function with parameters
+ * and results. The game reaches the entries (the start, can break, touch, the enemies' frame,
+ * and the events and no transition as the screen transition), the overlay its events' ends
+ * through EVENT_END and the restarts through RESTART: they are in the table at the end, by their
+ * offset. The @lift functions are the rig's (#if GAME_LIFT). */
 #include "overlay.h"
 
 /* the overlay's objects */
@@ -128,13 +127,15 @@ enum { A_NO_TRANSITION = 0x0B7C, A_NOTHING = 0x0B7F, A_FIRST = 0x0B80, A_END_FIR
 #define SND_JET         0x0C            /* a jet fires */
 
 static const OvlDrops drops = { SEED, NEXT_DROP, ITEMS, ITEMS_DROPPED, SCREEN_STATE };
+static const OvlDoors doors = { DOOR_TILES, DOOR_EVENTS, A_NO_TRANSITION, EVENT_STEP_AT };
 static const Gate gate = { EVENT_STEP_AT, GATE_COL_AT, GATE_ROW_AT, 4, 2, 2, 4, 3, 8 };
 static OvlFlash *dyna_flash_vars(void) { return (OvlFlash *)&C8(FLASH_VARS); }
 
-/* end the event running now (its routine at EVENT_END), and say what ends the next */
-static void dyna_event_end(uint16_t next)
+/* end the event running now (its routine at EVENT_END, which may change the answer), and say
+   what ends the next */
+static void dyna_event_end(Mm1Transition *t, uint16_t next)
 {
-    ovl_call(EVENT_END);
+    ovl_run_end(EVENT_END, t);
     EVENT_END = next;
 }
 
@@ -145,49 +146,43 @@ static uint16_t dyna_rand_next(void)
     return ovl_rand_next(SEED);
 }
 
-// @lift 2FB0:0B31 near overlay=DYNA plain=dyna_rand_next
-/* next random number in ax. dx kept */
-void dyna_rand(void)
+/* can a weapon break a block? There are none here */
+static int dyna_breaks(uint16_t arm, uint16_t at)
 {
-    ovl_rand(SEED);
+    (void)arm; (void)at;
+    return 0;
 }
 
-// @lift 2FB0:0B43 far overlay=DYNA
-/* can weapon ax break a block? There are none here: cf clear */
-void dyna_can_break(void)
-{
-    set_cf(0);
-}
-
-// @lift 2FB0:0B45 far overlay=DYNA
-/* the player touches door tile dx: its event. With none, door tile 1 if the boss's bomb has
+/* the player touches a door tile: its event. With none, door tile 1 if the boss's bomb has
    landed */
-void dyna_touch(void)
+static Mm1Touched dyna_touched(uint8_t state, uint16_t door)
 {
-    if (dx == 0) dx = BOMB_LANDED;
-    ovl_touch(DOOR_TILES, DOOR_EVENTS, A_NO_TRANSITION, EVENT_STEP_AT);
+    if (door == 0) {
+        door = BOMB_LANDED;
+        REGS(dx = door);
+    }
+    return ovl_touched(&doors, state, door);
 }
 
-// @lift 2FB0:0B7C far overlay=DYNA
 /* the screen transition when there is none (the scroll entry itself) */
-void dyna_no_transition(void)
+static void dyna_none(Mm1Transition *t, const OvlCamera *cam)
 {
-    ovl_no_transition();
+    ovl_none(t, cam);
 }
 
-// @lift 2FB0:0B7F near overlay=DYNA
 /* the end of an event that needs no tidying up */
-void dyna_nothing(void)
+static void dyna_end_nothing(Mm1Transition *t)
 {
+    (void)t;
 }
 
 /* ---- what the events set up ---- */
 
-/* the events end with xor ax, ax: al = 0, nothing more to do */
-static void dyna_event_regs(void)
+/* the events end with xor ax, ax: nothing more to do */
+static void dyna_no_more(Mm1Transition *t)
 {
-    ax = 0;
-    flags_zc(1, 0);
+    ovl_answer(t, 0);
+    REGS(flags_zc(1, 0));
 }
 
 /* item slot k is placed: frame (its kind), at x, y */
@@ -223,21 +218,15 @@ static void dyna_carrier_comes(uint8_t face, uint16_t x, uint16_t y, int16_t vx,
     b->vy = 0;
 }
 
-/* the event at the start (run by the restart): the carrier, and an item */
-static void dyna_first(void)
+/* event at the start (run by the restart too): the carrier, and an item. No transition */
+static void dyna_first(Mm1Transition *t, const OvlCamera *cam)
 {
-    dyna_event_end(A_END_FIRST);
+    (void)cam;
+    dyna_event_end(t, A_END_FIRST);
     RESTART = A_RESTART_START;
     dyna_carrier_comes(0xFF, 0x1E0, 0xA0, -8, 0x280);
     dyna_place_item(4, IT_KIND3, 0xA90, 0x1E0);
-}
-
-// @lift 2FB0:0B80 far overlay=DYNA plain=dyna_first
-/* the event at the start (run by the restart): the carrier, and an item. al = 0 */
-void dyna_first_event(void)
-{
-    dyna_first();
-    dyna_event_regs();
+    dyna_no_more(t);
 }
 
 /* the carrier stops coming again */
@@ -245,21 +234,29 @@ static void dyna_carrier_stops(void)
 {
     Mm1Obj *c = ovl_obj(CARRIER);
     c->flags &= ~OBJ_AGAIN;
-    flags_zc(c->flags == 0, 0);
+    REGS(flags_zc(c->flags == 0, 0));
 }
 
-// @lift 2FB0:0C1B near overlay=DYNA
-/* the end of an event with the carrier: it stops coming again */
-void dyna_end_carrier(void)
+/* the end of the first event, and of the carrier's later one: the carrier stops coming again */
+static void dyna_first_ends(Mm1Transition *t)
 {
+    (void)t;
     dyna_carrier_stops();
 }
 
-/* four rocks rolling down the slope, again and again from the top */
-static void dyna_rocks_come(void)
+static void dyna_carrier_ends(Mm1Transition *t)
+{
+    (void)t;
+    dyna_carrier_stops();
+}
+
+/* event: four rocks rolling down the slope, again and again from the top (run by the restart
+   too). No transition */
+static void dyna_rocks_come(Mm1Transition *t, const OvlCamera *cam)
 {
     static const uint16_t at[4][2] = { { 0xB80, 0xB0 }, { 0xB30, 0x109 }, { 0xAC0, 0x109 }, { 0xA50, 0x109 } };
-    dyna_event_end(A_NOTHING_ROCKS);
+    (void)cam;
+    dyna_event_end(t, A_NOTHING_ROCKS);
     Mm1Obj *r = ovl_obj(ROCKS);
     for (int k = 0; k < 4; k++) {
         r[k].flags |= OBJ_ACTIVE;
@@ -272,62 +269,52 @@ static void dyna_rocks_come(void)
         r[k].rock_top_y = 0xB0;
         r[k].rock_bottom = 0x230;
     }
+    dyna_no_more(t);
 }
 
-// @lift 2FB0:0C22 far overlay=DYNA plain=dyna_rocks_come
-/* event: four rocks rolling down the slope, again and again from the top. al = 0 */
-void dyna_rocks_event(void)
+/* event: tiles that come and go, harmless, and two items (if they are not coming and going
+   already). No transition */
+static void dyna_flash_starts(Mm1Transition *t, const OvlCamera *cam)
 {
-    dyna_rocks_come();
-    dyna_event_regs();
-}
-
-// @lift 2FB0:0D25 near overlay=DYNA
-/* the end of the rocks' event: nothing (they go on) */
-void dyna_nothing_rocks(void)
-{
-}
-
-/* tiles that come and go, harmless, and two items (if they are not coming and going already) */
-static void dyna_flash_starts(void)
-{
+    (void)cam;
     OvlFlash *f = dyna_flash_vars();
-    if (f->at != 0) return;
-    dyna_event_end(A_END_FLASH);
-    RESTART = A_RESTART_ROCKS;
-    f->start = FLASH_SCRIPT;
-    f->at = FLASH_SCRIPT;
-    f->wrap = 0x3F;
-    f->count = 0;
-    f->hurts = 0;
-    dyna_place_item(5, IT_KIND3, 0x130, 0x200);
-    dyna_place_item(6, IT_KIND5, 0x470, 0x2B0);
+    if (f->at == 0) {
+        dyna_event_end(t, A_END_FLASH);
+        RESTART = A_RESTART_ROCKS;
+        f->start = FLASH_SCRIPT;
+        f->at = FLASH_SCRIPT;
+        f->wrap = 0x3F;
+        f->count = 0;
+        f->hurts = 0;
+        dyna_place_item(5, IT_KIND3, 0x130, 0x200);
+        dyna_place_item(6, IT_KIND5, 0x470, 0x2B0);
+    }
+    dyna_no_more(t);
 }
 
-// @lift 2FB0:0D26 far overlay=DYNA
-/* event: tiles that come and go, harmless, and two items. al = 0 */
-void dyna_flash_event(void)
+/* the end of the rocks' event: nothing (they go on) */
+static void dyna_rocks_go_on(Mm1Transition *t)
 {
-    dyna_flash_starts();
-    dyna_event_regs();
+    (void)t;
 }
 
-// @lift 2FB0:0D9A near overlay=DYNA
 /* the end of that: the rocks go, the tiles stop */
-void dyna_end_flash(void)
+static void dyna_flash_ends(Mm1Transition *t)
 {
+    (void)t;
     for (Mm1Obj *o = ovl_obj(ROCKS); o <= ovl_obj(ROCKS_LAST); o++) o->flags &= ~OBJ_ACTIVE;
-    flags_zc(ovl_obj(ROCKS_LAST)->flags == 0, 0);
+    REGS(flags_zc(ovl_obj(ROCKS_LAST)->flags == 0, 0));
     dyna_flash_vars()->at = 0;
 }
 
-/* six vents, each first after its wait, and three cranes */
-static void dyna_vents_come(void)
+/* event (two doors): six vents, each first after its wait, and three cranes. No transition */
+static void dyna_vents_come(Mm1Transition *t, const OvlCamera *cam)
 {
     static const uint16_t vents[6][2] = {
         { 0x4E0, 0x1F }, { 0x540, 0x3D }, { 0x5A0, 0x4C }, { 0x600, 1 }, { 0x660, 0x10 }, { 0x6C0, 0x2E },
     };
-    dyna_event_end(A_END_VENTS);
+    (void)cam;
+    dyna_event_end(t, A_END_VENTS);
     Mm1Obj *v = ovl_obj(VENTS), *c = ovl_obj(CRANES);
     for (int k = 0; k < 6; k++) {
         v[k].flags |= OBJ_AGAIN;
@@ -342,32 +329,27 @@ static void dyna_vents_come(void)
         c[k].x = (uint16_t)(0x140 + k * 0x200);
         c[k].y = CRANE_TOP_Y;
     }
+    dyna_no_more(t);
 }
 
-// @lift 2FB0:0DBA far overlay=DYNA
-/* event (two doors): six vents, each first after its wait, and three cranes. al = 0 */
-void dyna_vents_event(void)
-{
-    dyna_vents_come();
-    dyna_event_regs();
-}
-
-// @lift 2FB0:0EC8 near overlay=DYNA
 /* the end of that: the vents, the cranes and their drops go */
-void dyna_end_vents(void)
+static void dyna_vents_end(Mm1Transition *t)
 {
+    (void)t;
     for (Mm1Obj *o = ovl_obj(VENTS); o <= ovl_obj(VENTS_LAST); o++) o->flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
     Mm1Obj *last = ovl_obj(DRIPS) + CRANE_DROP - 1;
     for (Mm1Obj *o = ovl_obj(CRANES); o <= last; o++) o->flags &= ~OBJ_ACTIVE;
-    flags_zc(last->flags == 0, 0);
+    REGS(flags_zc(last->flags == 0, 0));
 }
 
-/* twelve drips along the ceiling, each first after its wait, then again after its time */
-static void dyna_drips_come(void)
+/* event: twelve drips along the ceiling, each first after its wait, then again after its time.
+   No transition */
+static void dyna_drips_come(Mm1Transition *t, const OvlCamera *cam)
 {
     static const uint8_t wait[12] = { 6, 2, 4, 1, 3, 5, 6, 2, 4, 1, 3, 5 };
     static const uint8_t again[12] = { 6, 5, 7, 6, 6, 5, 7, 6, 7, 5, 7, 6 };
-    dyna_event_end(A_END_DRIPS);
+    (void)cam;
+    dyna_event_end(t, A_END_DRIPS);
     Mm1Obj *d = ovl_obj(DRIPS);
     for (int k = 0; k < 12; k++) {
         d[k].flags |= OBJ_AGAIN;
@@ -377,53 +359,35 @@ static void dyna_drips_come(void)
         d[k].count = wait[k];
         d[k].drip_again = again[k];
     }
+    dyna_no_more(t);
 }
 
-// @lift 2FB0:0F11 far overlay=DYNA
-/* event: twelve drips along the ceiling. al = 0 */
-void dyna_drips_event(void)
-{
-    dyna_drips_come();
-    dyna_event_regs();
-}
-
-// @lift 2FB0:10E8 near overlay=DYNA
 /* the end of that */
-void dyna_end_drips(void)
+static void dyna_drips_end(Mm1Transition *t)
 {
+    (void)t;
     for (Mm1Obj *o = ovl_obj(DRIPS); o <= ovl_obj(DRIPS_LAST); o++) o->flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
-    flags_zc(ovl_obj(DRIPS_LAST)->flags == 0, 0);
+    REGS(flags_zc(ovl_obj(DRIPS_LAST)->flags == 0, 0));
 }
 
-/* the carrier again, flying right */
-static void dyna_carrier_returns(void)
+/* event: the carrier again, flying right. No transition */
+static void dyna_carrier_returns(Mm1Transition *t, const OvlCamera *cam)
 {
-    dyna_event_end(A_END_CARRIER);
+    (void)cam;
+    dyna_event_end(t, A_END_CARRIER);
     dyna_carrier_comes(0, 0x390, 0x3A0, 6, -0x1E0);
+    dyna_no_more(t);
 }
 
-// @lift 2FB0:1131 far overlay=DYNA
-/* event: the carrier again, flying right. al = 0 */
-void dyna_carrier_event(void)
-{
-    dyna_carrier_returns();
-    dyna_event_regs();
-}
-
-// @lift 2FB0:11AA near overlay=DYNA
-/* the end of that: the carrier stops coming again */
-void dyna_end_carrier_b(void)
-{
-    dyna_carrier_stops();
-}
-
-/* three flames, three pistons, three jets, and two items */
-static void dyna_hazards_come(void)
+/* event: three flames, three pistons, three jets, and two items (run by the restart too). No
+   transition */
+static void dyna_hazards_come(Mm1Transition *t, const OvlCamera *cam)
 {
     static const uint16_t flames[3][2] = { { 0x148, 0x10 }, { 0x1E8, 4 }, { 0x288, 0x0A } };
     static const uint16_t pistons[3][2] = { { 0x328, 2 }, { 0x3C8, 0x0E }, { 0x468, 8 } };
     static const uint16_t jets[3][2] = { { 0x50E, 2 }, { 0x5AE, 0x0C }, { 0x64E, 6 } };
-    dyna_event_end(A_END_HAZARDS);
+    (void)cam;
+    dyna_event_end(t, A_END_HAZARDS);
     RESTART = A_RESTART_HAZARDS;
     Mm1Obj *f = ovl_obj(FLAMES), *p = ovl_obj(PISTONS), *j = ovl_obj(JETS);
     for (int k = 0; k < 3; k++) {
@@ -454,29 +418,23 @@ static void dyna_hazards_come(void)
     }
     dyna_place_item(7, IT_KIND5, 0x700, 0x2B0);
     dyna_place_item(8, IT_KIND3, 0x8B0, 0x4C0);
+    dyna_no_more(t);
 }
 
-// @lift 2FB0:11B1 far overlay=DYNA plain=dyna_hazards_come
-/* event: three flames, three pistons, three jets, and two items. al = 0 */
-void dyna_hazards_event(void)
-{
-    dyna_hazards_come();
-    dyna_event_regs();
-}
-
-// @lift 2FB0:1386 near overlay=DYNA
 /* the end of that */
-void dyna_end_hazards(void)
+static void dyna_hazards_end(Mm1Transition *t)
 {
+    (void)t;
     for (Mm1Obj *o = ovl_obj(FLAMES); o <= ovl_obj(JETS_LAST); o++) o->flags &= ~OBJ_ACTIVE;
-    flags_zc(ovl_obj(JETS_LAST)->flags == 0, 0);
+    REGS(flags_zc(ovl_obj(JETS_LAST)->flags == 0, 0));
 }
 
-/* five walkers */
-static void dyna_walkers_come(void)
+/* event: five walkers. No transition */
+static void dyna_walkers_come(Mm1Transition *t, const OvlCamera *cam)
 {
     static const uint16_t at[5][2] = { { 0x880, 0x37A }, { 0x8A8, 0x3BA }, { 0x838, 0x3FA }, { 0x890, 0x43A }, { 0x858, 0x47A } };
-    dyna_event_end(A_END_WALKERS);
+    (void)cam;
+    dyna_event_end(t, A_END_WALKERS);
     Mm1Obj *w = ovl_obj(WALKERS);
     for (int k = 0; k < 5; k++) {
         w[k].flags |= OBJ_ACTIVE;
@@ -488,28 +446,22 @@ static void dyna_walkers_come(void)
         w[k].walk_left = k & 1 ? 0x810 : 0x830;
         w[k].walk_right = k & 1 ? 0x8B0 : 0x8D0;
     }
+    dyna_no_more(t);
 }
 
-// @lift 2FB0:13BD far overlay=DYNA
-/* event: five walkers. al = 0 */
-void dyna_walkers_event(void)
-{
-    dyna_walkers_come();
-    dyna_event_regs();
-}
-
-// @lift 2FB0:14D5 near overlay=DYNA
 /* the end of that */
-void dyna_end_walkers(void)
+static void dyna_walkers_end(Mm1Transition *t)
 {
+    (void)t;
     for (Mm1Obj *o = ovl_obj(WALKERS); o <= ovl_obj(WALKERS_LAST); o++) o->flags &= ~OBJ_ACTIVE;
-    flags_zc(ovl_obj(WALKERS_LAST)->flags == 0, 0);
+    REGS(flags_zc(ovl_obj(WALKERS_LAST)->flags == 0, 0));
 }
 
 /* ---- the gates ---- */
 
 /* the first step of a gate's event (after the event before has ended): the gate's tiles start
-   at column col, and its sound (ax kept, play_sound's flags) */
+   at column col, and its sound (the answer as the touch gave it, or as the end left it;
+   play_sound's flags) */
 static void dyna_gate_opens(uint16_t col)
 {
     GATE_ROW = GATE_AT_ROW;
@@ -518,23 +470,23 @@ static void dyna_gate_opens(uint16_t col)
     ovl_sound_keep_ax(SND_GATE);
 }
 
-// @lift 2FB0:14F4 far overlay=DYNA
-/* event: the gate before the boss's corridor (overlay.h: ovl_gate_steps) */
-void dyna_gate(void)
+/* event: the gate before the boss's corridor (overlay.h: ovl_gate_step) */
+static void dyna_gate_event(Mm1Transition *t, const OvlCamera *cam)
 {
-    if (EVENT_STEP == 0) {
-        dyna_event_end(A_GATE_NOTHING);
-        RESTART = A_RESTART_GATE;
-        dyna_gate_opens(GATE_AT_COL);
+    (void)cam;
+    if (EVENT_STEP != 0) {
+        ovl_gate_step(&gate, t);
         return;
     }
-    ovl_gate_steps(&gate);
+    dyna_event_end(t, A_GATE_NOTHING);
+    RESTART = A_RESTART_GATE;
+    dyna_gate_opens(GATE_AT_COL);
 }
 
-// @lift 2FB0:15C9 near overlay=DYNA
 /* the end of the gate's event: nothing */
-void dyna_gate_nothing(void)
+static void dyna_gate_ends(Mm1Transition *t)
 {
+    (void)t;
 }
 
 /* Dynaman comes in, and his bomb is made ready */
@@ -552,100 +504,63 @@ static void dyna_boss_comes(void)
     bomb->frame = FR_BOSS_BOMB;
 }
 
-/* past the boss's gate the player is walked: right to the next tile boundary from cam_x until
-   it is at BOSS_ROOM_X, then down 8 a frame while cam_y is below BOSS_ROOM_Y; then it is over */
-typedef struct { int over; uint16_t dx_, dy_; } DynaWalk;
-static DynaWalk dyna_boss_room(uint16_t cam_x, uint16_t cam_y)
+/* event: the boss's gate. Dynaman comes in, the gate opens and shuts behind the player
+   (overlay.h: ovl_gate_step); then past it the player is walked (the game waits): right to the
+   next tile boundary from the camera's x until it is at BOSS_ROOM_X, then down 8 a frame while
+   its y is below BOSS_ROOM_Y; then it is over (1) */
+static void dyna_boss_gate_event(Mm1Transition *t, const OvlCamera *cam)
 {
-    if (cam_x < BOSS_ROOM_X) return (DynaWalk){ 0, (uint16_t)(((cam_x & 7) ^ 7) + 1), 0 };
-    if (cam_y > BOSS_ROOM_Y) return (DynaWalk){ 0, 0, (uint16_t)-8 };
-    return (DynaWalk){ 1, 0, 0 };
-}
-
-// @lift 2FB0:15CA far overlay=DYNA
-/* event: the boss's gate (cx, dx = the camera's x, y). Dynaman comes in, the gate opens and
-   shuts behind the player (overlay.h: ovl_gate_steps); then al = 80h with bx, cx the player's
-   walk across and down, until al = 1: over */
-void dyna_boss_gate(void)
-{
-    uint16_t cam_x = cx, cam_y = dx;
     if (EVENT_STEP == 0) {
-        dyna_event_end(A_END_BOSS);
+        dyna_event_end(t, A_END_BOSS);
         dyna_boss_comes();
         dyna_gate_opens(BOSS_GATE_COL);
         return;
     }
-    if (ovl_gate_steps(&gate)) return;
-    DynaWalk w = dyna_boss_room(cam_x, cam_y);
-    if (cam_x < BOSS_ROOM_X) {
-        ax = SCREEN_CHANGING; bx = w.dx_; cx = 0;
-        flags_zc(0, 0);
+    if (ovl_gate_step(&gate, t)) return;
+    if (cam->x < BOSS_ROOM_X) {
+        ovl_answer_walk(t, SCREEN_CHANGING, (uint16_t)(((cam->x & 7) ^ 7) + 1), 0);
+        REGS(flags_zc(0, 0));
         return;
     }
-    ax = 1;
-    flags_cmp(cam_y, BOSS_ROOM_Y);
-    if (w.over) return;
-    ax = SCREEN_CHANGING; bx = 0; cx = w.dy_;
+    ovl_answer(t, 1);
+    REGS(flags_cmp(cam->y, BOSS_ROOM_Y));
+    if (cam->y <= BOSS_ROOM_Y) return;
+    ovl_answer_walk(t, SCREEN_CHANGING, 0, (uint16_t)-8);
 }
 
-// @lift 2FB0:16FD near overlay=DYNA
 /* the end of the boss's event: he and his bomb go */
-void dyna_end_boss(void)
+static void dyna_boss_ends(Mm1Transition *t)
 {
+    (void)t;
     Mm1Obj *bomb = ovl_obj(BOSS_BOMB);
     ovl_obj(BOSS)->flags &= ~OBJ_ACTIVE;
     bomb->flags &= ~OBJ_ACTIVE;
-    flags_zc(bomb->flags == 0, 0);
+    REGS(flags_zc(bomb->flags == 0, 0));
 }
 
-// @lift 2FB0:170A far overlay=DYNA
-/* "door tile" 1: the boss's bomb has landed. Returns al = 20h and cx:dx = the bomb, which the
-   game blows up (flags as the touch's search left them: found) */
-void dyna_bomb_landed(void)
+/* "door tile" 1: the boss's bomb has landed. The answer: TOUCH_BLOWS_UP, the bomb (cx:dx,
+   which the game blows up; flags as the touch's search left them: found) */
+static void dyna_bomb_lands(Mm1Transition *t, const OvlCamera *cam)
 {
+    (void)cam;
     BOMB_LANDED = 0;
-    cx = OVL_SEG;
-    dx = BOSS_BOMB;
-    ax = 0x20;
-    flags_zc(1, 0);
+    ovl_answer(t, TOUCH_BLOWS_UP);
+    t->down = OVL_SEG;                              /* (Mm1Touched: seg, off) */
+    t->row = BOSS_BOMB;
+    REGS(cx = OVL_SEG; dx = BOSS_BOMB; flags_zc(1, 0));
 }
 
 /* ---- the tiles that come and go, drops, hits ---- */
 
+/* the tiles that come and go */
 static void dyna_tiles_flash(void)
 {
     ovl_flash_tiles(FLASH_VARS);
 }
 
-// @lift 2FB0:171A near overlay=DYNA plain=dyna_tiles_flash
-/* the tiles that come and go */
-void dyna_flash_tiles(void)
-{
-    dyna_tiles_flash();
-}
-
-static void dyna_drop(Mm1Obj *o)
-{
-    ovl_drop(&drops, o);
-}
-
-// @lift 2FB0:17E6 near overlay=DYNA plain=dyna_drop
-/* enemy si is gone: maybe it leaves an item */
-void dyna_drop_item(void)
-{
-    dyna_drop(ovl_obj(si));
-}
-
 static OvlHit dyna_hit(Mm1Obj *o, uint8_t kind)
 {
     return ovl_collide_obj(o, kind);
-}
-
-// @lift 2FB0:1846 near overlay=DYNA plain=dyna_hit
-/* object si against the player and his shots (ah = what it is): cl, ah */
-void dyna_collide(void)
-{
-    dyna_hit(ovl_obj(si), ah);
 }
 
 /* ---- the walkers ---- */
@@ -672,28 +587,15 @@ static void dyna_walkers_frame(void)
     ovl_leave(s);
 }
 
-// @lift 2FB0:186C near overlay=DYNA plain=dyna_walkers_frame
-/* the walkers */
-void dyna_walkers(void)
-{
-    dyna_walkers_frame();
-}
-
 /* ---- the enemies the overlays share ---- */
 
 static const OvlCarrier carrier = { CARRIER, BOMB, FR_CARRIER, FR_BOMB };
 
+/* the carrier and its bomb (overlay.h: ovl_carrier); it comes again carrier_again across from
+   the player */
 static void dyna_carrier_frame(void)
 {
     ovl_carrier(&drops, &carrier);
-}
-
-// @lift 2FB0:1911 near overlay=DYNA plain=dyna_carrier_frame
-/* the carrier and its bomb (overlay.h: ovl_carrier); it comes again carrier_again across from
-   the player */
-void dyna_carrier(void)
-{
-    dyna_carrier_frame();
 }
 
 /* ---- flames, cranes, pistons, drips ---- */
@@ -717,13 +619,6 @@ static void dyna_flames_frame(void)
     }
     ovl_loop_end(FLAMES, FLAMES_LAST);
     ovl_leave(s);
-}
-
-// @lift 2FB0:1B61 near overlay=DYNA plain=dyna_flames_frame
-/* the flames */
-void dyna_flames(void)
-{
-    dyna_flames_frame();
 }
 
 /* a crane over the player opens and drops a thing: its drop, if that is free, falls from
@@ -769,13 +664,6 @@ static void dyna_cranes_frame(void)
     ovl_leave(s);
 }
 
-// @lift 2FB0:1BBE near overlay=DYNA plain=dyna_cranes_frame
-/* the cranes */
-void dyna_cranes(void)
-{
-    dyna_cranes_frame();
-}
-
 /* the pistons: at their top they wait (their count, then 0Ch), then go down 4 a frame to their
    bottom and back up; their frames go round */
 static void dyna_pistons_frame(void)
@@ -805,13 +693,6 @@ static void dyna_pistons_frame(void)
     ovl_leave(s);
 }
 
-// @lift 2FB0:1C89 near overlay=DYNA plain=dyna_pistons_frame
-/* the pistons */
-void dyna_pistons(void)
-{
-    dyna_pistons_frame();
-}
-
 /* a drip starts growing from the ceiling again */
 static void dyna_drip_grows(Mm1Obj *o)
 {
@@ -819,7 +700,7 @@ static void dyna_drip_grows(Mm1Obj *o)
     o->frame = FR_DRIP;
     o->anim = 0;
     o->y = o->drip_y;
-    ax = o->y;                                      /* (as the original leaves it) */
+    ovl_leaves_ax(o->y);                            /* (as the original leaves it) */
     o->vy = 0;
 }
 
@@ -834,23 +715,22 @@ static void dyna_drips_frame(void)
             continue;
         }
         Mm1Queued q = ovl_queue(o, o->frame, QUEUE_FRONT);
-        uint16_t fl = cpu.flags | 0xF002;           /* (pushf) */
         if (ovl_frozen(&drops)) continue;
         if (o->frame != FR_DRIP_FALL) {             /* growing */
-            bx = fl;                                /* (pop bx: the flags stay in bx) */
+            ovl_leaves_bx(ovl_queue_pushf(&q));     /* (pushf after the queue, pop bx: the flags stay in bx) */
             if (parity_even(++o->anim)) o->frame += FRAME_SIZE;
             continue;
         }
         Mm1Move m = ovl_move_y(o, 0, 0, PULL_JUMP);
-        bx = fl;                                    /* (pop bx: the flags stay in bx) */
+        ovl_leaves_bx(ovl_queue_pushf(&q));         /* (pop bx: the flags) */
         o->y += m.move;
-        if (m.hit == 0) {                    /* no floor met (move_object_y's dl) */
+        if (m.hit == 0) {                           /* no floor met (move_object_y's dl) */
             dyna_hit(o, 0);
             continue;
         }
         o->flags &= ~OBJ_ACTIVE;                    /* splashed */
         o->count = o->drip_again;
-        al = o->count;                              /* (as the original leaves it) */
+        REGS(al = o->count);                        /* (as the original leaves it) */
         if (q.got == QS_QUEUED) {
             ovl_sound(SND_SPLASH);
             sh_sound_at(SND_SPLASH, o->x);
@@ -860,30 +740,18 @@ static void dyna_drips_frame(void)
     ovl_leave(s);
 }
 
-// @lift 2FB0:1CF5 near overlay=DYNA plain=dyna_drips_frame
-/* the drips */
-void dyna_drips(void)
-{
-    dyna_drips_frame();
-}
-
 static const OvlVents vents = { VENTS, VENTS_LAST, VENT_SHOTS, FR_VENT, 0x60, FR_VENT_SHOT };
 
+/* the vents and their shots (overlay.h: ovl_vents) */
 static void dyna_vents_frame(void)
 {
     ovl_vents(&drops, &vents);
 }
 
-// @lift 2FB0:1D91 near overlay=DYNA plain=dyna_vents_frame
-/* the vents and their shots (overlay.h: ovl_vents) */
-void dyna_vents(void)
-{
-    dyna_vents_frame();
-}
-
 /* ---- rocks and jets ----
    Their "what it is" for collide_with_player is whatever ah was, with C0h flipped: the
-   original's xor ah, C0h where a mov was meant. So they read ah as the code before left it */
+   original's xor ah, C0h where a mov was meant. So it is what the code before left in ah
+   (overlay.h: OvlLeft), which decides how they hit (and the game keeps it: touch_kind) */
 
 /* the rocks: fall and roll (the game's moves), back to the top (rock_top_x, rock_top_y) when
    they are down past rock_bottom, with a sound when they first land on screen. ah: the pushed
@@ -894,11 +762,10 @@ static void dyna_rocks_frame(void)
     for (Mm1Obj *o = ovl_obj(ROCKS); o <= ovl_obj(ROCKS_LAST); o++) {
         if (!(o->flags & OBJ_ACTIVE)) continue;
         Mm1Queued q = ovl_queue(o, o->frame, QUEUE_FRONT);
-        uint16_t fl = cpu.flags | 0xF002;           /* (pushf) */
         if (ovl_frozen(&drops)) continue;
         o->x += ovl_move_x(o, 0).move;
         Mm1Move m = ovl_move_y(o, 0, 0, PULL_JUMP);
-        ax = fl;                                    /* (pop ax: the flags, as the original leaves them) */
+        ovl_leaves_ax(ovl_queue_pushf(&q));         /* (pushf after the queue, pop ax: the flags) */
         if (q.got == QS_QUEUED && m.move == 0 && (o->flags & ROCK_FRESH)) {   /* landed on screen */
             o->flags &= ~ROCK_FRESH;
             ovl_sound(SND_ROCK);
@@ -912,17 +779,10 @@ static void dyna_rocks_frame(void)
             y = o->rock_top_y;
         }
         o->y = y;
-        dyna_hit(o, ah ^ 0xC0);
+        dyna_hit(o, ovl_left.ax_high ^ 0xC0);
     }
     ovl_loop_end(ROCKS, ROCKS_LAST);
     ovl_leave(s);
-}
-
-// @lift 2FB0:1EEA near overlay=DYNA plain=dyna_rocks_frame
-/* the rocks */
-void dyna_rocks(void)
-{
-    dyna_rocks_frame();
 }
 
 /* the jets: wait (their count), then fire (a sound) through their frames, a frame every other
@@ -947,53 +807,34 @@ static void dyna_jets_frame(void)
                 f = FR_JET;
             }
             o->frame = f;
-            ax = f;                                 /* (as the original leaves it) */
+            ovl_leaves_ax(f);                       /* (as the original leaves it) */
         }
-        dyna_hit(o, ah ^ 0xC0);
+        dyna_hit(o, ovl_left.ax_high ^ 0xC0);
     }
     ovl_loop_end(JETS, JETS_LAST);
     ovl_leave(s);
-}
-
-// @lift 2FB0:1F6F near overlay=DYNA plain=dyna_jets_frame
-/* the jets */
-void dyna_jets(void)
-{
-    dyna_jets_frame();
 }
 
 /* ---- the boss, the items ---- */
 
 static const OvlDynaman dynaman = { BOSS, BOSS_BOMB, FR_DYNAMAN, BOMB_LANDED_AT, 1, 0 };
 
-static void dyna_boss_frame(void)
-{
-    ovl_dynaman(&drops, &dynaman);
-}
-
-// @lift 2FB0:1FDB near overlay=DYNA plain=dyna_boss_frame
 /* Dynaman (overlay.h: ovl_dynaman); his bomb landed, door tile 1 has the game blow it up.
-   Beaten: cf set, ax, bx = where he was */
-void dyna_boss(void)
+   Beaten: the frame is over, where he was */
+static OvlFrame dyna_boss_frame(void)
 {
-    dyna_boss_frame();
+    return ovl_dynaman(&drops, &dynaman);
 }
 
+/* the items */
 static void dyna_items_frame(void)
 {
     ovl_update_items(ITEMS, ITEMS_DROPPED, ITEMS_LAST, SCREEN_STATE);
 }
 
-// @lift 2FB0:213F near overlay=DYNA plain=dyna_items_frame
-/* the items */
-void dyna_update_items(void)
-{
-    dyna_items_frame();
-}
-
-/* the enemies' frame, with the screen state and the camera's tile. What the boss's routine
-   leaves is the answer: cf set when he is beaten, ax, bx = where */
-static void dyna_stage_frame(uint8_t screen, uint16_t col, uint16_t row)
+/* the enemies' frame, with the screen state and the camera's tile. The boss's, last, says
+   whether it is over */
+static OvlFrame dyna_stage_frame(uint8_t screen, uint16_t col, uint16_t row)
 {
     C8(SCREEN_STATE) = screen;
     dyna_flash_vars()->cam_col = col;
@@ -1010,21 +851,10 @@ static void dyna_stage_frame(uint8_t screen, uint16_t col, uint16_t row)
     dyna_rocks_frame();
     dyna_jets_frame();
     dyna_items_frame();
-    dyna_boss_frame();
-}
-
-// @lift 2FB0:21DB far overlay=DYNA plain=dyna_stage_frame
-/* the enemies' frame: al = the screen state, bx, cx = the camera's tile. Returns cf set when
-   the boss is beaten, ax, bx = where */
-void dyna_enemies(void)
-{
-    dyna_stage_frame(al, bx, cx);
+    return dyna_boss_frame();
 }
 
 /* ---- restarts and the start ---- */
-
-/* where the player starts again: map column, row */
-typedef struct { uint16_t col, row; } DynaStart;
 
 /* set the far pointer the original calls one of its own events through */
 static void dyna_self_call(uint16_t event)
@@ -1033,66 +863,40 @@ static void dyna_self_call(uint16_t event)
     C16(SELF_CALL) = event;
 }
 
-/* after a death at the start: the first event again */
-static DynaStart dyna_again_at_start(void)
+/* after a death at the start: the first event again (its flags: xor ax, ax), the start */
+static OvlStart dyna_again_at_start(void)
 {
     dyna_self_call(A_FIRST);
-    dyna_first();
-    return (DynaStart){ 1, 7 };
-}
-
-// @lift 2FB0:2211 near overlay=DYNA plain=dyna_again_at_start
-/* after a death at the start: the first event again; the start (ax, bx), and the event's
-   flags (xor ax, ax) */
-void dyna_restart_start(void)
-{
-    DynaStart p = dyna_again_at_start();
-    ax = p.col; bx = p.row;
-    flags_zc(1, 0);
+    Mm1Transition again;
+    dyna_first(&again, NULL);
+    return (OvlStart){ 1, 7 };
 }
 
 /* after a death past the tiles that come and go: the rocks again */
-static DynaStart dyna_again_at_rocks(void)
+static OvlStart dyna_again_at_rocks(void)
 {
     dyna_self_call(A_ROCKS);
-    dyna_rocks_come();
-    return (DynaStart){ 0xAD, 0x13 };
-}
-
-// @lift 2FB0:2229 near overlay=DYNA
-/* after a death past the tiles that come and go: the rocks again; the start (ax, bx) */
-void dyna_restart_rocks(void)
-{
-    DynaStart p = dyna_again_at_rocks();
-    ax = p.col; bx = p.row;
-    flags_zc(1, 0);
+    Mm1Transition again;
+    dyna_rocks_come(&again, NULL);
+    return (OvlStart){ 0xAD, 0x13 };
 }
 
 /* after a death in the lower part: its hazards again */
-static DynaStart dyna_again_hazards(void)
+static OvlStart dyna_again_hazards(void)
 {
     dyna_self_call(A_HAZARDS);
-    dyna_hazards_come();
-    return (DynaStart){ 1, 0x44 };
+    Mm1Transition again;
+    dyna_hazards_come(&again, NULL);
+    return (OvlStart){ 1, 0x44 };
 }
 
-// @lift 2FB0:2241 near overlay=DYNA
-/* after a death in the lower part: its hazards again; the start (ax, bx) */
-void dyna_restart_hazards(void)
+/* after a death past the gate: the event running ends (its flags); the start is column 98h,
+   row 44h */
+static OvlStart dyna_again_at_gate(void)
 {
-    DynaStart p = dyna_again_hazards();
-    ax = p.col; bx = p.row;
-    flags_zc(1, 0);
-}
-
-// @lift 2FB0:2259 near overlay=DYNA
-/* after a death past the gate: the start is column 98h, row 44h (ax, bx); the flags of the
-   event end it runs */
-void dyna_restart_gate(void)
-{
-    dyna_event_end(A_GATE_NOTHING);
-    ax = 0x98;
-    bx = 0x44;
+    Mm1Transition none;
+    dyna_event_end(&none, A_GATE_NOTHING);
+    return (OvlStart){ 0x98, 0x44 };
 }
 
 /* the stage starts afresh: gravity for the items, the bombs and pieces, the rocks (and
@@ -1111,39 +915,341 @@ static void dyna_setup(void)
     dyna_again_at_start();
 }
 
-// @lift 2FB0:226C far overlay=DYNA
-/* where the player starts (ax = column, bx = row). al != 0: the stage starts afresh (the
-   first event's flags); else the restart at RESTART says (after or al, al) */
-void dyna_start_position(void)
+/* where the player starts: afresh (the first event's flags), or after a death (RESTART, after
+   or al, al) */
+static OvlStart dyna_start(int afresh)
 {
-    if (al == 0) {
-        flags_zc(1, 0);
-        ovl_call(RESTART);
-        return;
+    if (!afresh) {
+        REGS(flags_zc(1, 0));
+        return ovl_run_restart(RESTART);
     }
     dyna_setup();
-    ax = 1;
-    bx = 7;
-    flags_zc(1, 0);
+    REGS(flags_zc(1, 0));
+    return (OvlStart){ 1, 7 };
 }
 
-/* ---- the routines by their offset (ovl_call, the entries: overlay_common.c) ---- */
+#if GAME_LIFT
+/* ---- the rig's wrappers ---- */
+
+// @lift 2FB0:0B31 near overlay=DYNA plain=dyna_rand_next
+/* next random number in ax. dx kept */
+void dyna_rand(void)
+{
+    ovl_rand(SEED);
+}
+
+// @lift 2FB0:0B43 far overlay=DYNA plain=dyna_breaks
+/* can weapon ax break a block? There are none here: cf clear */
+void dyna_can_break(void)
+{
+    ovl_break_regs(dyna_breaks);
+}
+
+// @lift 2FB0:0B45 far overlay=DYNA plain=dyna_touched
+/* the player touches door tile dx: its event (al, bx; cx:dx the thing that blows up) */
+void dyna_touch(void)
+{
+    ovl_touch_regs(dyna_touched);
+}
+
+// @lift 2FB0:0B7C far overlay=DYNA plain=dyna_none
+void dyna_no_transition(void)
+{
+    ovl_event_regs(dyna_none);
+}
+
+// @lift 2FB0:0B7F near overlay=DYNA plain=dyna_end_nothing
+void dyna_nothing(void)
+{
+    ovl_end_regs(dyna_end_nothing);
+}
+
+// @lift 2FB0:0B80 far overlay=DYNA plain=dyna_first
+void dyna_first_event(void)
+{
+    ovl_event_regs(dyna_first);
+}
+
+// @lift 2FB0:0C1B near overlay=DYNA plain=dyna_first_ends
+void dyna_end_carrier(void)
+{
+    ovl_end_regs(dyna_first_ends);
+}
+
+// @lift 2FB0:0C22 far overlay=DYNA plain=dyna_rocks_come
+void dyna_rocks_event(void)
+{
+    ovl_event_regs(dyna_rocks_come);
+}
+
+// @lift 2FB0:0D25 near overlay=DYNA plain=dyna_rocks_go_on
+void dyna_nothing_rocks(void)
+{
+    ovl_end_regs(dyna_rocks_go_on);
+}
+
+// @lift 2FB0:0D26 far overlay=DYNA plain=dyna_flash_starts
+void dyna_flash_event(void)
+{
+    ovl_event_regs(dyna_flash_starts);
+}
+
+// @lift 2FB0:0D9A near overlay=DYNA plain=dyna_flash_ends
+void dyna_end_flash(void)
+{
+    ovl_end_regs(dyna_flash_ends);
+}
+
+// @lift 2FB0:0DBA far overlay=DYNA plain=dyna_vents_come
+void dyna_vents_event(void)
+{
+    ovl_event_regs(dyna_vents_come);
+}
+
+// @lift 2FB0:0EC8 near overlay=DYNA plain=dyna_vents_end
+void dyna_end_vents(void)
+{
+    ovl_end_regs(dyna_vents_end);
+}
+
+// @lift 2FB0:0F11 far overlay=DYNA plain=dyna_drips_come
+void dyna_drips_event(void)
+{
+    ovl_event_regs(dyna_drips_come);
+}
+
+// @lift 2FB0:10E8 near overlay=DYNA plain=dyna_drips_end
+void dyna_end_drips(void)
+{
+    ovl_end_regs(dyna_drips_end);
+}
+
+// @lift 2FB0:1131 far overlay=DYNA plain=dyna_carrier_returns
+void dyna_carrier_event(void)
+{
+    ovl_event_regs(dyna_carrier_returns);
+}
+
+// @lift 2FB0:11AA near overlay=DYNA plain=dyna_carrier_ends
+void dyna_end_carrier_b(void)
+{
+    ovl_end_regs(dyna_carrier_ends);
+}
+
+// @lift 2FB0:11B1 far overlay=DYNA plain=dyna_hazards_come
+void dyna_hazards_event(void)
+{
+    ovl_event_regs(dyna_hazards_come);
+}
+
+// @lift 2FB0:1386 near overlay=DYNA plain=dyna_hazards_end
+void dyna_end_hazards(void)
+{
+    ovl_end_regs(dyna_hazards_end);
+}
+
+// @lift 2FB0:13BD far overlay=DYNA plain=dyna_walkers_come
+void dyna_walkers_event(void)
+{
+    ovl_event_regs(dyna_walkers_come);
+}
+
+// @lift 2FB0:14D5 near overlay=DYNA plain=dyna_walkers_end
+void dyna_end_walkers(void)
+{
+    ovl_end_regs(dyna_walkers_end);
+}
+
+// @lift 2FB0:14F4 far overlay=DYNA plain=dyna_gate_event
+void dyna_gate(void)
+{
+    ovl_event_regs(dyna_gate_event);
+}
+
+// @lift 2FB0:15C9 near overlay=DYNA plain=dyna_gate_ends
+void dyna_gate_nothing(void)
+{
+    ovl_end_regs(dyna_gate_ends);
+}
+
+// @lift 2FB0:15CA far overlay=DYNA plain=dyna_boss_gate_event
+void dyna_boss_gate(void)
+{
+    ovl_event_regs(dyna_boss_gate_event);
+}
+
+// @lift 2FB0:16FD near overlay=DYNA plain=dyna_boss_ends
+void dyna_end_boss(void)
+{
+    ovl_end_regs(dyna_boss_ends);
+}
+
+// @lift 2FB0:170A far overlay=DYNA plain=dyna_bomb_lands
+/* "door tile" 1: al = 20h and cx:dx = the bomb, which the game blows up */
+void dyna_bomb_landed(void)
+{
+    ovl_event_regs(dyna_bomb_lands);
+}
+
+// @lift 2FB0:171A near overlay=DYNA plain=dyna_tiles_flash
+void dyna_flash_tiles(void)
+{
+    dyna_tiles_flash();
+}
+
+// @lift 2FB0:17E6 near overlay=DYNA
+/* enemy si is gone: maybe it leaves an item (the C calls ovl_drop) */
+void dyna_drop_item(void)
+{
+    ovl_drop(&drops, ovl_obj(si));
+}
+
+// @lift 2FB0:1846 near overlay=DYNA plain=dyna_hit
+/* object si against the player and his shots (ah = what it is): cl, ah */
+void dyna_collide(void)
+{
+    dyna_hit(ovl_obj(si), ah);
+}
+
+// @lift 2FB0:186C near overlay=DYNA plain=dyna_walkers_frame
+void dyna_walkers(void)
+{
+    dyna_walkers_frame();
+}
+
+// @lift 2FB0:1911 near overlay=DYNA plain=dyna_carrier_frame
+void dyna_carrier(void)
+{
+    dyna_carrier_frame();
+}
+
+// @lift 2FB0:1B61 near overlay=DYNA plain=dyna_flames_frame
+void dyna_flames(void)
+{
+    dyna_flames_frame();
+}
+
+// @lift 2FB0:1BBE near overlay=DYNA plain=dyna_cranes_frame
+void dyna_cranes(void)
+{
+    dyna_cranes_frame();
+}
+
+// @lift 2FB0:1C89 near overlay=DYNA plain=dyna_pistons_frame
+void dyna_pistons(void)
+{
+    dyna_pistons_frame();
+}
+
+// @lift 2FB0:1CF5 near overlay=DYNA plain=dyna_drips_frame
+void dyna_drips(void)
+{
+    dyna_drips_frame();
+}
+
+// @lift 2FB0:1D91 near overlay=DYNA plain=dyna_vents_frame
+void dyna_vents(void)
+{
+    dyna_vents_frame();
+}
+
+// @lift 2FB0:1EEA near overlay=DYNA plain=dyna_rocks_frame
+void dyna_rocks(void)
+{
+    dyna_rocks_frame();
+}
+
+// @lift 2FB0:1F6F near overlay=DYNA plain=dyna_jets_frame
+void dyna_jets(void)
+{
+    dyna_jets_frame();
+}
+
+// @lift 2FB0:1FDB near overlay=DYNA plain=dyna_boss_frame
+/* beaten: cf set, ax, bx = where he was */
+void dyna_boss(void)
+{
+    dyna_boss_frame();
+}
+
+// @lift 2FB0:213F near overlay=DYNA plain=dyna_items_frame
+void dyna_update_items(void)
+{
+    dyna_items_frame();
+}
+
+// @lift 2FB0:21DB far overlay=DYNA plain=dyna_stage_frame
+/* the enemies' frame: al = the screen state, bx, cx = the camera's tile. Returns cf set when
+   the boss is beaten, ax, bx = where */
+void dyna_enemies(void)
+{
+    ovl_enemies_regs(dyna_stage_frame);
+}
+
+// @lift 2FB0:2211 near overlay=DYNA plain=dyna_again_at_start
+void dyna_restart_start(void)
+{
+    ovl_restart_regs(dyna_again_at_start);
+}
+
+// @lift 2FB0:2229 near overlay=DYNA plain=dyna_again_at_rocks
+void dyna_restart_rocks(void)
+{
+    ovl_restart_regs(dyna_again_at_rocks);
+}
+
+// @lift 2FB0:2241 near overlay=DYNA plain=dyna_again_hazards
+void dyna_restart_hazards(void)
+{
+    ovl_restart_regs(dyna_again_hazards);
+}
+
+// @lift 2FB0:2259 near overlay=DYNA plain=dyna_again_at_gate
+void dyna_restart_gate(void)
+{
+    ovl_restart_regs(dyna_again_at_gate);
+}
+
+// @lift 2FB0:226C far overlay=DYNA plain=dyna_start
+/* where the player starts (ax = column, bx = row). al != 0: the stage starts afresh */
+void dyna_start_position(void)
+{
+    ovl_start_regs(dyna_start);
+}
+#endif /* GAME_LIFT */
+
+/* ---- the routines the game and the overlay reach by their offset (overlay_common.c) ---- */
 const OvlRoutine ovl_dyna_routines[] = {
-    { 0x0B31, dyna_rand }, { 0x0B43, dyna_can_break }, { 0x0B45, dyna_touch },
-    { 0x0B7C, dyna_no_transition }, { 0x0B7F, dyna_nothing }, { 0x0B80, dyna_first_event },
-    { 0x0C1B, dyna_end_carrier }, { 0x0C22, dyna_rocks_event }, { 0x0D25, dyna_nothing_rocks },
-    { 0x0D26, dyna_flash_event }, { 0x0D9A, dyna_end_flash }, { 0x0DBA, dyna_vents_event },
-    { 0x0EC8, dyna_end_vents }, { 0x0F11, dyna_drips_event }, { 0x10E8, dyna_end_drips },
-    { 0x1131, dyna_carrier_event }, { 0x11AA, dyna_end_carrier_b }, { 0x11B1, dyna_hazards_event },
-    { 0x1386, dyna_end_hazards }, { 0x13BD, dyna_walkers_event }, { 0x14D5, dyna_end_walkers },
-    { 0x14F4, dyna_gate }, { 0x15C9, dyna_gate_nothing }, { 0x15CA, dyna_boss_gate },
-    { 0x16FD, dyna_end_boss }, { 0x170A, dyna_bomb_landed }, { 0x171A, dyna_flash_tiles },
-    { 0x17E6, dyna_drop_item }, { 0x1846, dyna_collide }, { 0x186C, dyna_walkers },
-    { 0x1911, dyna_carrier }, { 0x1B61, dyna_flames }, { 0x1BBE, dyna_cranes },
-    { 0x1C89, dyna_pistons }, { 0x1CF5, dyna_drips }, { 0x1D91, dyna_vents },
-    { 0x1EEA, dyna_rocks }, { 0x1F6F, dyna_jets }, { 0x1FDB, dyna_boss },
-    { 0x213F, dyna_update_items }, { 0x21DB, dyna_enemies }, { 0x2211, dyna_restart_start },
-    { 0x2229, dyna_restart_rocks }, { 0x2241, dyna_restart_hazards }, { 0x2259, dyna_restart_gate },
-    { 0x226C, dyna_start_position },
-    { 0, 0 },
+    { .off = 0x0B43, .can_break = dyna_breaks },
+    { .off = 0x0B45, .touch = dyna_touched },
+    { .off = 0x0B7C, .event = dyna_none },
+    { .off = 0x0B7F, .end = dyna_end_nothing },
+    { .off = 0x0B80, .event = dyna_first },
+    { .off = 0x0C1B, .end = dyna_first_ends },
+    { .off = 0x0C22, .event = dyna_rocks_come },
+    { .off = 0x0D25, .end = dyna_rocks_go_on },
+    { .off = 0x0D26, .event = dyna_flash_starts },
+    { .off = 0x0D9A, .end = dyna_flash_ends },
+    { .off = 0x0DBA, .event = dyna_vents_come },
+    { .off = 0x0EC8, .end = dyna_vents_end },
+    { .off = 0x0F11, .event = dyna_drips_come },
+    { .off = 0x10E8, .end = dyna_drips_end },
+    { .off = 0x1131, .event = dyna_carrier_returns },
+    { .off = 0x11AA, .end = dyna_carrier_ends },
+    { .off = 0x11B1, .event = dyna_hazards_come },
+    { .off = 0x1386, .end = dyna_hazards_end },
+    { .off = 0x13BD, .event = dyna_walkers_come },
+    { .off = 0x14D5, .end = dyna_walkers_end },
+    { .off = 0x14F4, .event = dyna_gate_event },
+    { .off = 0x15C9, .end = dyna_gate_ends },
+    { .off = 0x15CA, .event = dyna_boss_gate_event },
+    { .off = 0x16FD, .end = dyna_boss_ends },
+    { .off = 0x170A, .event = dyna_bomb_lands },
+    { .off = 0x21DB, .enemies = dyna_stage_frame },
+    { .off = 0x2211, .restart = dyna_again_at_start },
+    { .off = 0x2229, .restart = dyna_again_at_rocks },
+    { .off = 0x2241, .restart = dyna_again_hazards },
+    { .off = 0x2259, .restart = dyna_again_at_gate },
+    { .off = 0x226C, .start = dyna_start },
+    { .off = 0 },
 };
