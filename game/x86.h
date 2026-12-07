@@ -19,6 +19,27 @@
 #include "../engine/clock.h"
 #include "../engine/ports.h"
 
+/* One source, two builds. The rig's (GAME_LIFT, rig/Makefile) has the @lift wrappers, the calls
+   through registers (call_asm, call_far, the tables) and the register leftovers the original
+   leaves, all of which its verifier checks call by call against the original. The client's has
+   none of that: plain functions call plain functions (CHARGED with the callee's time), and the
+   register names below do not exist there (a use is a compile error), but in the files of the
+   machine's interface (GAME_MACHINE: interrupt handlers, the program's entry, DOS and BIOS calls)
+   and the files not yet plain (no GAME_PLAIN). */
+#if defined(GAME_LIFT) || defined(GAME_MACHINE) || !defined(GAME_PLAIN)
+#define GAME_REGS 1
+#else
+#define GAME_REGS 0
+#endif
+/* register work only the rig's build does: the leftovers the original leaves, which the verifier
+   compares and nothing in the client reads */
+#if GAME_LIFT
+#define REGS(...) do { __VA_ARGS__; } while (0)
+#else
+#define REGS(...) ((void)0)
+#endif
+
+#if GAME_REGS
 #define ax cpu.r[AX]
 #define cx cpu.r[CX]
 #define dx cpu.r[DX]
@@ -43,6 +64,7 @@ static inline int get_cf(void) { return cpu.flags & F_CF ? 1 : 0; }
 static inline void set_cf(int on) { if (on) cpu.flags |= F_CF; else cpu.flags &= ~F_CF; }
 static inline void set_zf(int on) { if (on) cpu.flags |= F_ZF; else cpu.flags &= ~F_ZF; }
 static inline void set_if(int on) { if (on) cpu.flags |= F_IF; else cpu.flags &= ~F_IF; }
+#endif
 
 /* memory at seg:off; video memory goes through the EGA */
 static inline uint8_t M8(uint16_t s, uint16_t o) { return rb(LIN(s, o)); }
@@ -95,28 +117,41 @@ typedef int8_t __attribute__((may_alias)) s8a;
 static inline uint8_t inb(uint16_t p) { return eng_port_in(p); }
 static inline void outb(uint16_t p, uint8_t v) { eng_port_out(p, v); }
 static inline void outw(uint16_t p, uint16_t v) { eng_port_out(p, v); eng_port_out(p + 1, v >> 8); }
+#if GAME_REGS
 void dos_int(int n);                    /* int n through the vector table (BIOS, DOS, the game's own) */
 
 /* stack, for code that passes things on it */
 static inline void push16(uint16_t v) { sp -= 2; SET16(ss, sp, v); }
 static inline uint16_t pop16(void) { uint16_t v = M16(ss, sp); sp += 2; return v; }
 
-/* run an original routine that has no C version yet (test rig only) */
+/* run the routine at off in the code segment through the machine: the converted C at that address
+   (the original's, in the rig, under -v or with no C) */
 void call_asm(uint16_t off);
 /* call a far routine, as "pushf; call far" when pushf is set (chaining to an old interrupt handler) */
 void call_far(uint16_t seg, uint16_t off, int pushf);
+/* leave by jumping to seg:off (a far jmp to an old interrupt handler); the routine's own return is skipped */
+void jmp_far(uint16_t seg, uint16_t off);
+#endif
 /* a plain C call standing in for call_asm() of a converted routine, with the same time: the
    routine's charge is made as the rig makes it when call_asm reaches the routine (its pre before,
    its post after, interrupts taken as they come due), so -c runs exactly as before. W is the
    routine's @lift function (its wrapper), call the plain C:  CHARGED(platform_push_x, platforms_x(o));
-   tools/c_calls.py does not count what is inside as a direct call (the callee charges itself). */
-void lift_charge(void (*w)(void), int after);
-#define CHARGED(w, call) do { lift_charge(w, 0); call; lift_charge(w, 1); } while (0)
+   tools/c_calls.py does not count what is inside as a direct call (the callee charges itself).
+   The charge is the routine's record (lr_<wrapper>, game/<game>/lifted.c), so the wrapper itself
+   need not be built (the client builds none but the entries). */
+struct Lifted;
+void lift_charge(const struct Lifted *l, int after);
+#define CHARGED(w, call) do { extern const struct Lifted *const lr_##w; lift_charge(lr_##w, 0); call; lift_charge(lr_##w, 1); } while (0)
 /* the same with a label before the call: a run taken up again from a safe point inside the call
    (game/resume.h) jumps to it, the charge before already made */
-#define CHARGED_AT(label, w, call) do { lift_charge(w, 0); label: call; lift_charge(w, 1); } while (0)
-/* leave by jumping to seg:off (a far jmp to an old interrupt handler); the routine's own return is skipped */
-void jmp_far(uint16_t seg, uint16_t off);
+#define CHARGED_AT(label, w, call) do { extern const struct Lifted *const lr_##w; lift_charge(lr_##w, 0); label: call; lift_charge(lr_##w, 1); } while (0)
+/* the same by a routine's record (lift_at: a routine found by its address, as through a table) */
+#define CHARGED_BY(l, call) do { const struct Lifted *l_ = (l); lift_charge(l_, 0); call; lift_charge(l_, 1); } while (0)
+/* with what the engine's view of the game (engine/context.h) reads of the call: the register
+   the original passes it in (a frame, a column), lift_enter_arg */
+extern uint16_t lift_enter_arg;
+#define CHARGED_ARG(w, arg, call) do { lift_enter_arg = (arg); CHARGED(w, call); } while (0)
+#define CHARGED_BY_ARG(l, arg, call) do { lift_enter_arg = (arg); CHARGED_BY(l, call); } while (0)
 /* time passes as if n instructions ran (only matters where the hardware is timed by the CPU).
    An interrupt that comes due meanwhile is taken, as it would be between the original's
    instructions (unless interrupts are off). */

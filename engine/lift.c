@@ -41,7 +41,7 @@ void lift_overlay(const char *name)
     snprintf(overlay, sizeof overlay, "%s", name);
     if (!by_lin) return;
     /* the overlay's routines take the place of the last one's */
-    for (int i = 0; i < ntable; i++) if (table[i].fn && table[i].overlay) {
+    for (int i = 0; i < ntable; i++) if (table[i].overlay) {
         uint16_t seg = eng_load_seg + table[i].para;
         const Lifted **slot = &by_lin[LIN(seg, table[i].off)];
         if (!strcmp(table[i].overlay, overlay)) *slot = &table[i];
@@ -82,8 +82,11 @@ static void charge(int n)
    entered, by call_asm or CHARGED; it only reads. NULL in the rig */
 void (*lift_enter_hook)(const Lifted *l);
 
+uint16_t lift_enter_arg;
+
 void lift_call(const Lifted *l)
 {
+    lift_enter_arg = cpu.r[DI];
     if (lift_enter_hook) lift_enter_hook(l);
     charge(l->pre);
     l->fn();
@@ -91,13 +94,8 @@ void lift_call(const Lifted *l)
 }
 
 /* CHARGED (x86.h): a plain call in place of call_asm, charged as the hook would charge it */
-void lift_charge(void (*w)(void), int after)
+void lift_charge(const Lifted *l, int after)
 {
-    static const Lifted *last;
-    const Lifted *l = last && last->fn == w ? last : NULL;
-    for (int i = 0; !l && i < ntable; i++) if (table[i].fn == w) l = &table[i];
-    if (!l) { fprintf(stderr, "lift_charge: not a converted routine\n"); exit(4); }
-    last = l;
     if (!after) { if (lift_enter_hook) lift_enter_hook(l); charge(l->pre); return; }
     charge(l->post);
     poll_interrupts();            /* what call_asm's service() does after the routine */
@@ -112,6 +110,9 @@ void lift_run_c(const Lifted *l)
     jumped = outer;
 }
 
+const Lifted *lift_at(uint16_t seg, uint16_t off) { return by_lin ? by_lin[LIN(seg, off)] : NULL; }
+uint16_t lift_code(void) { return code_seg; }
+
 void jmp_far(uint16_t seg, uint16_t off) { cpu.s[CS] = seg; cpu.ip = off; jumped = 1; }
 
 /* at each step of the machine (eng_clock_step_hook): a converted routine's start runs as C */
@@ -120,6 +121,10 @@ int lift_hook(void)
     if (lift_checker && lift_checker->probe && lift_checker->probe()) return 0;
     if (!mode || busy) return 0;
     const Lifted *l = by_lin[LIN(cpu.s[CS], cpu.ip)];
+    if (l && !l->fn) {            /* the client: a routine it calls only as plain C */
+        fprintf(stderr, "%s (%04X:%04X) reached through the machine: the client calls it only directly\n", l->name, cpu.s[CS], cpu.ip);
+        exit(3);
+    }
     if (!l) {
         if (lift_checker && lift_checker->original) lift_checker->original();
         return 0;
@@ -219,7 +224,7 @@ void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, i
     table = t;
     if (n > LIFT_MAX) { fprintf(stderr, "too many routines\n"); exit(1); }
     ntable = n;
-    for (int i = 0; i < n; i++) if (t[i].fn && !t[i].overlay) {
+    for (int i = 0; i < n; i++) if (!t[i].overlay) {
         uint16_t seg = t[i].para == LIFT_CODE ? code_seg : eng_load_seg + t[i].para;
         by_lin[LIN(seg, t[i].off)] = &t[i];
     }
