@@ -36,9 +36,6 @@
 #define CTX_MSG_QUIT        0x2221
 #define CTX_BAR_BOSS        0x0BF5
 #define CTX_BOSS_RECENT     8
-#define CTX_SOUND_PTR       0x0270
-#define CTX_SOUND_LISTS     0x0256
-#define CTX_SOUNDS          13
 /* the converted routines, by their address */
 #define CTX_SETUP_DRAW      0xD40F
 #define CTX_LOAD_PICTURE    0xB344
@@ -99,17 +96,8 @@ static void mm3_ctx_frame(EngContext *c)
     else if (CTX_STATUS & CTX_DYING) c->screen = ENG_CTX_DEATH;
 }
 
-/* the sound playing: the list sound_ptr is in (they lie one after another) */
-static int mm3_ctx_sound_now(void)
-{
-    uint16_t p = V16(CTX_SOUND_PTR);
-    int best = -1;
-    for (int n = 0; n < CTX_SOUNDS; n++) {
-        uint16_t s = V16(CTX_SOUND_LISTS + 2 * n);
-        if (s <= p && (best < 0 || s >= V16(CTX_SOUND_LISTS + 2 * best))) best = n;
-    }
-    return best;
-}
+/* the sound playing (game/shared/sound.c) */
+static int mm3_ctx_sound_now(void) { return sh_sound_now(&mm3_sound); }
 
 /* map x on the screen: from the camera (positional sound) */
 static int mm3_ctx_screen_x(int map_x)

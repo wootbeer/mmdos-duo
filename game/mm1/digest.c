@@ -22,7 +22,7 @@ void (*mm1_frame_hook)(void);
 
 int mm1_state_regions(StateRegion *r)
 {
-    static const struct { const char *seg; uint16_t para, off; uint32_t len; } parts[] = {
+    static const StatePart parts[] = {
         { "data", 0x0000, 0x0000, 0x0190 },
         { "data", 0x0000, 0x87F0, 0x0001 },
         { "data", 0x0000, 0x87FE, 0x003A },
@@ -32,17 +32,7 @@ int mm1_state_regions(StateRegion *r)
         { "code", 0x0FFA, 0x1668, 0x3DF8 },
         { "ovl",  0x2FB0, 0x0000, 0x4000 },
     };
-    int n = (int)(sizeof parts / sizeof parts[0]);
-    for (int i = 0; i < n; i++)
-        r[i] = (StateRegion){ parts[i].seg, parts[i].off, parts[i].len, LIN(SEG_LOADED + parts[i].para, parts[i].off) };
-    return n;
+    return state_regions_of(r, parts, (int)(sizeof parts / sizeof parts[0]), SEG_LOADED);
 }
 
-uint64_t mm1_state_digest(void)
-{
-    StateRegion r[STATE_REGIONS_MAX];
-    int n = mm1_state_regions(r);
-    uint64_t h = STATE_HASH_INIT;
-    for (int i = 0; i < n; i++) h = state_hash(h, &cpu.memory[r[i].lin], r[i].len);
-    return h;
-}
+uint64_t mm1_state_digest(void) { return state_digest_of(cpu.memory, mm1_state_regions); }
