@@ -1,14 +1,13 @@
 /* leftovers.c - Mega Man (MM1): the registers the game's routines leave, from their plain
  * results: what queue_sprite, the scans, move_object_x and _y, play_sound and collide_with_player
- * leave. The rig's wrappers leave them (the verifier compares them), and the overlays call the
- * game's routines through helpers that leave them too (overlay.h).
+ * leave. The rig's wrappers leave them (the verifier compares them), and so do the overlays'
+ * helpers that call the game's routines (overlay.h): the *_regs, the rig's alone (GAME_LIFT).
  *
  * A few of these reach the game's memory through the overlays' own code, in both builds: what
  * the routines leave in ah and bx (the boss's place when the intro or Wily's stage ends,
  * overlay.h: OvlLeft), and queue_sprite's flags and ah (DYNA's rocks and jets collide with what
- * ah holds). So those are plain functions of the results (mm1_queue_ax ...), and the *_regs
- * below set the registers from them. */
-#define GAME_MACHINE
+ * ah holds). So those are plain functions of the results (mm1_queue_ax ...), which the client
+ * uses as they are and the *_regs set the registers from. */
 #include "stage_play.h"
 
 #define sound_list(n)   V16(0x0246 + 2 * (n))      /* sound n: its speaker divisors */
@@ -80,6 +79,7 @@ uint16_t mm1_queue_flags(const Mm1Queued *r)
     }
 }
 
+#if GAME_LIFT
 /* the registers and flags queue_sprite leaves, from how it went */
 void mm1_queue_regs(const Mm1Queued *r)
 {
@@ -94,8 +94,11 @@ void mm1_queue_regs(const Mm1Queued *r)
     cpu.flags = (uint16_t)((cpu.flags & ~ARITH_FLAGS) | mm1_queue_flags(r));
 }
 
+#endif /* GAME_LIFT */
+
 /* ---- the scans, move_object_x and _y ---- */
 
+#if GAME_LIFT
 /* the registers a scan leaves (down a column: cf from the last step's add) */
 void mm1_scan_regs(Mm1Scan s, int column)
 {
@@ -103,6 +106,8 @@ void mm1_scan_regs(Mm1Scan s, int column)
     al = mm1_tiles()->flags[s.last];
     set_cf(column && s.end < map_width); set_zf(s.end == 0);
 }
+
+#endif /* GAME_LIFT */
 
 /* what move_object_x leaves in ah (given what was there before: kept on a ladder) and bx */
 uint8_t mm1_move_x_ah(const Mm1Move *m, uint8_t was)
@@ -115,6 +120,7 @@ uint16_t mm1_move_x_bx(const Mm1Move *m)
     return m->dir ? m->scan.last : m->box;
 }
 
+#if GAME_LIFT
 /* the registers move_object_x leaves for move m of an object with these phys bits */
 void mm1_move_x_regs(const Mm1Move *m, uint8_t phys)
 {
@@ -133,6 +139,8 @@ void mm1_move_x_regs(const Mm1Move *m, uint8_t phys)
     else { di = (uint16_t)m->move; set_cf(m->dir < 0 && m->move != 0); set_zf(m->move == 0); }
 }
 
+#endif /* GAME_LIFT */
+
 /* what move_object_y leaves in ah (the pull, kept unless it stopped) and bx */
 uint8_t mm1_move_y_ah(const Mm1Move *m, uint8_t was)
 {
@@ -146,6 +154,7 @@ uint16_t mm1_move_y_bx(const Mm1Move *m)
     return m->edge;
 }
 
+#if GAME_LIFT
 /* the registers move_object_y leaves for move m of an object with these phys bits (ah, the
    pull, kept unless it stopped) */
 void mm1_move_y_regs(const Mm1Move *m, uint8_t phys)
@@ -164,6 +173,8 @@ void mm1_move_y_regs(const Mm1Move *m, uint8_t phys)
     set_cf(0); set_zf(dl == 0);
 }
 
+#endif /* GAME_LIFT */
+
 /* ---- play_sound ---- */
 
 /* what play_sound leaves in ah for sound n: n's high byte, or if it started (sounds on) the
@@ -173,6 +184,7 @@ uint8_t mm1_sound_ah(uint16_t n)
     return (uint8_t)((sound_on && n <= SND_LAST ? sound_list(n) : n) >> 8);
 }
 
+#if GAME_LIFT
 /* the registers play_sound leaves for sound n: ax = n, or if it started, ah = the high byte
    of its divisors' address and al = port 61h; zf = the sound is off */
 void mm1_sound_regs(uint16_t n)
@@ -181,6 +193,8 @@ void mm1_sound_regs(uint16_t n)
     set_cf(0); set_zf(!sound_on);
     if (sound_on && n <= SND_LAST) ax = (uint16_t)((sound_list(n) & 0xFF00) | inb(0x61));
 }
+
+#endif /* GAME_LIFT */
 
 /* ---- collide_with_player ---- */
 
@@ -216,6 +230,7 @@ uint16_t mm1_collide_bx(const Mm1Touch *t)
     return b;
 }
 
+#if GAME_LIFT
 /* the registers the original's box code leaves */
 static void box_regs(Mm1Box b, const Mm1Obj *o)
 {
@@ -250,3 +265,4 @@ void mm1_collide_regs(const Mm1Touch *t)
     cl = t->result;
     ah = (uint8_t)weapon;
 }
+#endif /* GAME_LIFT */

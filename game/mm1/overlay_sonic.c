@@ -4,12 +4,11 @@
  * falls and throws three sonic waves.
  * Source: decomp/mm1/overlays/SONIC.ASM.
  *
- * Plain C (overlay.h, docs/CONVERTING.md): each routine's work is a static function with
- * parameters, and its @lift function a thin wrapper that gives register code the registers and
- * flags the original leaves. The game reaches the entry points (start_position, can_break,
- * touch, enemies, and the events and no_transition as the screen transition); the events' ends
- * and the restarts are reached through EVENT_END and RESTART; the rest only this file's C calls. */
-#define GAME_MACHINE                    /* register code in both builds (overlay.h) */
+ * Plain C (overlay.h, docs/CONVERTING.md): each routine is a static function with parameters
+ * and results. The game reaches the entries (the start, can break, touch, the enemies' frame,
+ * and the events and no transition as the screen transition), the overlay its events' ends
+ * through EVENT_END and the restarts through RESTART: they are in the table at the end, by their
+ * offset. The @lift functions are the rig's (#if GAME_LIFT). */
 #include "overlay.h"
 
 /* the overlay's objects */
@@ -114,11 +113,13 @@ static inline OvlBlock *sonic_block(int k) { return (OvlBlock *)&C8(BLOCKS + k *
 static inline OvlFlash *sonic_flash(void) { return (OvlFlash *)&C8(FLASH_VARS); }
 
 static const OvlDrops sonic_drops = { SEED, NEXT_DROP, ITEMS, ITEMS_DROPPED, SCREEN_STATE };
+static const OvlDoors sonic_doors = { DOOR_TILES, DOOR_EVENTS, A_NO_TRANSITION, EVENT_STEP_AT };
 
-/* end the event running now (its routine at EVENT_END), and say what ends the next */
-static void sonic_event_end(uint16_t next)
+/* end the event running now (its routine at EVENT_END, which may change the answer), and say
+   what ends the next */
+static void sonic_event_end(Mm1Transition *t, uint16_t next)
 {
-    ovl_call(EVENT_END);
+    ovl_run_end(EVENT_END, t);
     EVENT_END = next;
 }
 
@@ -129,39 +130,29 @@ static uint16_t sonic_rand_next(void)
     return ovl_rand_next(SEED);
 }
 
-// @lift 2FB0:07F7 near overlay=SONIC plain=sonic_rand_next
-/* next random number in ax. dx kept */
-void sonic_rand(void)
+/* can a weapon break the block at a map offset? The blocks in the table take damage by weapon
+   (Dyna's as Volt's) until their energy is gone: 1 then */
+static int sonic_breaks(uint16_t arm, uint16_t at)
 {
-    ovl_rand(SEED);
+    return ovl_breaks(BLOCKS, BLOCKS_LAST, arm, at);
 }
 
-// @lift 2FB0:0809 far overlay=SONIC
-/* can weapon ax break the block at map offset di? The blocks in the table take damage by weapon
-   (Dyna's as Volt's) until their energy is gone: cf set then */
-void sonic_can_break(void)
+/* the player touches a door tile: its event */
+static Mm1Touched sonic_touched(uint8_t state, uint16_t door)
 {
-    ovl_can_break(BLOCKS, BLOCKS_LAST);
+    return ovl_touched(&sonic_doors, state, door);
 }
 
-// @lift 2FB0:0837 far overlay=SONIC
-/* the player touches door tile dx: its event */
-void sonic_touch(void)
-{
-    ovl_touch(DOOR_TILES, DOOR_EVENTS, A_NO_TRANSITION, EVENT_STEP_AT);
-}
-
-// @lift 2FB0:0865 far overlay=SONIC
 /* the screen transition when there is none */
-void sonic_no_transition(void)
+static void sonic_none(Mm1Transition *t, const OvlCamera *cam)
 {
-    ovl_no_transition();
+    ovl_none(t, cam);
 }
 
-// @lift 2FB0:0868 near overlay=SONIC
 /* the end of an event that needs no tidying up */
-void sonic_nothing(void)
+static void sonic_end_nothing(Mm1Transition *t)
 {
+    (void)t;
 }
 
 /* ---- what the events set up ---- */
@@ -227,22 +218,21 @@ static void sonic_arm_swooper(Mm1Obj *o, uint8_t delay, int16_t vx, uint16_t y)
     o->lim_left = 0x30;
 }
 
-/* switch the spawner at off on: its thing waits its time, then shows frame, damage dmg */
-static void sonic_arm_spawner(uint16_t off, uint16_t frame, uint8_t dmg)
+/* switch the spawners first..last (k-th of the table) on: each one's thing waits its time,
+   then shows frame, damage dmg. The original leaves the last one's thing in bx, which the event
+   answers with: the touch's transition */
+static void sonic_arm_spawners(Mm1Transition *t, int first, int last, uint16_t frame, uint8_t dmg)
 {
-    SonicSpawner *spw = sonic_spawner(off);
-    spw->flags |= SPAWN_ON;
-    Mm1Obj *o = ovl_obj(spw->obj);
-    o->anim = spw->wait;
-    o->frame = frame;
-    o->damage = dmg;
-    bx = spw->obj;                                   /* (as the original leaves it) */
-}
-
-/* the spawners first..last (k-th of the table) */
-static void sonic_arm_spawners(int first, int last, uint16_t frame, uint8_t dmg)
-{
-    for (int k = first; k <= last; k++) sonic_arm_spawner((uint16_t)(SPAWNERS + k * sizeof(SonicSpawner)), frame, dmg);
+    for (int k = first; k <= last; k++) {
+        SonicSpawner *spw = sonic_spawner((uint16_t)(SPAWNERS + k * sizeof(SonicSpawner)));
+        spw->flags |= SPAWN_ON;
+        Mm1Obj *o = ovl_obj(spw->obj);
+        o->anim = spw->wait;
+        o->frame = frame;
+        o->damage = dmg;
+        t->right = spw->obj;                        /* (as the original leaves it: bx) */
+        REGS(bx = spw->obj);
+    }
 }
 
 static void sonic_spawners_off(int first, int last)
@@ -250,163 +240,142 @@ static void sonic_spawners_off(int first, int last)
     for (int k = first; k <= last; k++) sonic_spawner((uint16_t)(SPAWNERS + k * sizeof(SonicSpawner)))->flags &= ~SPAWN_ON;
 }
 
-/* the start: two chasers and two hoppers */
-static void sonic_first_lot(void)
+/* event at the start: two chasers and two hoppers. No transition */
+static void sonic_first_lot(Mm1Transition *t, const OvlCamera *cam)
 {
-    sonic_event_end(A_END_FIRST);
+    (void)cam;
+    sonic_event_end(t, A_END_FIRST);
     RESTART = A_RESTART_START;
     sonic_arm_chaser(ovl_obj(CHASERS), 0x1E, 0x18, 0xB0, 0x168, 0xB0, 0x318, 0x168, 0x1D8);
     sonic_arm_chaser(ovl_obj(CHASERS) + 1, 0x32, 6, 0x250, 0x168, 0xB0, 0x318, 0x168, 0x1D8);
     sonic_arm_hopper(ovl_obj(HOPPERS), 0xAA, 0x1DC, 0xAA, 0x2B0);
     sonic_arm_hopper(ovl_obj(HOPPERS) + 1, 0x258, 0x1DC, 0xAA, 0x2B0);
+    ovl_answer(t, 0);
+    REGS(flags_zc(1, 0));
 }
 
-// @lift 2FB0:0869 far overlay=SONIC
-/* event at the start: two chasers and two hoppers. ax = 0: no transition */
-void sonic_first_event(void)
-{
-    sonic_first_lot();
-    ax = 0;
-    flags_zc(1, 0);
-}
+/* An event's end may leave ax as the answer of the event that ends it (the gates' first steps
+   keep it): those that do say so, through ovl_answer */
 
-// @lift 2FB0:09A3 near overlay=SONIC
 /* the end of the first event: those enemies go, the way on opens (map tiles), the two blocks
    there get their energy back */
-void sonic_end_first(void)
+static void sonic_first_ends(Mm1Transition *t)
 {
     Mm1Obj *c = ovl_obj(CHASERS), *h = ovl_obj(HOPPERS);
     c[0].flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
     c[1].flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
     h[0].flags &= ~OBJ_ACTIVE;
     h[1].flags &= ~OBJ_ACTIVE;
-    flags_zc(h[1].flags == 0, 0);
+    REGS(flags_zc(h[1].flags == 0, 0));
     MAP8(0x147B) = MAP8(0x147C) = 0x9C;
     MAP8(0x1543) = MAP8(0x1544) = 0x9E;
     MAP8(0x160B) = MAP8(0x160C) = 0x9E;
     MAP8(0x16D3) = MAP8(0x16D4) = 0x9E;
     sonic_block(0)->energy = 8;
     sonic_block(1)->energy = 8;
-    ax = 0x9E9C;                                    /* (as the original leaves it) */
+    ovl_answer(t, 0x9E9C);                          /* (as the original leaves it: ax) */
 }
 
-/* the second lot: three spawners and a walker */
-static void sonic_second_lot(void)
+/* second event: three spawners and a walker. No transition (bx the last spawner's thing) */
+static void sonic_second_lot(Mm1Transition *t, const OvlCamera *cam)
 {
-    sonic_event_end(A_END_SECOND);
-    sonic_arm_spawners(0, 2, FR_SPAWNED_BIG, 4);
+    (void)cam;
+    sonic_event_end(t, A_END_SECOND);
+    sonic_arm_spawners(t, 0, 2, FR_SPAWNED_BIG, 4);
     sonic_arm_walker(ovl_obj(WALKERS), 0x3F8, 0x1DB, 0x3E8, 0x528);
+    ovl_answer(t, 0);
+    REGS(flags_zc(1, 0));
 }
 
-// @lift 2FB0:09F5 far overlay=SONIC
-/* second event: three spawners and a walker. ax = 0 */
-void sonic_second_event(void)
-{
-    sonic_second_lot();
-    ax = 0;
-    flags_zc(1, 0);
-}
-
-// @lift 2FB0:0A93 near overlay=SONIC
 /* the end of the second event: they go, three tiles open, three blocks get their energy back */
-void sonic_end_second(void)
+static void sonic_second_ends(Mm1Transition *t)
 {
     sonic_spawners_off(0, 2);
     Mm1Obj *w = ovl_obj(WALKERS);
     w->flags &= ~OBJ_ACTIVE;
-    flags_zc(w->flags == 0, 0);
+    REGS(flags_zc(w->flags == 0, 0));
     MAP8(0x10B4) = MAP8(0x13CA) = MAP8(0x13DC) = 1;
     sonic_block(7)->energy = 1;
     sonic_block(8)->energy = 1;
     sonic_block(9)->energy = 1;
-    al = 1;                                         /* (as the original leaves it) */
+    t->state = 1;                                   /* (as the original leaves it: al) */
+    REGS(al = 1);
 }
 
-/* the third lot: five spawners and three walkers */
-static void sonic_third_lot(void)
+/* third event: five spawners and three walkers. No transition */
+static void sonic_third_lot(Mm1Transition *t, const OvlCamera *cam)
 {
-    sonic_event_end(A_END_THIRD);
-    sonic_arm_spawners(3, 7, FR_SPAWNED, 6);
+    (void)cam;
+    sonic_event_end(t, A_END_THIRD);
+    sonic_arm_spawners(t, 3, 7, FR_SPAWNED, 6);
     Mm1Obj *w = ovl_obj(WALKERS);
     sonic_arm_walker(w, 0x44C, 0x28B, 0x438, 0x488);
     sonic_arm_walker(w + 1, 0x578, 0x2DB, 0x548, 0x5F8);
     sonic_arm_walker(w + 2, 0x44C, 0x2EB, 0x438, 0x498);
+    ovl_answer(t, 0);
+    REGS(flags_zc(1, 0));
 }
 
-// @lift 2FB0:0AD5 far overlay=SONIC
-/* third event: five spawners and three walkers. ax = 0 */
-void sonic_third_event(void)
+/* a hopper woken by a door tile on its own (unless it is about already), its wait at 5. No
+   transition */
+static void sonic_wake_hopper(Mm1Transition *t, Mm1Obj *o, uint16_t x, uint16_t y)
 {
-    sonic_third_lot();
-    ax = 0;
-    flags_zc(1, 0);
+    if (!(o->flags & OBJ_ACTIVE)) {
+        o->flags |= OBJ_ACTIVE;
+        o->anim = 5;
+        o->energy = 1;
+        o->damage = 4;
+        o->frame = FR_HOPPER;
+        o->x = x;
+        o->y = y;
+        o->lim_left = 0xD8;
+        o->lim_right = 0x3D8;
+        o->state = 0;
+        o->vy = 0;
+    }
+    ovl_answer(t, 0);
+    REGS(flags_zc(1, 0));
 }
 
-/* a hopper woken by a door tile on its own (unless it is about already), its wait at 5 */
-static void sonic_wake_hopper(Mm1Obj *o, uint16_t x, uint16_t y)
+/* events: the first, second, third hopper */
+static void sonic_hopper_a_wakes(Mm1Transition *t, const OvlCamera *cam)
 {
-    if (o->flags & OBJ_ACTIVE) return;
-    o->flags |= OBJ_ACTIVE;
-    o->anim = 5;
-    o->energy = 1;
-    o->damage = 4;
-    o->frame = FR_HOPPER;
-    o->x = x;
-    o->y = y;
-    o->lim_left = 0xD8;
-    o->lim_right = 0x3D8;
-    o->state = 0;
-    o->vy = 0;
+    (void)cam;
+    sonic_wake_hopper(t, ovl_obj(HOPPERS), 0x298, 0x31B);
 }
 
-// @lift 2FB0:0C19 far overlay=SONIC
-/* event: the first hopper. ax = 0 */
-void sonic_hopper_a(void)
+static void sonic_hopper_b_wakes(Mm1Transition *t, const OvlCamera *cam)
 {
-    sonic_wake_hopper(ovl_obj(HOPPERS), 0x298, 0x31B);
-    ax = 0;
-    flags_zc(1, 0);
+    (void)cam;
+    sonic_wake_hopper(t, ovl_obj(HOPPERS) + 1, 0x1B8, 0x31B);
 }
 
-// @lift 2FB0:0C6D far overlay=SONIC
-/* event: the second hopper. ax = 0 */
-void sonic_hopper_b(void)
+static void sonic_hopper_c_wakes(Mm1Transition *t, const OvlCamera *cam)
 {
-    sonic_wake_hopper(ovl_obj(HOPPERS) + 1, 0x1B8, 0x31B);
-    ax = 0;
-    flags_zc(1, 0);
-}
-
-// @lift 2FB0:0CC1 far overlay=SONIC
-/* event: the third hopper. ax = 0 */
-void sonic_hopper_c(void)
-{
-    sonic_wake_hopper(ovl_obj(HOPPERS) + 2, 0xD8, 0x31B);
-    ax = 0;
-    flags_zc(1, 0);
+    (void)cam;
+    sonic_wake_hopper(t, ovl_obj(HOPPERS) + 2, 0xD8, 0x31B);
 }
 
 /* the ladder down (map offsets, top to bottom) */
 static const uint16_t sonic_ladder[5] = { 0x2C32, 0x2CFA, 0x2DC2, 0x2E8A, 0x2F52 };
 
-// @lift 2FB0:0D15 far overlay=SONIC
-/* event: the ladder down is taken away behind the player (tile 13h). ax = 0 */
-void sonic_close_ladder(void)
+/* event: the ladder down is taken away behind the player (tile 13h). No transition */
+static void sonic_ladder_closes(Mm1Transition *t, const OvlCamera *cam)
 {
+    (void)cam;
     for (int k = 0; k < 5; k++) MAP8(sonic_ladder[k]) = 0x13;
-    ax = 0;
-    flags_zc(1, 0);
+    ovl_answer(t, 0);
+    REGS(flags_zc(1, 0));
 }
 
-// @lift 2FB0:0D37 near overlay=SONIC
 /* the end of the third event: its enemies and the hoppers go, the map and the ladder come back,
    five blocks get their energy back */
-void sonic_end_third(void)
+static void sonic_third_ends(Mm1Transition *t)
 {
     sonic_spawners_off(3, 7);
     for (Mm1Obj *w = ovl_obj(WALKERS); w <= ovl_obj(WALKERS) + 2; w++) w->flags &= ~OBJ_ACTIVE;
     for (Mm1Obj *h = ovl_obj(HOPPERS); h <= ovl_obj(HOPPERS_LAST); h++) h->flags &= ~OBJ_ACTIVE;
-    flags_zc(ovl_obj(HOPPERS_LAST)->flags == 0, 0);
+    REGS(flags_zc(ovl_obj(HOPPERS_LAST)->flags == 0, 0));
     MAP8(0x25DC) = 0x9C;
     MAP8(0x26A4) = 0x9E;
     MAP8(0x2DB8) = MAP8(0x2DB9) = MAP8(0x2DBA) = 0x9C;
@@ -414,15 +383,16 @@ void sonic_end_third(void)
     for (int k = 2; k <= 6; k++) sonic_block(k)->energy = 1;
     for (int k = 0; k < 4; k++) MAP8(sonic_ladder[k]) = 8;
     MAP8(sonic_ladder[4]) = 0x16;
-    ax = 0x1608;                                    /* (as the original leaves it) */
+    ovl_answer(t, 0x1608);                          /* (as the original leaves it: ax) */
 }
 
-/* the fourth lot: five spawners, four walkers, three swoopers; two tiles closed */
-static void sonic_fourth_lot(void)
+/* fourth event: five spawners, four walkers, three swoopers; two tiles closed. No transition */
+static void sonic_fourth_lot(Mm1Transition *t, const OvlCamera *cam)
 {
-    sonic_event_end(A_END_FOURTH);
+    (void)cam;
+    sonic_event_end(t, A_END_FOURTH);
     RESTART = A_RESTART_FOURTH;
-    sonic_arm_spawners(8, 12, FR_SPAWNED, 6);
+    sonic_arm_spawners(t, 8, 12, FR_SPAWNED, 6);
     Mm1Obj *w = ovl_obj(WALKERS);
     sonic_arm_walker(w, 0x190, 0x3FB, 0x178, 0x218);
     /* the second walker: the original sets the third's damage here, not its own */
@@ -441,36 +411,29 @@ static void sonic_fourth_lot(void)
     sonic_arm_swooper(s + 1, 0x3A, -6, 0x43E);
     sonic_arm_swooper(s + 2, 0x22, -4, 0x464);
     MAP8(0x2DBB) = MAP8(0x2E83) = 0x13;
+    ovl_answer(t, 0);
+    REGS(flags_zc(1, 0));
 }
 
-// @lift 2FB0:0DDD far overlay=SONIC plain=sonic_fourth_lot
-/* fourth event: five spawners, four walkers, three swoopers; two tiles closed. ax = 0 */
-void sonic_fourth_event(void)
-{
-    sonic_fourth_lot();
-    ax = 0;
-    flags_zc(1, 0);
-}
-
-// @lift 2FB0:101E near overlay=SONIC
 /* the end of the fourth event: its enemies go, the two tiles open */
-void sonic_end_fourth(void)
+static void sonic_fourth_ends(Mm1Transition *t)
 {
     sonic_spawners_off(8, 12);
     for (Mm1Obj *w = ovl_obj(WALKERS); w <= ovl_obj(WALKERS_LAST); w++) w->flags &= ~OBJ_ACTIVE;
     for (Mm1Obj *s = ovl_obj(SWOOPERS); s <= ovl_obj(SWOOPERS_LAST); s++) s->flags &= ~OBJ_ACTIVE;
-    flags_zc(ovl_obj(SWOOPERS_LAST)->flags == 0, 0);
+    REGS(flags_zc(ovl_obj(SWOOPERS_LAST)->flags == 0, 0));
     MAP8(0x2DBB) = 0x9C;
     MAP8(0x2E83) = 0x9E;
-    ax = 0x9E9C;                                    /* (as the original leaves it) */
+    ovl_answer(t, 0x9E9C);                          /* (as the original leaves it: ax) */
 }
 
-/* the fifth lot: two spawners, three chasers, two hoppers and two walkers */
-static void sonic_fifth_lot(void)
+/* fifth event: two spawners, three chasers, two hoppers and two walkers. No transition */
+static void sonic_fifth_lot(Mm1Transition *t, const OvlCamera *cam)
 {
-    sonic_event_end(A_END_FIFTH);
+    (void)cam;
+    sonic_event_end(t, A_END_FIFTH);
     RESTART = A_RESTART_FIFTH;
-    sonic_arm_spawners(13, 14, FR_SPAWNED, 6);
+    sonic_arm_spawners(t, 13, 14, FR_SPAWNED, 6);
     Mm1Obj *c = ovl_obj(CHASERS);
     sonic_arm_chaser(c, 0x14, 0x20, 0x828, 0x25A, 0x6D8, 0xAA8, 0x258, 0x338);
     sonic_arm_chaser(c + 1, 0x14, 0x20, 0x918, 0x25A, 0x6D8, 0xAA8, 0x258, 0x338);
@@ -479,21 +442,14 @@ static void sonic_fifth_lot(void)
     sonic_arm_hopper(ovl_obj(HOPPERS) + 1, 0x79C, 0x1BC, 0x778, 0x7C8);
     sonic_arm_walker(ovl_obj(WALKERS), 0x8FC, 0x17B, 0x888, 0x988);
     sonic_arm_walker(ovl_obj(WALKERS) + 1, 0x7D0, 0x15B, 0x6D8, 0x868);
+    ovl_answer(t, 0);
+    REGS(flags_zc(1, 0));
 }
 
-// @lift 2FB0:107C far overlay=SONIC plain=sonic_fifth_lot
-/* fifth event: two spawners, three chasers, two hoppers and two walkers. ax = 0 */
-void sonic_fifth_event(void)
-{
-    sonic_fifth_lot();
-    ax = 0;
-    flags_zc(1, 0);
-}
-
-// @lift 2FB0:12AB near overlay=SONIC
 /* the end of the fifth event: its enemies go */
-void sonic_end_fifth(void)
+static void sonic_fifth_ends(Mm1Transition *t)
 {
+    (void)t;
     sonic_spawners_off(13, 14);
     for (Mm1Obj *c = ovl_obj(CHASERS); c <= ovl_obj(CHASERS_LAST); c++) c->flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
     Mm1Obj *h = ovl_obj(HOPPERS), *w = ovl_obj(WALKERS);
@@ -501,13 +457,14 @@ void sonic_end_fifth(void)
     h[1].flags &= ~OBJ_ACTIVE;
     w[0].flags &= ~OBJ_ACTIVE;
     w[1].flags &= ~OBJ_ACTIVE;
-    flags_zc(w[1].flags == 0, 0);
+    REGS(flags_zc(w[1].flags == 0, 0));
 }
 
-/* the big walker, and the tiles that come and go (the script at 0740h) */
-static void sonic_flash_lot(void)
+/* event: the big walker, and the tiles that come and go (the script at 0740h). No transition */
+static void sonic_flash_lot(Mm1Transition *t, const OvlCamera *cam)
 {
-    sonic_event_end(A_END_FLASH);
+    (void)cam;
+    sonic_event_end(t, A_END_FLASH);
     Mm1Obj *o = ovl_obj(BIG_WALKER);
     o->flags |= OBJ_ACTIVE;
     o->energy = 8;
@@ -523,24 +480,17 @@ static void sonic_flash_lot(void)
     f->wrap = 0x7F;
     f->count = 0;
     f->hurts = 0;
+    ovl_answer(t, 0);
+    REGS(flags_zc(1, 0));
 }
 
-// @lift 2FB0:12E2 far overlay=SONIC
-/* event: the big walker, and the tiles that come and go. ax = 0 */
-void sonic_flash_event(void)
-{
-    sonic_flash_lot();
-    ax = 0;
-    flags_zc(1, 0);
-}
-
-// @lift 2FB0:1346 near overlay=SONIC
 /* the end of that: the big walker goes, the tiles stop */
-void sonic_end_flash(void)
+static void sonic_flash_ends(Mm1Transition *t)
 {
+    (void)t;
     Mm1Obj *o = ovl_obj(BIG_WALKER);
     o->flags &= ~OBJ_ACTIVE;
-    flags_zc(o->flags == 0, 0);
+    REGS(flags_zc(o->flags == 0, 0));
     sonic_flash()->at = 0;
 }
 
@@ -549,119 +499,86 @@ void sonic_end_flash(void)
 /* the two gates' variables and tiles (opening 6, 8, 7; closing 6, 5), the player walked 8 right */
 static const Gate sonic_gate_vars = { EVENT_STEP_AT, GATE_COL_AT, GATE_ROW_AT, 6, 8, 7, 6, 5, 8 };
 
-/* the first gate's first step: the tiles stop, the gate is at column 96h, a sound */
-static void sonic_gate_begins(void)
+/* event: the gate before the boss's corridor (overlay.h: ovl_gate_step). Its first step (at
+   the touch): the event before ends, the tiles stop, the gate is at column 96h, a sound; the
+   answer as the touch gave it, or as the end left it */
+static void sonic_gate_event(Mm1Transition *t, const OvlCamera *cam)
 {
-    sonic_event_end(A_GATE_NOTHING);
+    (void)cam;
+    if (EVENT_STEP != 0) {
+        ovl_gate_step(&sonic_gate_vars, t);
+        return;
+    }
+    sonic_event_end(t, A_GATE_NOTHING);
     RESTART = A_RESTART_GATE;
     sonic_flash()->at = 0;
     GATE_ROW = 7;
     GATE_COL = 0x96;
     EVENT_STEP++;
-    ovl_sound_keep_ax(SND_GATE);
+    ovl_sound_keep_ax(SND_GATE);                    /* (play_sound's flags) */
 }
 
-// @lift 2FB0:1354 far overlay=SONIC
-/* event: the gate before the boss's corridor (the first step leaves play_sound's flags, ax kept) */
-void sonic_gate(void)
-{
-    if (EVENT_STEP == 0) {
-        sonic_gate_begins();
-        return;
-    }
-    ovl_gate_steps(&sonic_gate_vars);
-}
-
-// @lift 2FB0:143A near overlay=SONIC
 /* the end of the gate's event: nothing */
-void sonic_gate_nothing(void)
+static void sonic_gate_ends(Mm1Transition *t)
 {
+    (void)t;
 }
 
-/* the boss's gate's first step: Sonicman comes in (his waves not out), the gate is at column
-   A9h, a sound */
-static void sonic_boss_comes(void)
-{
-    sonic_event_end(A_END_BOSS);
-    GATE_ROW = 7;
-    GATE_COL = 0xA9;
-    Mm1Obj *b = ovl_obj(BOSS), *w = ovl_obj(WAVES);
-    b->flags |= OBJ_ACTIVE;
-    b->energy = 0x20;
-    b->damage = 6;
-    b->frame = FR_SONICMAN_A;
-    b->facing = 0xFF;
-    b->x = 0xBB0;
-    b->y = 0xE8;
-    b->vy = -2;
-    w->flags &= ~OBJ_ACTIVE;
-    w->anim = 0x40;
-    EVENT_STEP++;
-    ovl_sound_keep_ax(SND_GATE);
-}
-
-// @lift 2FB0:143B far overlay=SONIC
-/* event: the boss's gate. Sonicman comes in; after the gate the player is walked right to the
-   next tile boundary while the camera's x (cx) is short of A90h (al = 80h, bx = the walk), then
-   down to one if his y (dx) is above 50h (cx = the walk); then ax = 1: it is over */
-void sonic_boss_gate(void)
+/* event: the boss's gate. Its first step: the event before ends, Sonicman comes in (his waves
+   not out), the gate is at column A9h, a sound. After the gate the player is walked right to the
+   next tile boundary while the camera's x is short of A90h (80h: the game waits), then down to
+   one if its y is above 50h; then it is over (1) */
+static void sonic_boss_gate_event(Mm1Transition *t, const OvlCamera *cam)
 {
     if (EVENT_STEP == 0) {
-        sonic_boss_comes();
+        sonic_event_end(t, A_END_BOSS);
+        GATE_ROW = 7;
+        GATE_COL = 0xA9;
+        Mm1Obj *b = ovl_obj(BOSS), *w = ovl_obj(WAVES);
+        b->flags |= OBJ_ACTIVE;
+        b->energy = 0x20;
+        b->damage = 6;
+        b->frame = FR_SONICMAN_A;
+        b->facing = 0xFF;
+        b->x = 0xBB0;
+        b->y = 0xE8;
+        b->vy = -2;
+        w->flags &= ~OBJ_ACTIVE;
+        w->anim = 0x40;
+        EVENT_STEP++;
+        ovl_sound_keep_ax(SND_GATE);
         return;
     }
-    if (ovl_gate_steps(&sonic_gate_vars)) return;
-    if (cx < 0xA90) {
-        ax = 0x80;
-        bx = ((cx & 7) ^ 7) + 1;
-        cx = 0;
-        flags_zc(0, 0);
+    if (ovl_gate_step(&sonic_gate_vars, t)) return;
+    if (cam->x < 0xA90) {
+        ovl_answer_walk(t, SCREEN_CHANGING, (uint16_t)(((cam->x & 7) ^ 7) + 1), 0);
+        REGS(flags_zc(0, 0));
         return;
     }
-    ax = 1;
-    flags_zc(dx == 0x50, 0);
-    if (dx >= 0x50) return;
-    ax = 0x80;
-    cx = ((dx & 7) ^ 7) + 1;
-    bx = 0;
-    flags_zc(0, 0);
+    ovl_answer(t, 1);
+    REGS(flags_zc(cam->y == 0x50, 0));
+    if (cam->y >= 0x50) return;
+    ovl_answer_walk(t, SCREEN_CHANGING, 0, (uint16_t)(((cam->y & 7) ^ 7) + 1));
+    REGS(flags_zc(0, 0));
 }
 
-// @lift 2FB0:1584 near overlay=SONIC
 /* the end of the boss's event: he goes */
-void sonic_end_boss(void)
+static void sonic_boss_ends(Mm1Transition *t)
 {
+    (void)t;
     Mm1Obj *b = ovl_obj(BOSS);
     b->flags &= ~OBJ_ACTIVE;
-    flags_zc(b->flags == 0, 0);
+    REGS(flags_zc(b->flags == 0, 0));
 }
 
 /* ---- the enemies ---- */
 
-static void sonic_flash_frame(void)
-{
-    ovl_flash_tiles(FLASH_VARS);
-}
-
-// @lift 2FB0:158B near overlay=SONIC plain=sonic_flash_frame
 /* the tiles that come and go: a script of 8-byte steps (count, tile, column, row, sound), FFh
    at the end. Every step whose count has come is done: the tile put in the map, drawn if on
    screen (and hurting the player if the tiles hurt), its sound played */
-void sonic_flash_tiles(void)
+static void sonic_flash_frame(void)
 {
-    sonic_flash_frame();
-}
-
-static void sonic_drop(Mm1Obj *o)
-{
-    ovl_drop(&sonic_drops, o);
-}
-
-// @lift 2FB0:1657 near overlay=SONIC plain=sonic_drop
-/* enemy si is gone: maybe it leaves an item */
-void sonic_drop_item(void)
-{
-    sonic_drop(ovl_obj(si));
+    ovl_flash_tiles(FLASH_VARS);
 }
 
 static OvlHit sonic_hit(Mm1Obj *o, uint8_t kind)
@@ -669,30 +586,26 @@ static OvlHit sonic_hit(Mm1Obj *o, uint8_t kind)
     return ovl_collide_obj(o, kind);
 }
 
-// @lift 2FB0:16B7 near overlay=SONIC plain=sonic_hit
-/* object si against the player and his shots (ah = what it is): cl, ah */
-void sonic_collide(void)
-{
-    sonic_hit(ovl_obj(si), ah);
-}
-
 /* spawner spw sends its thing o out of its tile, aimed as its flags say: 0 if the map has another
    tile there now (the spawner stops) */
 static int sonic_spawner_sends(const SonicSpawner *spw, Mm1Obj *o)
 {
     uint16_t at = (uint16_t)(MAP_ROW(spw->row) + spw->col);
-    es = ovl_header()->map.seg;                     /* (as the original leaves them: the cell, */
-    bx = (uint16_t)(ovl_header()->map.off + at);    /* and al the tile compared) */
-    ax = (uint16_t)((ovl_header()->map.off & 0xFF00) | spw->tile);
+    REGS(es = ovl_header()->map.seg);               /* (as the original leaves them: the cell, */
+    ovl_leaves_bx((uint16_t)(ovl_header()->map.off + at));
+    ovl_leaves_ax((uint16_t)((ovl_header()->map.off & 0xFF00) | spw->tile));    /* and al the tile compared) */
     if (MAP8(at) != spw->tile) return 0;
     o->anim = spw->wait;
     o->x = (uint16_t)((spw->col << 4) + 8);
     int16_t vx = spw->vx;
-    uint16_t across = dx, down = cx;                /* (the original's dx and cx: set when it aims across) */
+    /* the player's place from o (set when it aims across; else the original's dx and cx, read
+       only aiming up or down alone, which no spawner here does) */
+    uint16_t across = 0, down = 0;
+    REGS(across = dx; down = cx);
     if (spw->flags & SPAWN_AIM_X) {
         Mm1Obj *pl = ovl_player();
-        es = ovl_header()->player.seg;              /* (as the original leaves them) */
-        bx = ovl_header()->player.off;
+        REGS(es = ovl_header()->player.seg);        /* (as the original leaves them) */
+        ovl_leaves_bx(ovl_header()->player.off);
         down = pl->y;
         across = (uint16_t)(pl->x - o->x);
         if (across & 0x8000) {
@@ -720,14 +633,20 @@ static int sonic_spawner_sends(const SonicSpawner *spw, Mm1Obj *o)
             }
         }
     }
-    ax = last; cx = down; dx = across;              /* (as the original leaves them) */
+    ovl_leaves_ax(last);                            /* (as the original leaves them) */
+    REGS(cx = down; dx = across);
     o->flags = OBJ_ACTIVE | SPAWNED_NEW;
     return 1;
 }
 
+/* the spawners (SonicSpawner). When its thing's wait runs out, a spawner sends it out again from
+   its tile (and stops if the tile has been changed), aimed at the player as its flags say. Then
+   the thing is drawn (a sound when it first shows; gone off screen), moved, hits the player */
 static void sonic_spawners_frame(void)
 {
+#if GAME_LIFT
     uint16_t ssi = si;
+#endif
     OvlSaved s = ovl_enter();
     for (uint16_t off = SPAWNERS; off <= SPAWNERS_LAST; off += sizeof(SonicSpawner)) {
         SonicSpawner *spw = sonic_spawner(off);
@@ -755,16 +674,7 @@ static void sonic_spawners_frame(void)
         sonic_hit(o, HIT_THROUGH);
     }
     ovl_leave(s);
-    si = ssi;
-}
-
-// @lift 2FB0:16DD near overlay=SONIC plain=sonic_spawners_frame
-/* the spawners (SonicSpawner). When its thing's wait runs out, a spawner sends it out again from
-   its tile (and stops if the tile has been changed), aimed at the player as its flags say. Then
-   the thing is drawn (a sound when it first shows; gone off screen), moved, hits the player */
-void sonic_spawners(void)
-{
-    sonic_spawners_frame();
+    REGS(si = ssi);
 }
 
 /* enemy o walks MOVE_X (turned round when it faces left), turning back at walls and at its
@@ -779,33 +689,43 @@ static void sonic_walks(Mm1Obj *o)
     else if (o->x <= o->lim_left) o->facing = 0;
 }
 
+/* the buster takes a unit a hit from enemy o (n hits): 1 if it is beaten. The original counts
+   the hits down in cx, left so */
+static int sonic_buster_takes(Mm1Obj *o, uint8_t n)
+{
+    REGS(ch = 0);
+    for (;;) {
+        if ((int8_t)o->energy-- <= 1) break;
+        if (--n == 0) break;
+    }
+    REGS(cl = n);
+    return n != 0;
+}
+
 /* shots that hit enemy o: the buster takes a unit a hit, Sonic does nothing, Volt, Dyna and
-   explosions destroy it. 1 if it is beaten. Leaves ah and cx as the original counts them down */
+   explosions destroy it. 1 if it is beaten. The original counts the weapon down in ah (left so) */
 static int sonic_buster_hurts(Mm1Obj *o, OvlHit h)
 {
     if (h.hits == 0) return 0;
     if (h.hits & HIT_BLAST) return 1;
-    ch = 0;
-    ah = (uint8_t)(h.arm - 1);
-    if (!(ah & 0x80)) return !(--ah & 0x80);       /* Sonic nothing, Volt and Dyna destroy it */
-    for (cx = h.hits;; ) {                          /* the buster: a unit a hit */
-        if ((int8_t)o->energy-- <= 1) return 1;
-        if (--cx == 0) return 0;
+    uint8_t arm = (uint8_t)(h.arm - 1);
+    ovl_leaves_ah(arm);                             /* (as the original leaves it) */
+    if (!(arm & 0x80)) {                            /* Sonic nothing, Volt and Dyna destroy it */
+        REGS(ch = 0);
+        ovl_leaves_ah(--arm);
+        return !(arm & 0x80);
     }
+    return sonic_buster_takes(o, h.hits);
 }
 
+/* the hoppers: stand, then after a random wait hop toward the player; one hit destroys them */
 static void sonic_hoppers_frame(void)
 {
     ovl_hoppers(&sonic_drops, HOPPERS, HOPPERS_LAST, MOVE_AT, FR_HOPPER, FR_HOPPER_HOP);
 }
 
-// @lift 2FB0:1818 near overlay=SONIC plain=sonic_hoppers_frame
-/* the hoppers: stand, then after a random wait hop toward the player; one hit destroys them */
-void sonic_hoppers(void)
-{
-    sonic_hoppers_frame();
-}
-
+/* the walkers: walk (4 a frame) for a while, stand for a random while, turning back at walls
+   and their limits; the buster takes a unit a hit, Sonic does nothing, the others destroy them */
 static void sonic_walkers_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -834,23 +754,18 @@ static void sonic_walkers_frame(void)
     ovl_leave(s);
 }
 
-// @lift 2FB0:1912 near overlay=SONIC plain=sonic_walkers_frame
-/* the walkers: walk (4 a frame) for a while, stand for a random while, turning back at walls
-   and their limits; the buster takes a unit a hit, Sonic does nothing, the others destroy them */
-void sonic_walkers(void)
-{
-    sonic_walkers_frame();
-}
-
 /* swooper o is gone for a random while */
 static void sonic_swooper_rests(Mm1Obj *o)
 {
     o->flags &= ~OBJ_ACTIVE;
     uint16_t r = rol16(sonic_rand_next(), 5);
     o->count = (uint8_t)((r & 0x1C) + 0x30);
-    ax = (uint16_t)((r & 0xFF00) | o->count);       /* (as the original leaves it) */
+    ovl_leaves_ax((uint16_t)((r & 0xFF00) | o->count));    /* (as the original leaves it) */
 }
 
+/* the swoopers: after their wait they come in at the right edge of the screen and fly left at
+   their speed until past their end or the screen's left edge, then wait a random while again;
+   the buster takes a unit a hit, Sonic does nothing, the others destroy them */
 static void sonic_swoopers_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -863,7 +778,7 @@ static void sonic_swoopers_frame(void)
             o->energy = 4;
             o->x = (uint16_t)((CAM_TILE_X + 0x14) << 4);
             o->y = (uint16_t)o->vy;
-            ax = o->y;                              /* (as the original leaves it) */
+            ovl_leaves_ax(o->y);                    /* (as the original leaves it) */
             continue;
         }
         ovl_queue(o, o->frame, QUEUE_FRONT);
@@ -882,15 +797,6 @@ static void sonic_swoopers_frame(void)
     }
     ovl_loop_end(SWOOPERS, SWOOPERS_LAST);
     ovl_leave(s);
-}
-
-// @lift 2FB0:1A19 near overlay=SONIC plain=sonic_swoopers_frame
-/* the swoopers: after their wait they come in at the right edge of the screen and fly left at
-   their speed until past their end or the screen's left edge, then wait a random while again;
-   the buster takes a unit a hit, Sonic does nothing, the others destroy them */
-void sonic_swoopers(void)
-{
-    sonic_swoopers_frame();
 }
 
 /* a chaser's step toward the player, d away: 4, or -4, or 0 when it is less than 4 behind */
@@ -915,6 +821,9 @@ static void sonic_chaser_closes_in(Mm1Obj *o)
     else if (o->lim_bottom <= o->y) o->y = o->lim_bottom;
 }
 
+/* the chasers: after their wait they appear at their start and close in on the player (4 a
+   frame, every other frame) inside their box; one hit destroys them, and they come back after
+   a random wait */
 static void sonic_chasers_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -925,7 +834,7 @@ static void sonic_chasers_frame(void)
                 o->energy = 1;
                 o->x = (uint16_t)o->vx;
                 o->y = (uint16_t)o->vy;
-                ax = o->y;                          /* (as the original leaves it) */
+                ovl_leaves_ax(o->y);                /* (as the original leaves it) */
             }
             continue;
         }
@@ -935,7 +844,7 @@ static void sonic_chasers_frame(void)
             if (ovl_burst(&sonic_drops, o)) {       /* again after a while */
                 uint16_t r = rol16(sonic_rand_next(), 4);
                 o->anim = (uint8_t)((r & 0x0F) + o->count);
-                ax = (uint16_t)((r & 0xFF00) | o->anim);    /* (as the original leaves it) */
+                ovl_leaves_ax((uint16_t)((r & 0xFF00) | o->anim));    /* (as the original leaves it) */
                 o->frame = FR_CHASER;
             }
             continue;
@@ -948,17 +857,8 @@ static void sonic_chasers_frame(void)
     ovl_leave(s);
 }
 
-// @lift 2FB0:1B0F near overlay=SONIC plain=sonic_chasers_frame
-/* the chasers: after their wait they appear at their start and close in on the player (4 a
-   frame, every other frame) inside their box; one hit destroys them, and they come back after
-   a random wait */
-void sonic_chasers(void)
-{
-    sonic_chasers_frame();
-}
-
 /* shots that hit the big walker o: explosions take two units, the buster a unit a hit, the
-   other weapons nothing. 1 if it is beaten. Leaves cl, ah and cx as the original counts them */
+   other weapons nothing. 1 if it is beaten. The original counts the weapon down in ah (left so) */
 static int sonic_big_walker_hurt(Mm1Obj *o, OvlHit h)
 {
     uint8_t n = h.hits;
@@ -967,18 +867,21 @@ static int sonic_big_walker_hurt(Mm1Obj *o, OvlHit h)
         int8_t e = (int8_t)o->energy;
         o->energy -= 2;
         if (e <= 2) return 1;
-        cl = n &= ~HIT_BLAST;                       /* (as the original leaves it) */
+        n &= ~HIT_BLAST;
+        REGS(cl = n);                               /* (as the original leaves it) */
         if (n == 0) return 0;
     }
-    ch = 0;
-    ah = (uint8_t)(h.arm - 1);
-    if (!(ah & 0x80)) return 0;
-    for (cx = n;; ) {                               /* the buster */
-        if ((int8_t)o->energy-- <= 1) return 1;
-        if (--cx == 0) return 0;
+    uint8_t arm = (uint8_t)(h.arm - 1);
+    ovl_leaves_ah(arm);                             /* (as the original leaves it) */
+    if (!(arm & 0x80)) {
+        REGS(ch = 0);
+        return 0;
     }
+    return sonic_buster_takes(o, n);
 }
 
+/* the big walker: walks to and fro between its limits (and walls); explosions take two units,
+   only the buster hurts it otherwise. Destroyed, it comes back at its start */
 static void sonic_big_walker_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -1006,47 +909,27 @@ done:
     ovl_leave(s);
 }
 
-// @lift 2FB0:1C38 near overlay=SONIC plain=sonic_big_walker_frame
-/* the big walker: walks to and fro between its limits (and walls); explosions take two units,
-   only the buster hurts it otherwise. Destroyed, it comes back at its start */
-void sonic_big_walker(void)
-{
-    sonic_big_walker_frame();
-}
-
 static const OvlSonicman sonic_sonicman = { BOSS, WAVES, FR_SONICMAN_RISE, FR_SONICMAN_A, FR_SONICMAN_B,
                                             0xA8, 0xE8, 0xB4, WAVE_FRAMES, 0, 0 };
 
-static void sonic_boss_frame(void)
-{
-    ovl_sonicman(&sonic_drops, &sonic_sonicman);
-}
-
-// @lift 2FB0:1D23 near overlay=SONIC plain=sonic_boss_frame
 /* Sonicman: faces the player, rises and falls (turning at heights A8h and E8h), aiming his move
    across at the player at the top; his energy bar; at height B4h, when his waves are not out,
    he throws three. Explosions take 10h, the buster a unit a hit, Sonic nothing, Volt and Dyna two.
-   Beaten: cf set, ax, bx = where he was */
-void sonic_boss(void)
+   Beaten: the frame is over, where he was */
+static OvlFrame sonic_boss_frame(void)
 {
-    sonic_boss_frame();
+    return ovl_sonicman(&sonic_drops, &sonic_sonicman);
 }
 
+/* the items */
 static void sonic_items_frame(void)
 {
     ovl_update_items(ITEMS, ITEMS_DROPPED, ITEMS_LAST, SCREEN_STATE);
 }
 
-// @lift 2FB0:1F2B near overlay=SONIC plain=sonic_items_frame
-/* the items */
-void sonic_update_items(void)
-{
-    sonic_items_frame();
-}
-
-/* the enemies' frame, with the screen state and the camera's tile. The boss's routine, last,
-   answers in the registers (cf set when he is beaten, ax, bx = where) */
-static void sonic_enemies_frame(uint8_t screen, uint16_t col, uint16_t row)
+/* the enemies' frame, with the screen state and the camera's tile. The boss's, last, says
+   whether it is over */
+static OvlFrame sonic_enemies_frame(uint8_t screen, uint16_t col, uint16_t row)
 {
     C8(SCREEN_STATE) = screen;
     CAM_TILE_X = col;
@@ -1060,60 +943,46 @@ static void sonic_enemies_frame(uint8_t screen, uint16_t col, uint16_t row)
     sonic_chasers_frame();
     sonic_big_walker_frame();
     sonic_items_frame();
-    sonic_boss_frame();
-}
-
-// @lift 2FB0:1FC7 far overlay=SONIC plain=sonic_enemies_frame
-/* the enemies' frame: al = the screen state, bx, cx = the camera's tile. Returns cf set when
-   the boss is beaten, ax, bx = where */
-void sonic_enemies(void)
-{
-    sonic_enemies_frame(al, bx, cx);
+    return sonic_boss_frame();
 }
 
 /* ---- the stage's start, and after a death ---- */
 
-// @lift 2FB0:1FF4 near overlay=SONIC
-/* after a death at the start: the start is column 2, row 6 (ax, bx) */
-void sonic_restart_start(void)
+/* after a death at the start: the event running ends; the start is column 2, row 6 */
+static OvlStart sonic_restart_at_start(void)
 {
-    sonic_event_end(A_NOTHING);
-    ax = 2;
-    bx = 6;
+    Mm1Transition none;
+    sonic_event_end(&none, A_NOTHING);
+    return (OvlStart){ 2, 6 };
 }
 
-// @lift 2FB0:2007 near overlay=SONIC
 /* after a death past the fourth event: it runs again (through a far pointer to it), the start
    is column 3, row 3Eh */
-void sonic_restart_fourth(void)
+static OvlStart sonic_restart_at_fourth(void)
 {
     C16(SELF_CALL + 2) = OVL_SEG;
     C16(SELF_CALL) = A_FOURTH;
-    sonic_fourth_lot();
-    flags_zc(1, 0);                                 /* (the event's xor ax, ax) */
-    ax = 3;
-    bx = 0x3E;
+    Mm1Transition again;
+    sonic_fourth_lot(&again, NULL);
+    return (OvlStart){ 3, 0x3E };
 }
 
-// @lift 2FB0:201F near overlay=SONIC
 /* after a death past the fifth event: it runs again, the start is column 9Fh, row 2Ch */
-void sonic_restart_fifth(void)
+static OvlStart sonic_restart_at_fifth(void)
 {
     C16(SELF_CALL + 2) = OVL_SEG;
     C16(SELF_CALL) = A_FIFTH;
-    sonic_fifth_lot();
-    flags_zc(1, 0);                                 /* (the event's xor ax, ax) */
-    ax = 0x9F;
-    bx = 0x2C;
+    Mm1Transition again;
+    sonic_fifth_lot(&again, NULL);
+    return (OvlStart){ 0x9F, 0x2C };
 }
 
-// @lift 2FB0:2037 near overlay=SONIC
 /* after a death past the first gate: the start is column 96h, row 0 */
-void sonic_restart_gate(void)
+static OvlStart sonic_restart_at_gate(void)
 {
-    sonic_event_end(A_GATE_NOTHING);
-    ax = 0x96;
-    bx = 0;
+    Mm1Transition none;
+    sonic_event_end(&none, A_GATE_NOTHING);
+    return (OvlStart){ 0x96, 0 };
 }
 
 /* the stage starts afresh: gravity for the items, the hoppers and the waves, no tiles coming
@@ -1124,7 +993,8 @@ static void sonic_setup(void)
         { 4, IT_KIND2, 0x5F0, 0x258 }, { 5, IT_KIND1, 0x5E8, 0x2D8 }, { 6, IT_KIND3, 0x448, 0x288 },
         { 7, IT_KIND1, 0x6C8, 0x3B8 }, { 8, IT_KIND3, 0x6E8, 0x3B8 },
     };
-    ovl_call(EVENT_END);
+    Mm1Transition none;
+    ovl_run_end(EVENT_END, &none);
     for (Mm1Obj *it = ovl_obj(ITEMS); it <= ovl_obj(ITEMS_LAST); it++) it->phys |= PHYS_GRAVITY;
     for (int k = 0; k < 3; k++) {
         ovl_obj(HOPPERS)[k].phys |= PHYS_GRAVITY;
@@ -1142,36 +1012,311 @@ static void sonic_setup(void)
     }
 }
 
-// @lift 2FB0:204A far overlay=SONIC
+/* where the player starts: afresh, or after a death (RESTART) */
+static OvlStart sonic_start(int afresh)
+{
+    if (!afresh) return ovl_run_restart(RESTART);
+    sonic_setup();
+    REGS(flags_zc(0, 0));
+    return (OvlStart){ 2, 6 };
+}
+
+#if GAME_LIFT
+/* ---- the rig's wrappers ---- */
+
+// @lift 2FB0:07F7 near overlay=SONIC plain=sonic_rand_next
+/* next random number in ax. dx kept */
+void sonic_rand(void)
+{
+    ovl_rand(SEED);
+}
+
+// @lift 2FB0:0809 far overlay=SONIC plain=sonic_breaks
+/* can weapon ax break the block at map offset di: cf */
+void sonic_can_break(void)
+{
+    ovl_break_regs(sonic_breaks);
+}
+
+// @lift 2FB0:0837 far overlay=SONIC plain=sonic_touched
+/* the player touches door tile dx: its event (al, bx) */
+void sonic_touch(void)
+{
+    ovl_touch_regs(sonic_touched);
+}
+
+// @lift 2FB0:0865 far overlay=SONIC plain=sonic_none
+void sonic_no_transition(void)
+{
+    ovl_event_regs(sonic_none);
+}
+
+// @lift 2FB0:0868 near overlay=SONIC plain=sonic_end_nothing
+void sonic_nothing(void)
+{
+    ovl_end_regs(sonic_end_nothing);
+}
+
+// @lift 2FB0:0869 far overlay=SONIC plain=sonic_first_lot
+void sonic_first_event(void)
+{
+    ovl_event_regs(sonic_first_lot);
+}
+
+// @lift 2FB0:09A3 near overlay=SONIC plain=sonic_first_ends
+void sonic_end_first(void)
+{
+    ovl_end_regs(sonic_first_ends);
+}
+
+// @lift 2FB0:09F5 far overlay=SONIC plain=sonic_second_lot
+void sonic_second_event(void)
+{
+    ovl_event_regs(sonic_second_lot);
+}
+
+// @lift 2FB0:0A93 near overlay=SONIC plain=sonic_second_ends
+void sonic_end_second(void)
+{
+    ovl_end_regs(sonic_second_ends);
+}
+
+// @lift 2FB0:0AD5 far overlay=SONIC plain=sonic_third_lot
+void sonic_third_event(void)
+{
+    ovl_event_regs(sonic_third_lot);
+}
+
+// @lift 2FB0:0C19 far overlay=SONIC plain=sonic_hopper_a_wakes
+void sonic_hopper_a(void)
+{
+    ovl_event_regs(sonic_hopper_a_wakes);
+}
+
+// @lift 2FB0:0C6D far overlay=SONIC plain=sonic_hopper_b_wakes
+void sonic_hopper_b(void)
+{
+    ovl_event_regs(sonic_hopper_b_wakes);
+}
+
+// @lift 2FB0:0CC1 far overlay=SONIC plain=sonic_hopper_c_wakes
+void sonic_hopper_c(void)
+{
+    ovl_event_regs(sonic_hopper_c_wakes);
+}
+
+// @lift 2FB0:0D15 far overlay=SONIC plain=sonic_ladder_closes
+void sonic_close_ladder(void)
+{
+    ovl_event_regs(sonic_ladder_closes);
+}
+
+// @lift 2FB0:0D37 near overlay=SONIC plain=sonic_third_ends
+void sonic_end_third(void)
+{
+    ovl_end_regs(sonic_third_ends);
+}
+
+// @lift 2FB0:0DDD far overlay=SONIC plain=sonic_fourth_lot
+void sonic_fourth_event(void)
+{
+    ovl_event_regs(sonic_fourth_lot);
+}
+
+// @lift 2FB0:101E near overlay=SONIC plain=sonic_fourth_ends
+void sonic_end_fourth(void)
+{
+    ovl_end_regs(sonic_fourth_ends);
+}
+
+// @lift 2FB0:107C far overlay=SONIC plain=sonic_fifth_lot
+void sonic_fifth_event(void)
+{
+    ovl_event_regs(sonic_fifth_lot);
+}
+
+// @lift 2FB0:12AB near overlay=SONIC plain=sonic_fifth_ends
+void sonic_end_fifth(void)
+{
+    ovl_end_regs(sonic_fifth_ends);
+}
+
+// @lift 2FB0:12E2 far overlay=SONIC plain=sonic_flash_lot
+void sonic_flash_event(void)
+{
+    ovl_event_regs(sonic_flash_lot);
+}
+
+// @lift 2FB0:1346 near overlay=SONIC plain=sonic_flash_ends
+void sonic_end_flash(void)
+{
+    ovl_end_regs(sonic_flash_ends);
+}
+
+// @lift 2FB0:1354 far overlay=SONIC plain=sonic_gate_event
+void sonic_gate(void)
+{
+    ovl_event_regs(sonic_gate_event);
+}
+
+// @lift 2FB0:143A near overlay=SONIC plain=sonic_gate_ends
+void sonic_gate_nothing(void)
+{
+    ovl_end_regs(sonic_gate_ends);
+}
+
+// @lift 2FB0:143B far overlay=SONIC plain=sonic_boss_gate_event
+void sonic_boss_gate(void)
+{
+    ovl_event_regs(sonic_boss_gate_event);
+}
+
+// @lift 2FB0:1584 near overlay=SONIC plain=sonic_boss_ends
+void sonic_end_boss(void)
+{
+    ovl_end_regs(sonic_boss_ends);
+}
+
+// @lift 2FB0:158B near overlay=SONIC plain=sonic_flash_frame
+void sonic_flash_tiles(void)
+{
+    sonic_flash_frame();
+}
+
+// @lift 2FB0:1657 near overlay=SONIC
+/* enemy si is gone: maybe it leaves an item (the C calls ovl_drop) */
+void sonic_drop_item(void)
+{
+    ovl_drop(&sonic_drops, ovl_obj(si));
+}
+
+// @lift 2FB0:16B7 near overlay=SONIC plain=sonic_hit
+/* object si against the player and his shots (ah = what it is): cl, ah */
+void sonic_collide(void)
+{
+    sonic_hit(ovl_obj(si), ah);
+}
+
+// @lift 2FB0:16DD near overlay=SONIC plain=sonic_spawners_frame
+void sonic_spawners(void)
+{
+    sonic_spawners_frame();
+}
+
+// @lift 2FB0:1818 near overlay=SONIC plain=sonic_hoppers_frame
+void sonic_hoppers(void)
+{
+    sonic_hoppers_frame();
+}
+
+// @lift 2FB0:1912 near overlay=SONIC plain=sonic_walkers_frame
+void sonic_walkers(void)
+{
+    sonic_walkers_frame();
+}
+
+// @lift 2FB0:1A19 near overlay=SONIC plain=sonic_swoopers_frame
+void sonic_swoopers(void)
+{
+    sonic_swoopers_frame();
+}
+
+// @lift 2FB0:1B0F near overlay=SONIC plain=sonic_chasers_frame
+void sonic_chasers(void)
+{
+    sonic_chasers_frame();
+}
+
+// @lift 2FB0:1C38 near overlay=SONIC plain=sonic_big_walker_frame
+void sonic_big_walker(void)
+{
+    sonic_big_walker_frame();
+}
+
+// @lift 2FB0:1D23 near overlay=SONIC plain=sonic_boss_frame
+/* beaten: cf set, ax, bx = where he was */
+void sonic_boss(void)
+{
+    sonic_boss_frame();
+}
+
+// @lift 2FB0:1F2B near overlay=SONIC plain=sonic_items_frame
+void sonic_update_items(void)
+{
+    sonic_items_frame();
+}
+
+// @lift 2FB0:1FC7 far overlay=SONIC plain=sonic_enemies_frame
+/* the enemies' frame: al = the screen state, bx, cx = the camera's tile. Returns cf set when
+   the boss is beaten, ax, bx = where */
+void sonic_enemies(void)
+{
+    ovl_enemies_regs(sonic_enemies_frame);
+}
+
+// @lift 2FB0:1FF4 near overlay=SONIC plain=sonic_restart_at_start
+void sonic_restart_start(void)
+{
+    ovl_restart_regs(sonic_restart_at_start);
+}
+
+// @lift 2FB0:2007 near overlay=SONIC plain=sonic_restart_at_fourth
+void sonic_restart_fourth(void)
+{
+    ovl_restart_regs(sonic_restart_at_fourth);
+}
+
+// @lift 2FB0:201F near overlay=SONIC plain=sonic_restart_at_fifth
+void sonic_restart_fifth(void)
+{
+    ovl_restart_regs(sonic_restart_at_fifth);
+}
+
+// @lift 2FB0:2037 near overlay=SONIC plain=sonic_restart_at_gate
+void sonic_restart_gate(void)
+{
+    ovl_restart_regs(sonic_restart_at_gate);
+}
+
+// @lift 2FB0:204A far overlay=SONIC plain=sonic_start
 /* where the player starts (ax = column, bx = row). al != 0: the stage starts afresh */
 void sonic_start_position(void)
 {
-    if (al == 0) {
-        ovl_call(RESTART);
-        return;
-    }
-    sonic_setup();
-    ax = 2;
-    bx = 6;
-    flags_zc(0, 0);
+    ovl_start_regs(sonic_start);
 }
+#endif /* GAME_LIFT */
 
-/* ---- the routines by their offset (ovl_call, the entries: overlay_common.c) ---- */
+/* ---- the routines the game and the overlay reach by their offset (overlay_common.c) ---- */
 const OvlRoutine ovl_sonic_routines[] = {
-    { 0x07F7, sonic_rand }, { 0x0809, sonic_can_break }, { 0x0837, sonic_touch },
-    { 0x0865, sonic_no_transition }, { 0x0868, sonic_nothing }, { 0x0869, sonic_first_event },
-    { 0x09A3, sonic_end_first }, { 0x09F5, sonic_second_event }, { 0x0A93, sonic_end_second },
-    { 0x0AD5, sonic_third_event }, { 0x0C19, sonic_hopper_a }, { 0x0C6D, sonic_hopper_b },
-    { 0x0CC1, sonic_hopper_c }, { 0x0D15, sonic_close_ladder }, { 0x0D37, sonic_end_third },
-    { 0x0DDD, sonic_fourth_event }, { 0x101E, sonic_end_fourth }, { 0x107C, sonic_fifth_event },
-    { 0x12AB, sonic_end_fifth }, { 0x12E2, sonic_flash_event }, { 0x1346, sonic_end_flash },
-    { 0x1354, sonic_gate }, { 0x143A, sonic_gate_nothing }, { 0x143B, sonic_boss_gate },
-    { 0x1584, sonic_end_boss }, { 0x158B, sonic_flash_tiles }, { 0x1657, sonic_drop_item },
-    { 0x16B7, sonic_collide }, { 0x16DD, sonic_spawners }, { 0x1818, sonic_hoppers },
-    { 0x1912, sonic_walkers }, { 0x1A19, sonic_swoopers }, { 0x1B0F, sonic_chasers },
-    { 0x1C38, sonic_big_walker }, { 0x1D23, sonic_boss }, { 0x1F2B, sonic_update_items },
-    { 0x1FC7, sonic_enemies }, { 0x1FF4, sonic_restart_start }, { 0x2007, sonic_restart_fourth },
-    { 0x201F, sonic_restart_fifth }, { 0x2037, sonic_restart_gate },
-    { 0x204A, sonic_start_position },
-    { 0, 0 },
+    { .off = 0x0809, .can_break = sonic_breaks },
+    { .off = 0x0837, .touch = sonic_touched },
+    { .off = 0x0865, .event = sonic_none },
+    { .off = 0x0868, .end = sonic_end_nothing },
+    { .off = 0x0869, .event = sonic_first_lot },
+    { .off = 0x09A3, .end = sonic_first_ends },
+    { .off = 0x09F5, .event = sonic_second_lot },
+    { .off = 0x0A93, .end = sonic_second_ends },
+    { .off = 0x0AD5, .event = sonic_third_lot },
+    { .off = 0x0C19, .event = sonic_hopper_a_wakes },
+    { .off = 0x0C6D, .event = sonic_hopper_b_wakes },
+    { .off = 0x0CC1, .event = sonic_hopper_c_wakes },
+    { .off = 0x0D15, .event = sonic_ladder_closes },
+    { .off = 0x0D37, .end = sonic_third_ends },
+    { .off = 0x0DDD, .event = sonic_fourth_lot },
+    { .off = 0x101E, .end = sonic_fourth_ends },
+    { .off = 0x107C, .event = sonic_fifth_lot },
+    { .off = 0x12AB, .end = sonic_fifth_ends },
+    { .off = 0x12E2, .event = sonic_flash_lot },
+    { .off = 0x1346, .end = sonic_flash_ends },
+    { .off = 0x1354, .event = sonic_gate_event },
+    { .off = 0x143A, .end = sonic_gate_ends },
+    { .off = 0x143B, .event = sonic_boss_gate_event },
+    { .off = 0x1584, .end = sonic_boss_ends },
+    { .off = 0x1FC7, .enemies = sonic_enemies_frame },
+    { .off = 0x1FF4, .restart = sonic_restart_at_start },
+    { .off = 0x2007, .restart = sonic_restart_at_fourth },
+    { .off = 0x201F, .restart = sonic_restart_at_fifth },
+    { .off = 0x2037, .restart = sonic_restart_at_gate },
+    { .off = 0x204A, .start = sonic_start },
+    { .off = 0 },
 };

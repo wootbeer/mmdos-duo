@@ -318,7 +318,7 @@ none of that: plain functions call plain functions. A game's header says `#defin
 exist there (`game/x86.h`), so a use outside `#if GAME_LIFT` is a compile error. The files of the
 machine's interface say `#define GAME_MACHINE` before their first include and keep the registers in
 both builds: interrupt handlers, the program's entry and its exits, DOS and BIOS calls
-(`game/shared/machine.c`), and MM1's overlays (see [MM1's overlays](#mm1s-overlays)).
+(`game/shared/machine.c`). MM1's overlays are plain too (see [MM1's overlays](#mm1s-overlays)).
 
 - A wrapper goes in `#if GAME_LIFT ... #endif` with its marker. Its record stays in both tables (the
   client charges by it); its function is only the rig's. `tools/gen_lifted.py` refuses a wrapper
@@ -340,13 +340,13 @@ both builds: interrupt handlers, the program's entry and its exits, DOS and BIOS
   `DRV_GET` keeps the result. The rig's side stays `call_asm(V16(drv_...))` with the registers.
 - Where plain code read a register another routine left, that is a result: return it
   (`spr_queue`'s cx is `queued_cx(q)`; MM1's title leaves the page shown, or the joystick's
-  buttons, in al for the first `played`: `mm1_wait_for_space()` returns them). Where the original's
-  leftovers reach the game's memory through register code that stays (MM1's overlays: the boss's
-  place at a stage's end is what `collide_with_player` left in bx), the client computes them as the
-  rig does, from the plain result (`mm1_collide_regs`, `leftovers.c`).
+  buttons, in al for the first `played`: `mm1_wait_for_space()` returns them). Where a leftover
+  carries through several routines before it reaches the game's memory (MM1's overlays: the boss's
+  place at a stage's end is what the last game routine left in ah and bx), it is a value the plain
+  code carries (`OvlLeft`), computed from the plain results (`mm1_collide_bx`, `leftovers.c`).
 - Dispatch by address becomes a table of functions: MM3's object handlers (`mm3_*_handlers` in each
   file, run by `mm3_handler_run` inside `CHARGED_BY`), MM1's overlay routines (`ovl_*_routines` at
-  the end of each overlay, for `ovl_call` and the entries).
+  the end of each overlay, typed: `.event`, `.end`, `.restart` and the entries).
 - Check: the client builds with no warning; `python3 tools/c_calls.py GAME --client` lists the same
   as without (a table or a driver named outside the charged call adds every routine it reaches:
   look the function up inside the call, as `mm1_video_init(which)` does); the rig's verifier
@@ -456,8 +456,7 @@ MM1 keeps its data in several segments, so its views take a segment where MM3's 
   and each object's frames (`Mm1Frame`) are in the segment of the object. So the plain functions
   that move, draw or collide an object take the segment and the object:
   `mm1_obj_move_x(seg, o, step)`, `mm1_sprite_queue(seg, o, frame, mode)`; `mm1_obj(seg, off)` gives
-  the pointer, `mm1_obj_frame(seg, o)` its frame. The overlays not converted yet still use the
-  register-era `O_*` offsets (`stage_play.h`) for the same fields; see [MM1's overlays](#mm1s-overlays).
+  the pointer, `mm1_obj_frame(seg, o)` its frame; see [MM1's overlays](#mm1s-overlays).
 
 The player's routines return small result structs that carry what callers use and what the
 wrapper needs to leave the original's registers (`Mm1Move`, `Mm1Queued`, `Mm1BlockHit`, `Mm1Fire`,
@@ -517,9 +516,8 @@ through the interrupt vectors.
 ### MM1's overlays
 
 The five stage overlays (`overlay_<name>.c`, `// @lift 2FB0:xxxx far overlay=NAME`) and what they
-share (`overlay_common.c`, `overlay_enemies.c`, `overlay.h`). All are converted; `overlay_secur.c`
-is the smallest example. The register-era names in `overlay.h` are no longer needed by the
-overlays and can go.
+share (`overlay_common.c`, `overlay_enemies.c`, `overlay.h`) are plain C in both builds, with no
+register file in the client; `overlay_secur.c` is the smallest example.
 
 **Why the overlays are different.** The game calls an overlay's five entries far (start position,
 can break, touch, the screen transition at STAGE_SCROLL, enemies), and the verifier checks them
@@ -527,79 +525,88 @@ can break, touch, the screen transition at STAGE_SCROLL, enemies), and the verif
 in an overlay is only reached from its own C, so no other wrapper is checked. But an entry's
 registers at its return are whatever the original's last enemy left there: the last game call
 of the last object that did anything, or a register its own code set after it, through every
-loop. So the registers are left as the original leaves them *as it goes*, not worked out in the
-wrapper afterwards:
+loop. So in the rig the registers are left as the original leaves them *as it goes* (`REGS`
+lines), not worked out in the wrapper afterwards; and where such a leftover reaches the game's
+memory or a decision, the plain code carries it as a value, in both builds.
 
-- **The game's routines** are called through helpers (`overlay.h`) that call the plain function and
-  then leave the registers its wrapper leaves, setting first the inputs it keeps (si = the object,
-  di = the frame, ah = the pull): `ovl_queue(o, frame, mode)` (queue_sprite), `ovl_move_x(o, step)`,
-  `ovl_move_y(o, across, step, pull)`, `ovl_sound(n)` and `ovl_sound_keep_ax(n)` (the original's
-  `push ax ... pop ax`), `ovl_collide_obj(o, kind)` (collide_with_player, called as register code:
-  what its wrapper leaves is worked out only there; returns `OvlHit`: hits and the weapon,
-  `.arm`), `ovl_draw_bar(column, units, colour)` (the driver). They return the plain results
-  (`Mm1Queued`, `Mm1Move`) for the code to use: `o->x += ovl_move_x(o, step).move`.
-- **An object routine** starts with `OvlSaved s = ovl_enter();` (push ds, di; ds = cs through ax)
-  and ends with `ovl_loop_end(first, last)` (si past the last object, the flags of the loop's
-  `cmp`/`ja`) and `ovl_leave(s)`. Loops run over the objects: `for (Mm1Obj *o = ovl_obj(FIRST);
-  o <= ovl_obj(LAST); o++)`.
-- **Leftovers of the overlay's own code**: a register the original sets that no later helper
-  overwrites before the entry returns is set too, in a line marked `/* (as the original leaves
-  it) */`. Find them in the ASM (`decomp/mm1/overlays/<NAME>.ASM`): after an object's turn, what
-  can reach the end if every later object is inactive (the routine's `continue`s). The usual ones:
-  si = the object when no helper ran (`si = GUARD;` at the start), es = the player's segment after
-  `les` (until the next collide), ax/bx/cx left by the original's own arithmetic on a path that
-  calls nothing after it, `pushf`/`pop cx` (vents: `cx = cpu.flags | 0xF002`). collide_with_player
-  sets every register but bp, so whatever came before it is dead.
-- **Flags** inside an object routine do not reach the entry when the entry sets its own (most
-  do, `secur_enemies` from STAGE_DONE); drop them there. Keep those of the routines the game reaches.
-- **Shared routines** (`ovl_hoppers`, `ovl_swingers`, `ovl_sonicman`, `ovl_update_items`,
-  `ovl_flash_tiles`, `ovl_can_break`, `ovl_touch`, `ovl_gate_steps`...) take their overlay's
-  addresses as parameters (`OvlDrops`, `OvlCarrier`, `Gate`, ...) and leave the registers too:
-  call them as they are. `ovl_drop(d, o)`, `ovl_burst(d, o)`, `ovl_beaten(o)`,
-  `ovl_rand_next(seed)`, `ovl_hit_sonic_kills_obj(o, hit)` are the plain forms of the
-  register-era `ovl_drop_item`, `ovl_burst_drop`, `ovl_kill`, `ovl_rand`, `ovl_hit_sonic_kills`
-  (which read si, cl, ah, and set flags); the register-era names (and `OB`/`OW`, `O_DAMAGE`,
-  `OVL_PLAYER`..., `flags_*`) stay in `overlay.h` for the overlays not converted yet. Don't change
-  the shared routines' signatures while others are converting; add what only one overlay needs to
-  its own file.
+**The routines.** Each is a `static` plain function with parameters and results. The rig's `@lift`
+wrappers are at the end of the file in `#if GAME_LIFT`, each `plain=` its function, and call it
+through a rig-only helper that reads the registers the game gives and sets what the game reads
+back (`ovl_event_regs`, `ovl_end_regs`, `ovl_touch_regs`, `ovl_start_regs`, `ovl_restart_regs`,
+`ovl_break_regs`, `ovl_enemies_regs`: `overlay_common.c`). Each file ends with the routines the
+game and the overlay reach by their offset, typed (`ovl_secur_routines[]`:
+`{ .off = 0x0721, .enemies = secur_frame }`, ending in `{ .off = 0 }`): the five entries
+(`.start`, `.can_break`, `.touch`, `.enemies`, and the transition the game runs, an `.event`),
+the doors' events and the transition that does nothing (`.event`), the events' ends the overlay
+keeps in EVENT_END (`.end`) and the restarts after a death in RESTART (`.restart`).
+`ovl_run_event(off, t, cam)`, `ovl_run_end(off, t)` and `ovl_run_restart(off)` run one by its
+offset as the original's `call [var]` does, charged by its record (`lift_call_by`); the game's
+entries (`mm1_stage_start`, `mm1_stage_can_break`, `mm1_stage_touch`, `mm1_stage_scroll`,
+`mm1_stage_enemies`) call far through the game's table in the rig and the typed function in the
+client, `CHARGED_BY` its record.
 
-**In the client (P4.c)** the overlays stay register code: their files are `GAME_MACHINE`, so their
-wrappers and helpers keep the registers in both builds (an entry's registers are what the last
-enemy left, and some reach the game's memory: the boss's place when the intro or Wily's stage ends
-is the bx collide_with_player left). What changed is how they are reached. Each overlay file ends
-with its routines by offset (`ovl_secur_routines[]`...: regenerate the table when a routine is
-added); `ovl_call` and the game's entries find the loaded overlay's function there and run it
-directly, charged by its record (`lift_call_by`, `CHARGED_BY`), instead of through the client's
-table. The game calls the entries through plain functions in `overlay_common.c` (`stage_play.h`:
-`mm1_stage_start`, `mm1_stage_can_break`, `mm1_stage_touch`, `mm1_stage_scroll`,
-`mm1_stage_enemies`) that set the registers, call the entry (the rig: far through the game's
-table, as before) and return what the overlay answered (`Mm1Touched`, `Mm1Transition`). The game's
-routines the overlays call leave the original's registers in both builds (`leftovers.c`:
-`mm1_queue_regs`, `mm1_move_x_regs`, `mm1_collide_regs`...); the driver's bar and tile from an
-overlay are `DRV` calls in the client. Making the overlays' own code plain (results instead of
-registers, through every object routine and event) is what is left.
+**What carries between routines**, and how it is modelled:
 
-**Per overlay** (see `overlay_secur.c`):
+- **An event's answer** (`OvlEventFn`: `void fn(Mm1Transition *t, const OvlCamera *cam)`). The
+  game reads al (the state: 0 over, 1 the stage is over, 80h it waits, C0h the player is walked
+  too), and with 80h ah (a tile), bx, cx (the scroll) and di, dx (the tile's column and row; on a
+  touch with TOUCH_BLOWS_UP, cx:dx the thing that blows up). `t` holds what the event is given
+  (on a touch: the state, `right` the event itself, `row` the door; as the transition: the
+  camera's registers, also in `cam`) and each event changes what it sets: `ovl_answer(t, state)`,
+  `ovl_answer_wait`, `ovl_answer_tile`, `ovl_answer_walk`, `ovl_gate_step(g, t)`. An event's end
+  (`OvlEndFn`: `void fn(Mm1Transition *t)`) runs inside the next event's first step, and what it
+  leaves in ax is that step's answer: `ovl_answer(t, 0x9E9C)` (SONIC's ends), `t->state = 1`.
+  `ovl_touched(doors, state, door)` runs the door's event and returns `Mm1Touched`.
+- **The entries' answers**: `OvlStart` (column, row), `int` (can break), `Mm1Touched`, and
+  `OvlFrame` from the enemies (over, and x, y, which the game keeps as the boss's place). The
+  bosses return `OvlFrame` too (`ovl_sonicman`...: beaten in their own stage, where they were).
+- **What the original has in ah and bx** as an enemies' frame goes on (`OvlLeft ovl_left`). It
+  reaches the game at SECUR's and Wily's end (the boss's place: x = ah with al = 1, y = bx) and in
+  DYNA's rocks and jets (they collide as kind `ah ^ C0h`: the original's `xor ah, C0h` where a
+  `mov` was meant). The helpers keep it from the game routines' plain results (`leftovers.c`:
+  `mm1_queue_ax`, `mm1_move_x_ah`, `mm1_collide_bx`, `mm1_sound_ah`...), the overlay's own code with
+  `ovl_leaves_ax`, `ovl_leaves_ah`, `ovl_leaves_bx` where it leaves something there (marked
+  "(as the original leaves it)"), and `mm1_stage_enemies` starts it as the game calls the entry.
+  The video driver's bar and tile leave registers too (each card its own); they are not modelled,
+  as nothing reads `ovl_left` after one before a helper sets it again.
+- **Flags kept in a register**: a `pushf` right after queue_sprite is `ovl_queue_pushf(q)`
+  (`mm1_queue_flags`), which DYNA's rocks keep in ax (so in ah: their kind) and drips and VOLT's
+  walkers and sparks in bx.
+- Everything else the original leaves (si = the object, es after `les`, cx and dx of its own
+  arithmetic, the flags) only reaches the rig's checked entries: `REGS(...)` lines, nothing in the
+  client.
 
-- Names for its objects, variables (`C8`/`C16`/`CS16` lvalues: `#define STAGE_DONE C8(0x0304)`),
-  frames (`FR_GUARD_RUN`), an object's own words in `var[0..3]` (0Ah-11h: `#define guard_y var[3]`),
-  the routines its variables point at (`A_NOTHING`), and its `static const OvlDrops drops`.
-- Each routine: a `static` plain function with parameters, and the `@lift` function a thin wrapper
-  that reads the registers and calls it. A routine that the C calls (not only register code) gets
-  `plain=name` on its marker, and the callers call the plain function by that name, which must be
-  unique in MM1 (`secur_drop`, `secur_hit`, `secur_rand_next`).
-- **Keep the direct calls**: `tools/c_calls.py mm1` must print the same. Where the old C called the
-  overlay's own routine (`secur_collide()`, `secur_drop_item()`), call its plain function, not the
-  shared one under it (the guard calls `secur_drop`, not `ovl_burst`, which calls `ovl_drop`
-  directly). Calls of the game's routines through the helpers count as before (the helpers name
-  the plain functions, `mm1_sprite_queue`...). `ovl_call(EVENT_END)` and the like stay: those
-  routines charge their own time, as before.
-- **Events** (the doors' routines, run as the screen transition): a plain step function does the
-  work and says what it did (`hatch_opens`, `secur_gate_step`: `EV_*`); the wrapper gives the game
-  al (0 over, 80h wait, C0h walk the player), ah = the tile at di, dx, bx/cx, and the flags of the
-  original's last instruction, worked out from memory after the step.
-- Entries that answer in registers (start position: ax, bx; enemies: cf, al; can break: cf) do so
-  in the wrapper.
+**The game's routines** are called through helpers (`overlay.h`) that call the plain function,
+leave the registers its wrapper leaves (the rig) and keep `ovl_left`: `ovl_queue(o, frame, mode)`
+(queue_sprite), `ovl_move_x(o, step)`, `ovl_move_y(o, across, step, pull)`, `ovl_sound(n)` and
+`ovl_sound_keep_ax(n)` (the original's `push ax ... pop ax`), `ovl_collide_obj(o, kind)`
+(collide_with_player: `OvlHit`, the hits and the weapon `.arm`), `ovl_draw_bar` and
+`ovl_draw_tile` (the driver: `DRV` calls in the client). They return the plain results
+(`Mm1Queued`, `Mm1Move`): `o->x += ovl_move_x(o, step).move`. An object routine starts with
+`OvlSaved s = ovl_enter();` (push ds, di; ds = cs through ax) and ends with
+`ovl_loop_end(first, last)` and `ovl_leave(s)`; loops run over the objects:
+`for (Mm1Obj *o = ovl_obj(FIRST); o <= ovl_obj(LAST); o++)`. The shared routines (`ovl_hoppers`,
+`ovl_swingers`, `ovl_sonicman`, `ovl_update_items`, `ovl_flash_tiles`, `ovl_breaks`,
+`ovl_touched`, `ovl_gate_step`...) take their overlay's addresses as parameters (`OvlDrops`,
+`OvlCarrier`, `Gate`, ...).
+
+**Leftovers of the overlay's own code**: find them in the ASM (`decomp/mm1/overlays/<NAME>.ASM`):
+after an object's turn, what can reach the end if every later object is inactive (the routine's
+`continue`s). A register that only the rig's entry reads is a `REGS` line; ah or bx, `ovl_leaves_*`.
+collide_with_player sets every register but bp, so whatever came before it is dead.
+
+**Keep the direct calls**: `tools/c_calls.py mm1` (and `--client`) must print the same. It follows
+`plain=`: a call of the plain function counts as a call of the routine, so each wrapper needs its
+own plain function (two ends that do the same are two functions calling a third), and a restart
+that ran an event as register code calls the event's function (with a `Mm1Transition` of its
+own). A plain function only its wrapper would call does not exist: the wrapper calls the shared
+helper itself, without `plain=` (`dyna_drop_item` calls `ovl_drop`). The lookup by offset is a
+pointer to a compound literal, which `c_calls.py` does not read as a table (else every routine
+would reach every other).
+
+**Save states**: the overlays add no C state that lives from frame to frame: `ovl_left` starts
+afresh with each enemies' frame and is read only within it, and `ovl_now` (the routine
+`ovl_run_*` runs) only while it runs.
 
 Check as below, with `-v -n 10000000` on the MM1 scripts (the overlay tests are `mm1_ovl_<name>.txt`,
 `mm1_p2_<name>.txt` and the `mm1_loop_select_*` ones; SECUR runs in the setup and `p1` scripts).

@@ -158,9 +158,11 @@ Mm1Scan mm1_scan_down(uint16_t x, uint16_t top, uint16_t bottom);
 Mm1Scan mm1_scan_across(uint16_t y, uint16_t left, uint16_t right);
 Mm1Move mm1_obj_move_x(uint16_t seg, Mm1Obj *o, int16_t step);
 Mm1Move mm1_obj_move_y(uint16_t seg, Mm1Obj *o, int16_t across, int16_t step, int8_t pull);
+#if GAME_LIFT
 void mm1_move_x_regs(const Mm1Move *m, uint8_t phys);  /* the registers the wrappers leave */
 void mm1_move_y_regs(const Mm1Move *m, uint8_t phys);
 void mm1_scan_regs(Mm1Scan s, int column);          /* (leftovers.c, as the rest of them) */
+#endif
 /* what a move leaves in ah (was: before it) and bx, which reach the game through the overlays */
 uint8_t mm1_move_x_ah(const Mm1Move *m, uint8_t was);
 uint16_t mm1_move_x_bx(const Mm1Move *m);
@@ -177,7 +179,9 @@ Mm1Queued mm1_sprite_queue(uint16_t seg, const Mm1Obj *o, uint16_t frame, uint8_
 /* Widescreen "Wide": the view's extension each side for the tests of its edges, 0 the original
    range (wide.c, game/shared/view.h) */
 int mm1_view_extra(void);
+#if GAME_LIFT
 void mm1_queue_regs(const Mm1Queued *r);
+#endif
 /* what queue_sprite leaves in ax and bx, and its flags (leftovers.c: they reach the game through
    the overlays) */
 uint16_t mm1_queue_ax(const Mm1Queued *r);
@@ -186,7 +190,9 @@ uint16_t mm1_queue_flags(const Mm1Queued *r);
 void mm1_frame_end(void);
 void mm1_player_to_start(int refill);
 int mm1_sound_start(uint16_t n);
+#if GAME_LIFT
 void mm1_sound_regs(uint16_t n);
+#endif
 uint8_t mm1_sound_ah(uint16_t n);                   /* what it leaves in ah */
 
 /* weapons.c */
@@ -228,7 +234,9 @@ Mm1Fire mm1_fire_button(void);
 void mm1_shots_frame(void);
 void mm1_item_take(uint8_t n);
 Mm1Touch mm1_collide(uint8_t damage, uint8_t kind, Mm1Box b);
+#if GAME_LIFT
 void mm1_collide_regs(const Mm1Touch *t);   /* the registers collide_with_player leaves (leftovers.c) */
+#endif
 uint8_t mm1_collide_ah(const Mm1Touch *t);  /* what it leaves in ah and bx */
 uint16_t mm1_collide_bx(const Mm1Touch *t);
 Mm1Touch mm1_explosion_frame(void);
