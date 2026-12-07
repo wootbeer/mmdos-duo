@@ -4,15 +4,8 @@
 #define MM1_VDRV_OPS_H
 #include "object.h"
 
-/* what drawing a sprite did, for the wrappers */
-typedef struct {
-    uint8_t drawn;              /* 0: cut off at the left edge */
-    uint8_t mirrored;           /* the data was mirrored first */
-    uint8_t masked;             /* drawn behind the tiles (not VF_NO_MASKING or VF_OPAQUE) */
-    uint16_t src, at;           /* drawn: the data and the page offset the blit started from */
-    uint16_t cut;               /* not drawn: the bytes off the left edge */
-    uint16_t over;              /* drawn: its right end past the screen's (cols + column - row bytes) */
-} VdrvSprite;
+/* what drawing a sprite did, for the wrappers (game/shared/shared.h) */
+typedef ShDrawn VdrvSprite;
 typedef struct Mm1VideoDriver {
     const char *name;
     const uint16_t *entries;    /* its routines' offsets, for the game's table (vdrv_slots order) */
