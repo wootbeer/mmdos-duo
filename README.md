@@ -124,6 +124,36 @@ them, a screen at a time. In the settings (Enhanced video...) or in `[video]`:
   320-pixel screen.
 - Colors (`card_colors = ega`): a game run with the CGA driver shown in EGA's colours (the
   tiles and sprites are loaded in 16 colours whatever the card).
+- Interpolation (`interpolate = 1`): on a display faster than 60 Hz (with vsync), pictures are
+  drawn between the game's frames at the display's refresh: the camera and each sprite between
+  where they were in the last two frames (a sprite is followed by the object that queued it).
+  A camera jump, a room change or a redraw, and a sprite that appears, disappears, turns into
+  something else or jumps, are shown where they are (no sliding). The game runs at its own pace
+  as before; the picture lags a sixtieth of a second behind it. `refresh = 144` gives the
+  display's rate when SDL does not know it. Best with Smooth scrolling.
+- Upscale (`upscale = 2`, 3 or 4): the picture made that many times bigger before the screen
+  filter, each layer scaled on its own so nothing blends across a sprite's or the background's
+  edge: Sprites (`upscale_sprites`) and Tiles (`upscale_tiles`) each `scalenx` (Scale2x /
+  Scale3x, smooth diagonals in the game's own colours; 4x is Scale2x twice) or `nearest`
+  (plain blocks, finer steps for smooth scrolling and interpolation only). Done on the CPU, so
+  it works with OpenGL, OpenGL ES and the plain renderer alike; the screen filters see the
+  bigger picture (their scanlines and LCD cells get finer).
+- Replacement packs (`packs = 1`) and Dump images (`pack_dump = 1`): see below.
+
+#### Replacement packs
+
+Every tile and sprite image is known by a hash of its pixels (the game's colour numbers, 16
+hex digits). A pack is a folder of PNGs named by those hashes, `packs/mm1/<hash>.png` and
+`packs/mm3/<hash>.png` (`packs/` next to the program, in the current folder or in `gamefiles/`,
+or `packs_folder = path` in `[video]`): with Replacement packs on, each image found there is drawn
+instead of the game's own, scaled to its place (any size; draw it at 2x, 3x or 4x with Upscale
+at the same factor for a pixel-exact fit), with alpha below 128 clear. Mirrored sprites are
+mirrored, sprites still go behind the foreground tiles. Dump images writes every tile and
+sprite that appears on the screen, once, as `packs/<game>/dump/<hash>.png` (1:1, in the colours
+shown) and lists it in `dump/index.txt` (hash, tile or sprite, size): play through a stage,
+copy the ones to redo out of `dump/`, paint over them. The images come from your game files:
+keep dumps and packs to yourself. On Android the folder is `packs/` in the app's own storage,
+which the folder picker does not fill yet.
 
 Works with both games on EGA (and VGA) and CGA (the setup screens' Tandy choice runs the CGA
 driver in both games; their Tandy drivers are never used by the games as shipped). `--selfcheck` compares the rebuilt picture with
@@ -216,7 +246,10 @@ For tests: `--frames N` quits after N frames, `--shot file.bmp` saves the last f
 (`<frame> down|up|tap <key>`; the key `menu` opens the settings), `--wav file.wav` writes the
 sound, `--ini file` uses (and saves to) that ini, `--touch` shows the touch controls,
 `--state file` writes the game's state trace (as `rig -S`), `--seq-check file` runs the sound
-sequencer's self-check, `--selfcheck` the Enhanced renderer's (`--selfcheck-dump prefix`).
+sequencer's self-check, `--selfcheck` the Enhanced renderer's (`--selfcheck-dump prefix`;
+`--selfcheck-hd` checks the upscaling renderer's 1:1 path the same way). `--subframes n` draws
+n - 1 interpolated pictures each frame without waiting for the display (Interpolation on), and
+`--shot-sub k` makes the shot the k-th of them.
 `MMDOS_DUMP_SHADERS=dir` writes every shader as OpenGL ES sees it, and `tools/check_shaders.sh`
 checks them with glslangValidator.
 
@@ -292,3 +325,7 @@ Barrett (public domain or MIT, see [licenses/stb_vorbis-LICENSE.txt](licenses/st
 and dr_mp3, dr_flac and dr_wav by David Reid (public domain or MIT-0, see
 [licenses/dr_libs-LICENSE.txt](licenses/dr_libs-LICENSE.txt); dr_mp3 is based on minimp3 by
 lieff, CC0).
+
+Replacement packs are read and dumped with stb_image and stb_image_write by Sean Barrett
+(`engine/vendor/`; public domain or MIT, see [licenses/stb_image-LICENSE.txt](licenses/stb_image-LICENSE.txt)).
+Scale2x and Scale3x follow Andrea Mazzoleni's AdvMAME rules (`engine/upscale.c`).

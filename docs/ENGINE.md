@@ -301,8 +301,8 @@ Enhancements at a glance (all off by default, all view-only)
 | Smooth (1-pixel) scrolling and sprites | 2 (done) | EGA/CGA move in 4-pixel steps |
 | Widescreen, dimmed sides | 2 (done) | the map beyond the view; black past the map's edges |
 | Look independent of the card | 2 (done) | EGA colours for a CGA run |
-| High-refresh interpolation | 2 (to do) | |
-| Sharper sprites (xBR/HQ per layer, replacement packs) | 2 (to do) | |
+| High-refresh interpolation | 2 (done) | camera and sprites between the last two frames, matched by source object |
+| Sharper sprites (per layer upscaling, replacement packs) | 2 (done) | Scale2x/3x or nearest per layer, 2-4x on the CPU; PNG packs by image hash, and a dump |
 | More channels, instruments, envelopes, positional stereo | 2 (done) | the game's single voice stays in its state; see "Phase 2: sound" |
 | Locked 60/70 Hz pacing | 3 | after the P0.d data |
 | Save states, rewind | 4 | |
@@ -539,7 +539,8 @@ shared sprite queue (`sprites.c`) report what they do by its meaning:
 | `VT_TILE` | a tile drawn into a page | the page and the byte offset; with its mask |
 | `VT_COPY` | the scroll's page copy | from, to, a tile column / row over; masks too |
 | `VT_SPRITE`, `VT_BAR` | drawn on a page | the image key, page x, y (4-pixel steps), rows from skip, mirrored, behind the masks; the map x; a bar's units and colour |
-| `VT_CULLED` | the queue leaves a sprite out at the side | the image, its map x, y |
+| `VT_CULLED` | the queue leaves a sprite out at the side | the image, its map x, y; the source object and its position |
+| `VT_SOURCE` | the queue's flush, before each entry is drawn | the object that queued the entry (its address, from the wrappers `mm1_sprite_queue` and MM3's `sprite_queue`) and its map x, y then |
 | `VT_SHOW`, `VT_PAN`, `VT_ROWS` | the page shown | EGA: the start address (page, x, y) and the camera, then the panning at the next retrace; CGA copies the page to B800 line by line (`VT_ROWS` after each line) |
 | `VT_FOREIGN` | anything else | pictures, the setup screen, text and the weapon menu drawn on the screen, a cleared page: the page (or the screen) is unknown |
 
@@ -600,9 +601,9 @@ default and view-only):
 - Colors: EGA's colours for a game run on the CGA driver (tiles and sprites are decoded in 16
   colours before the CGA drivers pack them to 4).
 
-Not done (follow-ups): high-refresh interpolation (needs the camera and object positions per
-display frame; the scene has the camera and the sprites' map x only at the frames the game
-draws), sharper per-layer sprites (xBR/HQ on the sprite layer; replacement packs), Tandy.
+- Interpolation, Upscale, Replacement packs: below ("Phase 2: video extras").
+
+Not done (follow-ups): Tandy.
 
 Checks: `--wav` and `--shot` byte-identical to a client built from `7c1dec1` on all 99 scripts
 with default settings; with every view option on (Enhanced, smooth, widescreen, EGA colours) the
@@ -610,6 +611,66 @@ state trace (`--state`) equals the default run's on all 99; `tools/reference.py 
 differ; `tools/c_calls.py` unchanged; `tools/check_views.py`, `tools/build.py` match; `rig -v`
 spot checks of both games pass; `make -C rig`, `make -C platform` and the CMake build without
 warnings.
+
+### Phase 2: video extras (interpolation, upscaling, packs)
+
+All three are view options of the Enhanced picture (`EngSceneView`; settings "Enhanced
+video...", `[video]`), off by default; with them off the 1:1 path (`draw()`) runs as before.
+With any of them on the scene is drawn by a second path, `hd_draw()` in `engine/scene.c`, straight
+to RGB at n output pixels a pixel; at n = 1 with nothing between frames it gives exactly
+`draw()`'s picture (`--selfcheck-hd` runs the self-check through it: 0 mismatched frames on all
+99 scripts, the same counts as `--selfcheck`).
+
+- **The source of each sprite** (a read-only tap addition): the two queue wrappers name the
+  object they queue a sprite for (`vtap_source`, its address); the shared queue keeps it with
+  the entry and the flush reports it before the entry is drawn (`VT_SOURCE`), so each sprite
+  overlay knows its object and the object's map position. Only C variables of the tap change;
+  nothing of the game's memory or time, `tools/c_calls.py`'s output is unchanged.
+- **High-refresh interpolation** (`interpolate = 1`, `refresh` to override the rate SDL
+  reports). `eng_scene_latch()` at each display frame keeps the frame shown before the one shown
+  now (if no new frame was shown, both are this one: nothing moves). `EngSceneView.behind` (0
+  now, toward 1 the frame before) draws the camera and each sprite between the two: the camera
+  from both frames' map position (`VT_SHOW`'s camera, or the page and panning without Smooth),
+  each sprite moved back by its object's move (the k-th sprite of an object matched to the k-th
+  of the same object in the frame before, so animation frames' offsets do not wobble). Snaps
+  (drawn as now): a camera move over 32 pixels, a redraw, a mode change or anything foreign
+  drawn between the frames, CGA's line-by-line copies, an object over 24 pixels away, a sprite
+  from another image segment in that slot, a sprite with no match (appeared); a sprite gone is
+  not drawn. Energy bars stay where they are. The platform (`interpolate()` in
+  `platform/main.c`) draws k - 1 pictures between frames (k = refresh / 60, rounded, at most
+  8), each shown at the next vsync (or at its time without vsync), then the frame itself: the
+  game's own pacing and the 60 Hz frame loop are unchanged, the picture is a frame behind.
+  `--subframes n` draws them without waiting (tests), `--shot-sub k` shots the k-th.
+- **Upscale** (`upscale` 2-4; `upscale_sprites`, `upscale_tiles`: `scalenx` or `nearest`):
+  `engine/upscale.c` scales colour numbers (Scale2x, Scale3x; 4x is Scale2x twice; or nearest),
+  so the picture keeps the card's colours and the scaling is per layer: the view's tiles as one
+  image with a 2-pixel margin (so tiles join without seams; the scroll's fraction is a shift of
+  whole output pixels), each sprite image on its own with clear pixels as a colour of their own
+  (cached by image, scale and filter), each late tile on its own; the masks nearest. Sprites
+  then go on as at 1:1 (in the order drawn, behind the masks), at positions in output pixels
+  (n times finer steps for Smooth scrolling and interpolation). The platform shows the bigger
+  picture as it is (`scr_picture_scaled`: OpenGL, OpenGL ES 2 and SDL_Renderer alike; the
+  screen filters get the bigger picture).
+- **Replacement packs** (`packs = 1`, `pack_dump = 1`, `packs_folder`): `engine/packs.c`. Each
+  image's hash is FNV-1a (64 bits) over its size and colour numbers, made when it is decoded
+  (`VT_TILE_PIX`, `VT_SPRITE_PIX`); `<folder>/<game>/<hash>.png` (stb_image, RGBA, any size,
+  alpha < 128 clear) replaces it wherever it is drawn: tiles of the view, late tiles, sprites
+  (mirrored as the sprite is), at the place the scaled image would take. Looked up once per
+  image (a missing file is remembered). The dump writes each image drawn, once, as
+  `dump/<hash>.png` at 1:1 in the colours shown (stb_image_write) and lists it in
+  `dump/index.txt`. `packs/` is in `.gitignore`: dumps come from the user's game files.
+
+Checks (all 99 scripts, on the merge with Phase 3): with default settings `--shot`, `--wav` and
+`--state` byte-identical to a client built from `7ee1eab`; Enhanced, and Enhanced with Smooth,
+widescreen and EGA colours, `--shot`/`--wav`/`--state` identical to that client too (297 runs);
+`--selfcheck` and `--selfcheck-hd` 0 mismatched frames (246323 frames, 98305 rebuilt); with every
+view option on (Enhanced, Smooth, widescreen, EGA colours, Interpolation with `--subframes 3`,
+Upscale 3, packs and the dump) the state trace equals the default run's on all 99;
+`tools/reference.py check` 0 of 99 differ; `tools/c_calls.py` unchanged; `make -C rig`,
+`make -C platform` and CMake without warnings. OpenGL under Xvfb (Mesa) and the SDL_Renderer
+fallback both show the options (the scaled picture, the frames between, the replaced images);
+the shaders are untouched, so GLES 2 only sees a bigger texture. At 3x with widescreen the
+scaled path costs about 1.6 ms a picture on one core here.
 
 Self-check, every display frame of each script (`--selfcheck`, default settings):
 

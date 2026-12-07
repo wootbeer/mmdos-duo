@@ -34,6 +34,26 @@
 #brightness = 100
 # 0 = the plain SDL_Renderer picture, no OpenGL (no screen filters)
 #opengl = 1
+# The Enhanced picture (Enhanced video... in the settings; README "Enhanced video"): view only
+#renderer = original
+#smooth = 0
+#widescreen = 0
+#side_dim = 50
+#card_colors = own
+# 1 = drawn at the display's refresh (over 60 Hz, vsync), between the game's frames
+#interpolate = 0
+# the display's refresh for that, Hz (0: as SDL reports it)
+#refresh = 0
+# 2, 3 or 4: the picture that many times bigger, sprites and tiles scaled each on their own
+#upscale = 1
+# scalenx (Scale2x / Scale3x) or nearest
+#upscale_sprites = scalenx
+#upscale_tiles = scalenx
+# 1 = replacement images from packs/<game>/<hash>.png; pack_dump = 1 writes what is on the
+# screen to packs/<game>/dump/
+#packs = 0
+#pack_dump = 0
+#packs_folder = packs
 
 [sound]
 # PC speaker volume, 0 to 100
