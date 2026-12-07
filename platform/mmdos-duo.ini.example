@@ -114,8 +114,9 @@
 
 [states]
 # save states (README, "Save states"): F5 save, F7 load, F6/F8 the slot, F3 restart the stage.
-# Rewind: Backspace held goes back up to rewind_seconds (10 to 60 in the menu; about 1 MB a second)
-#rewind = 1
+# Rewind: Backspace held goes back up to rewind_seconds (10 to 60 in the menu; about 1 MB a second);
+# off unless turned on here or in the settings (Save states)
+#rewind = 0
 #rewind_seconds = 30
 
 [music]

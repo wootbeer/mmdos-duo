@@ -111,8 +111,8 @@ goes on from there exactly as it went on after the save. Slots are files in a `s
 to `mmdos-duo.ini`, `<game>-<slot>.state`; a state of the other game, or one made with another
 EXE or another build of the program, is refused. F3 starts the stage being played again, as it
 was at its first frame. Holding Backspace (or the gamepad's left shoulder) goes back in time, up
-to the last 30 seconds (`[states]` in the ini: `rewind = 0` turns it off, `rewind_seconds` sets
-how far); the game goes on from where it is let go. The touch controls have them in the settings
+to the last 30 seconds, once rewind is on (off by default, as it holds about 1 MB a second: Save
+states in the settings, or `[states]` in the ini: `rewind = 1`, `rewind_seconds` sets how far); the game goes on from where it is let go. The touch controls have them in the settings
 (Save states).
 
 The picture is drawn with OpenGL 2.1 (OpenGL ES 2 on Android). Without it (no driver, or
