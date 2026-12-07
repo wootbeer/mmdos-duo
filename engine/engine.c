@@ -10,6 +10,7 @@
 #include "ports.h"
 #include "display/display.h"
 #include "../game/shared/sound.h"
+#include "../game/shared/view.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -31,8 +32,18 @@ static unsigned long eng_state_frames;
 static char eng_log_last[200];
 const GameVar eng_vars[] = {
     { &eng_state_frames, sizeof eng_state_frames }, { &eng_ctx, sizeof eng_ctx },
-    { eng_log_last, sizeof eng_log_last }, { eng_keys_down, sizeof eng_keys_down }, { 0, 0 },
+    { eng_log_last, sizeof eng_log_last }, { eng_keys_down, sizeof eng_keys_down },
+    { &game_view_extra, sizeof game_view_extra }, { 0, 0 },
 };
+
+static int eng_view_want;
+void eng_set_view_extra(int px) { eng_view_want = px < 0 ? 0 : px; }
+int eng_view_extra_want(void) { return eng_view_want; }
+int eng_view_extra_now(void)
+{
+    const GameModule *g = eng_cur;
+    return g && g->video && g->video->view_extra ? g->video->view_extra() : 0;
+}
 
 const GameModule *eng_game(void) { return eng_cur; }
 const EngContext *eng_context(void) { return &eng_ctx; }
@@ -280,6 +291,14 @@ void eng_joystick(int x, int y, int b1, int b2)
 {
     if (eng_cur) eng_state_input(ENG_IN_JOY, x, y, b1, b2);
     eng_input_joystick(x, y, b1, b2);
+}
+
+void eng_poke(uint16_t off, uint16_t val, int word)
+{
+    if (!eng_cur) return;
+    eng_state_input(word ? ENG_IN_POKE16 : ENG_IN_POKE8, off & 0xFF, off >> 8, val & 0xFF, val >> 8);
+    if (word) V16(off) = val;
+    else V8(off) = (uint8_t)val;
 }
 
 int eng_key_held(uint8_t scancode) { return eng_cur && eng_keys_down[scancode & 0x7F]; }

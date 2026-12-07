@@ -30,6 +30,11 @@ EngState *eng_state_capture(void);
 int eng_state_apply(const EngState *s);
 void eng_state_free(EngState *s);
 uint64_t eng_state_frame(const EngState *s);    /* the display frame it was taken at */
+/* Widescreen "Wide": the view's extension the last state applied was taken with (game/shared/
+   view.h). A state of the other mode is converted, not refused: its snapshot comes back with the
+   value it was taken with, and the game takes the mode set now at its next safe point (the next
+   frame, in play), as if the setting had been changed then */
+int eng_state_view_extra(void);
 
 /* files; err gets why not (as text) */
 int eng_state_write(const EngState *s, const char *path, char *err, size_t n);
@@ -54,6 +59,6 @@ size_t eng_rewind_bytes(void);          /* the ring's size now */
 void eng_state_start(void);             /* a game was started: the first snapshot (its entry) */
 void eng_state_stop(void);              /* the game stopped */
 void eng_state_input(int kind, int a, int b, int c, int d);   /* input given (logged) */
-enum { ENG_IN_KEY = 1, ENG_IN_JOY };
+enum { ENG_IN_KEY = 1, ENG_IN_JOY, ENG_IN_POKE8, ENG_IN_POKE16 };
 void eng_state_between(void);           /* between two frames, before the next one runs */
 #endif

@@ -73,6 +73,18 @@ void eng_key(uint8_t scancode);
    game holds may not be the ones held now: the platform lets go of the others) */
 int eng_key_held(uint8_t scancode);
 void eng_joystick(int x, int y, int b1, int b2);
+/* tests (--pokes): a byte or a word into the game's data segment, as the rig's script pokes do
+   (logged with the input, so a state's replay makes it too) */
+void eng_poke(uint16_t off, uint16_t val, int word);
+
+/* Widescreen "Wide" (game/shared/view.h; it changes play): the pixels the play area reaches
+   beyond the original view on each side, 0 for the original. The game takes it at its next safe
+   point (game/resume.h), so a snapshot holds the value its frame was played with and a run from
+   it plays the same (engine/state.c). eng_view_extra_now: what the game's tests take now (0 where
+   Wide falls back: a stage not converted, a boss room), for the picture; read only */
+void eng_set_view_extra(int px);
+int eng_view_extra_want(void);
+int eng_view_extra_now(void);
 
 /* the screen now as the context hook sees it, and its [music] keys; written at each display
    frame to the log, if one is open (--log-context) */
