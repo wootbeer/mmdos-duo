@@ -893,7 +893,7 @@ save, frame for frame (`engine/state.c`).
   message. Slots: `saves/<game>-<slot>.state` next to the ini.
 - Quick restart: the games call `game_event(GAME_EV_STAGE)` when a stage starts; the state at the
   next safe point (its first frame) is kept, F3 loads it.
-- Rewind: a state every 6 display frames into a ring (default 30 seconds, 361 states); the newest is
+- Rewind (off by default: `[states] rewind = 1` or the Save states page): a state every 6 display frames into a ring (default 30 seconds, 361 states); the newest is
   kept whole, the older ones as the run-length packed XOR against the next newer one. 18-41 MB for
   30 seconds; about 1 ms per state taken (a load is the same work plus at most a frame's replay).
   Backspace held goes back a state every other frame.

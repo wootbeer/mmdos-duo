@@ -417,7 +417,7 @@ static int pad_back_free = 1;           /* Back opens the settings unless [pad] 
     .renderer = 0, .smooth = 0, .wide = WIDE_OFF, .hud_edge = 0, .side_dim = 50, .card_colors = 0, \
     .interp = 0, .upscale = 1, .up_sprites = ENG_UPSCALE_SCALENX, .up_tiles = ENG_UPSCALE_SCALENX, \
     .packs = 0, .pack_dump = 0, \
-    .rewind = 1, .rewind_seconds = 30, \
+    .rewind = 0, .rewind_seconds = 30, \
 }
 const ClientSettings cfg_defaults = CFG_DEFAULTS;
 ClientSettings cfg_now = CFG_DEFAULTS;
