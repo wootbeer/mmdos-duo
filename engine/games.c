@@ -22,6 +22,7 @@ static const uint8_t eng_sound_kinds[13] = {
 
 const GameModule mm1_module = {
     .id = "mm1", .title = "Mega Man (1990)", .exe = "MM.EXE",
+    .main = mm1_main, .saved = mm1_saved_vars,
     .digest = mm1_state_digest, .frame_hook = &mm1_frame_hook,
     .sound_lists = 0x0246, .nsounds = 13, .sound_kinds = eng_sound_kinds, .jingles = ENG_JINGLES,
     .context = &mm1_context_hooks, .video = &mm1_video_ops,
@@ -30,6 +31,7 @@ const GameModule mm1_module = {
 
 const GameModule mm3_module = {
     .id = "mm3", .title = "Mega Man 3: The Robots are Revolting (1992)", .exe = "MM3.EXE",
+    .main = mm3_main, .saved = mm3_saved_vars,
     .digest = mm3_state_digest, .frame_hook = &mm3_frame_hook,
     .sound_lists = 0x0256, .nsounds = 13, .sound_kinds = eng_sound_kinds, .jingles = ENG_JINGLES,
     .context = &mm3_context_hooks, .video = &mm3_video_ops,

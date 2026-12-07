@@ -12,6 +12,7 @@
  * the player's energy. F9's pause calls nothing: a stage whose game frames stop for a third of
  * a second (not dying) is paused. */
 #include "menus.h"
+#include "overlay.h"
 #include "../../engine/context.h"
 #include "../../engine/scene.h"
 #define TILE_ANIM_ALT   0x10            /* Mm1Tiles.kind, as vdrv.h has them */
@@ -154,3 +155,14 @@ static int m1v_limits(int *x0, int *y0, int *x1, int *y1)
 }
 
 const EngVideoOps mm1_video_ops = { m1v_map_tile, m1v_limits };
+
+/* ---- what a snapshot holds besides the machine (save states, game/resume.h): the game's own
+   C statics, and this file's (so the screen seen is the same after a load) ---- */
+static const GameVar m1ctx_vars[] = {
+    { &m1ctx_screen, sizeof m1ctx_screen }, { &m1ctx_pic, sizeof m1ctx_pic }, { &m1ctx_spr, sizeof m1ctx_spr },
+    { &m1ctx_games, sizeof m1ctx_games }, { &m1ctx_boss_at, sizeof m1ctx_boss_at },
+    { &m1ctx_last_game_disp, sizeof m1ctx_last_game_disp }, { &m1ctx_disp, sizeof m1ctx_disp },
+    { &m1ctx_played, sizeof m1ctx_played }, { 0, 0 },
+};
+static const GameVar m1_overlay_vars[] = { { ovl_name, sizeof ovl_name }, { 0, 0 } };
+const GameVar *const mm1_saved_vars[] = { mm1_main_vars, m1_overlay_vars, m1ctx_vars, NULL };

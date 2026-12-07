@@ -51,6 +51,8 @@ typedef struct {
     int up_sprites, up_tiles;       /* how each layer is scaled: ENG_UPSCALE_* (engine/upscale.h) */
     int packs;          /* Enhanced: replacement images from packs/<game>/ (engine/packs.h) */
     int pack_dump;      /* Enhanced: write the images on the screen to packs/<game>/dump/ */
+    int rewind;         /* save states: keep the last seconds for rewind (Backspace) */
+    int rewind_seconds; /* how many */
 } ClientSettings;
 
 extern ClientSettings cfg_now;
@@ -100,7 +102,8 @@ void aud_wav_close(void);
 
 /* ---------------- the settings menu (menu.c) ---------------- */
 enum { SMENU_UP, SMENU_DOWN, SMENU_LEFT, SMENU_RIGHT, SMENU_OK, SMENU_CLOSE };
-enum { SMENU_NONE, SMENU_TO_LIST, SMENU_QUIT, SMENU_FULLSCREEN };
+enum { SMENU_NONE, SMENU_TO_LIST, SMENU_QUIT, SMENU_FULLSCREEN, SMENU_STATE_SAVE, SMENU_STATE_LOAD, SMENU_RESTART, SMENU_REWIND };
+extern int state_slot;                  /* main.c: the save state slot, 1 to 9 */
 void smenu_open(int in_game);
 int smenu_is_open(void);
 void smenu_close(void);

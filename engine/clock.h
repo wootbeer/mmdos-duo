@@ -7,6 +7,7 @@
 #ifndef ENG_CLOCK_H
 #define ENG_CLOCK_H
 #include <stdint.h>
+#include "../game/resume.h"
 
 #define US_PER_INS 0.2                  /* virtual time: 5 million instructions a second */
 extern uint64_t eng_icount;             /* instructions charged so far */
@@ -40,4 +41,7 @@ void eng_pit_out(uint16_t port, uint8_t v);     /* 40h-43h */
 uint8_t eng_speaker_in(void);                   /* 61h */
 void eng_speaker_out(uint8_t v);
 uint8_t eng_retrace_status(void);               /* the display's status bits (3DAh): retrace, blanking */
+
+/* what a snapshot holds of the clock besides the machine (engine/state.c) */
+extern const GameVar eng_clock_vars[];
 #endif

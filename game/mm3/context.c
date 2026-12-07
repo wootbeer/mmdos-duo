@@ -15,6 +15,7 @@
 #include "../../engine/context.h"
 #include "../../engine/scene.h"
 #include "video.h"
+#include "level_files.h"
 
 #define CTX_LOAD_NAME       V16(0x53BD)     /* load_name: the file to load */
 #define CTX_PIC_TITLE1      0x563C
@@ -155,3 +156,12 @@ static int m3v_limits(int *x0, int *y0, int *x1, int *y1)
 }
 
 const EngVideoOps mm3_video_ops = { m3v_map_tile, m3v_limits };
+
+/* ---- what a snapshot holds besides the machine (save states, game/resume.h): the game's own
+   C statics, and this file's (so the screen seen is the same after a load) ---- */
+static const GameVar m3ctx_vars[] = {
+    { &m3ctx_screen, sizeof m3ctx_screen }, { &m3ctx_games, sizeof m3ctx_games },
+    { &m3ctx_boss_at, sizeof m3ctx_boss_at }, { 0, 0 },
+};
+static const GameVar m3_lzw_vars[] = { { &lzw_flags, sizeof lzw_flags }, { 0, 0 } };
+const GameVar *const mm3_saved_vars[] = { m3_lzw_vars, mm3_cga_vars, m3ctx_vars, NULL };

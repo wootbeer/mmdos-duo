@@ -96,6 +96,7 @@ void vtap_rows(int rows)
 /* the sprite queue's entries and the objects that queued them (by the entry's offset) */
 static uint32_t vtap_pending;
 static struct { uint16_t slot, x, y; uint32_t obj; } vtap_slots[256];
+const GameVar vtap_vars[] = { { &vtap_pending, sizeof vtap_pending }, { vtap_slots, sizeof vtap_slots }, { 0, 0 } };
 
 void vtap_source(uint32_t obj) { if (vtap_hook) vtap_pending = obj; }
 

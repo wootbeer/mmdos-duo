@@ -199,6 +199,7 @@ static void queue_select_pieces(int first, int last)
    shown for a moment. Then the stage is loaded (load_stage). 1 on F10 or a load error */
 int mm1_stage_choose(void)
 {
+    if (game_resume_at(MM1_AT_SELECT)) goto wait;   /* a run taken up again (game/resume.h) */
     if (!(bosses_beaten & STAGE_INTRO)) {
         stage_now = STAGE_INTRO;
         return mm1_call_cf(A_LOAD_STAGE);
@@ -219,6 +220,8 @@ int mm1_stage_choose(void)
     input_bits = 0;
 
     for (;;) {
+    wait:
+        game_safe_point(MM1_AT_SELECT);
         int moved = 0;
         if (joystick_on) {                          /* the stick's position is the choice */
             poll_joystick();

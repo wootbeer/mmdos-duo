@@ -198,3 +198,8 @@ void voices_take(long long n, float *l, float *r, int *active)
     *r = R;
     *active = any;
 }
+
+/* the voices' state, for save states (aud_vars, mixer.c) */
+const GameVar aud_voice_vars[] = {
+    { voices, sizeof voices }, { vev, sizeof vev }, { &vev_head, sizeof vev_head }, { &vev_n, sizeof vev_n }, { 0, 0 },
+};

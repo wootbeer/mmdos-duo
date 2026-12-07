@@ -5,6 +5,17 @@
 #ifndef MM3_MAIN_LOOP_H
 #define MM3_MAIN_LOOP_H
 #include "player.h"
+#include "../resume.h"
+
+/* the safe points (game/resume.h): a run can start again from each (mm3_main with
+   game_resume.point set) */
+enum {
+    MM3_AT_PLAY = 1,                    /* main_play_stage: the top of a frame of play */
+    MM3_AT_WEAPONS,                     /* weapon_menu_run: waiting for a key */
+    MM3_AT_PAUSE,                       /* main_pause: waiting for F9 to be let go */
+    MM3_AT_PAUSED,                      /*   then for any key */
+    MM3_AT_SELECT,                      /* stage_choose: waiting for a move, a choice or a tick */
+};
 
 /* scancodes, as the keyboard handler leaves them in last_scancode. The menus act on a key
    being let go: RELEASED(key) */

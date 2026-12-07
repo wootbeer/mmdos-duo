@@ -16,6 +16,7 @@
 #ifndef SHARED_VTAP_H
 #define SHARED_VTAP_H
 #include <stdint.h>
+#include "../resume.h"
 
 enum {
     VT_MODE,            /* a driver's init: geometry (cols, rows, lines, bpp, row_bytes ...), card */
@@ -81,6 +82,8 @@ void vtap_source(uint32_t obj);
 uint32_t vtap_take_source(void);
 void vtap_queued(uint16_t slot, uint32_t obj, uint16_t x, uint16_t y);
 void vtap_drawing(uint16_t slot);
+/* the sources kept between the queue and the drawing, for save states (with the scene) */
+extern const GameVar vtap_vars[];
 /* a page shown from its pixel x, y (rows: VT_SHOW), the camera at mx, my; the lines shown so far */
 void vtap_show(uint16_t page, int x, int y, int rows, int mx, int my);
 void vtap_rows(int rows);

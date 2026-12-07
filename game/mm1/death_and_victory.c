@@ -268,6 +268,7 @@ void mm1_boss_beaten(void)
 uint16_t mm1_weapon_choose(void)
 {
     Mm1Obj *p = mm1_player();
+    if (game_resume_at(MM1_AT_WEAPONS)) goto wait;  /* a run taken up again (game/resume.h) */
     mm1_sound_start(SND_PAUSE);
     mm1_sound_regs(SND_PAUSE);
     for (int i = 0; i < 0x38; i++)                  /* seven lines of eight characters */
@@ -288,6 +289,8 @@ uint16_t mm1_weapon_choose(void)
         { KEY_P_UP, 0 }, { KEY_S_UP, STAGE_SONIC }, { KEY_V_UP, STAGE_VOLT }, { KEY_D_UP, STAGE_DYNA },
     };
     for (;;) {
+    wait:
+        game_safe_point(MM1_AT_WEAPONS);
         if (joystick_on && last_scancode == KEY_F4_UP) call_asm(A_JOYSTICK_CENTER);
         if (last_scancode == KEY_F10_UP) {
             p->energy = 0;

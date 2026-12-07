@@ -181,6 +181,7 @@ static int select_move(void)
    quit_code set) */
 int stage_choose(void)
 {
+    if (game_resume_at(MM3_AT_SELECT)) goto wait;   /* a run taken up again (game/resume.h) */
     stage_index = WILY;                     /* the middle */
     keys_clear();
     for (int k = 0; k < 8; k++) V16(select_view_vars[k]) = 0;
@@ -188,6 +189,8 @@ int stage_choose(void)
         select_draw();
         game_ticks = 0;
         for (;;) {                          /* until a move, a choice or a game tick */
+        wait:
+            game_safe_point(MM3_AT_SELECT);
             int move = select_move();
             if (move) {
                 stage_index += 2 * move;
@@ -261,10 +264,13 @@ static void menu_draw(void)
    joystick (while it is held). The player's shots are stopped */
 void weapon_menu_run(void)
 {
+    if (game_resume_at(MM3_AT_WEAPONS)) goto wait;  /* a run taken up again (game/resume.h) */
     sound_asm(SOUND_WEAPON_MENU);
     menu_draw();
     last_scancode = 0;
     for (;;) {
+    wait:
+        game_safe_point(MM3_AT_WEAPONS);
         if (joystick_on && last_scancode == RELEASED(SC_F4)) call_asm(JOY_CALIBRATE);
         if (last_scancode == RELEASED(SC_F10)) {
             player_obj()->health = 0;

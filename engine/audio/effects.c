@@ -122,9 +122,9 @@ void fx_setup(void)
     fx_ready = 1;
 }
 
+static int last_reverb = -1;
 void fx_reverb_check(void)
 {
-    static int last_reverb = -1;
     if (aud_cfg.reverb != last_reverb) { reverb_clear(); last_reverb = aud_cfg.reverb; }
 }
 
@@ -230,3 +230,14 @@ void fx_run_stereo(float xl, float xr, float *l, float *r)
     *l = L;
     *r = R;
 }
+
+/* the options' state, for save states (aud_vars, mixer.c) */
+const GameVar aud_fx_vars[] = {
+    { &fx_spk_lp, sizeof fx_spk_lp }, { &fx_bass, sizeof fx_bass }, { &fx_spk_lp_r, sizeof fx_spk_lp_r },
+    { &fx_bass_r, sizeof fx_bass_r }, { &fx_soft1, sizeof fx_soft1 }, { &fx_soft2, sizeof fx_soft2 },
+    { &fx_soft_a, sizeof fx_soft_a }, { fx_chorus, sizeof fx_chorus }, { &fx_chorus_pos, sizeof fx_chorus_pos },
+    { &fx_lfo, sizeof fx_lfo }, { fx_combs, sizeof fx_combs }, { fx_allpasses, sizeof fx_allpasses },
+    { &fx_rev_hx, sizeof fx_rev_hx }, { &fx_rev_hy, sizeof fx_rev_hy }, { &fx_rev_hy2, sizeof fx_rev_hy2 },
+    { &fx_rev_hx2, sizeof fx_rev_hx2 }, { &fx_ready, sizeof fx_ready }, { &last_reverb, sizeof last_reverb },
+    { 0, 0 },
+};

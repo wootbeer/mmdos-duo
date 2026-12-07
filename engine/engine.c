@@ -1,5 +1,12 @@
-/* engine.c - loading and running a game, its display frames and its speaker (engine.h) */
+/* engine.c - loading and running a game, its display frames and its speaker (engine.h).
+ *
+ * The game runs on its own stack (fiber.h): the converted C keeps its loops and waits, and the
+ * end of each display frame (eng_clock_service, wherever the game is) hands control back to the
+ * platform: eng_frame runs exactly one display frame. */
 #include "engine.h"
+#include "fiber.h"
+#include "state.h"
+#include "run.h"
 #include "ports.h"
 #include "display/display.h"
 #include "../game/shared/sound.h"
@@ -10,13 +17,22 @@
 extern void (*lift_enter_hook)(const Lifted *l);
 
 static const GameModule *eng_cur;
-static const EngineHost *eng_host;
-static jmp_buf eng_jb;
+static jmp_buf eng_task_jb;             /* the game run's base on its stack: DOS exit and eng_stop land here */
+static void (*eng_task_body)(void);     /* what the run does: the game from its entry, or from a safe point */
+static int eng_task_running, eng_abort;
+static int eng_replay_on;               /* a load's run to its frame (eng_replay) */
+static uint8_t eng_keys_down[128];      /* the keys given and not let go (for the platform after a load) */
+static uint32_t eng_exe_len;
+static uint64_t eng_exe_fnv;
 static EngContext eng_ctx;
 static FILE *eng_log;
 static FILE *eng_state;                 /* --state: the state trace */
 static unsigned long eng_state_frames;
 static char eng_log_last[200];
+const GameVar eng_vars[] = {
+    { &eng_state_frames, sizeof eng_state_frames }, { &eng_ctx, sizeof eng_ctx },
+    { eng_log_last, sizeof eng_log_last }, { eng_keys_down, sizeof eng_keys_down }, { 0, 0 },
+};
 
 const GameModule *eng_game(void) { return eng_cur; }
 const EngContext *eng_context(void) { return &eng_ctx; }
@@ -85,12 +101,14 @@ static void eng_routine(const Lifted *l)
 static void eng_game_frame(void)
 {
     if (eng_cur && eng_cur->context) eng_cur->context->game_frame();
+    if (eng_replay_on) { eng_state_frames++; return; }
     if (eng_state && eng_cur && eng_cur->digest)
         fprintf(eng_state, "%llu %lu %016llX\n", (unsigned long long)eng_clock_frame(), eng_state_frames++,
                 (unsigned long long)eng_cur->digest());
 }
 
-/* the end of a display frame: the screen shown (for the music), then the host */
+/* the end of a display frame: the screen shown (for the music), then back to the platform
+   (eng_frame returns) until it wants the next frame */
 static void eng_display_frame(void)
 {
     if (eng_cur && eng_cur->context) {
@@ -98,8 +116,8 @@ static void eng_display_frame(void)
         const char *list[ENG_CTX_KEYS_MAX + 1];
         eng_cur->context->frame(&eng_ctx);
         eng_context_keys(eng_cur->id, &eng_ctx, keys, list);
-        eng_music_context(list);
-        if (eng_log) {
+        if (!eng_replay_on) eng_music_context(list);
+        if (eng_log && !eng_replay_on) {
             char d[160], line[200];
             eng_context_describe(&eng_ctx, d, sizeof d);
             snprintf(line, sizeof line, "%s | %s", d, eng_music_now());
@@ -109,7 +127,10 @@ static void eng_display_frame(void)
             }
         }
     }
-    if (eng_host && eng_host->frame) eng_host->frame();
+    if (eng_fiber_on()) {
+        eng_fiber_yield();
+        if (eng_abort) longjmp(eng_task_jb, 1);
+    }
 }
 
 /* the DOS EXE from dir into memory, unpacked, at its entry; the converted routines in */
@@ -120,8 +141,20 @@ static int eng_load_exe(const GameModule *g, const char *dir)
     eng_image_init(dir);
     if (eng_image_load(exe) || eng_image_unpack() < 0) { fprintf(stderr, "cannot load %s\n", exe); return 0; }
     lift_init(g->lifted, *g->nlifted, g->code_para, g->data_para, 1);
+    /* the EXE's size and hash, for save states */
+    eng_exe_len = 0;
+    eng_exe_fnv = 0xCBF29CE484222325ull;
+    FILE *f = fopen(exe, "rb");
+    if (f) {
+        int c;
+        while ((c = getc(f)) != EOF) { eng_exe_fnv = (eng_exe_fnv ^ (uint8_t)c) * 0x100000001B3ull; eng_exe_len++; }
+        fclose(f);
+    }
     return 1;
 }
+
+uint32_t eng_exe_size(void) { return eng_exe_len; }
+uint64_t eng_exe_hash(void) { return eng_exe_fnv; }
 
 /* the game's own main: frame after frame until it goes back to DOS */
 static void eng_run_dos(void)
@@ -129,13 +162,84 @@ static void eng_run_dos(void)
     while (eng_clock_run_frame()) {}
 }
 
-int eng_start(const GameModule *g, const char *dir, const EngineHost *host)
+/* a game run, on the game's stack: until it goes back to DOS (or eng_stop unwinds it) */
+static void eng_task(void)
 {
+    if (setjmp(eng_task_jb) == 0) {
+        lift_on_exit(&eng_task_jb);
+        eng_task_body();
+    }
+}
+
+static void eng_game_main(void)
+{
+    if (eng_cur->run) eng_cur->run();
+    else eng_run_dos();
+}
+
+/* a run taken up again at a safe point: the game's main jumps there (game/resume.h) */
+static void eng_resume_main(void)
+{
+    eng_cur->main();
+}
+
+/* unwind the run where it is (it is waiting between two frames; a run not yet begun just goes) */
+static void eng_unwind(void)
+{
+    if (eng_task_running && !eng_fiber_done() && eng_fiber_begun()) {
+        eng_abort = 1;
+        eng_fiber_resume();
+        eng_abort = 0;
+    }
+    eng_task_running = 0;
+}
+
+int eng_run_from(int point)
+{
+    if (!eng_cur || (point && !eng_cur->main)) return 0;
+    eng_unwind();
+    game_resume.point = point;
+    eng_task_body = point ? eng_resume_main : eng_game_main;
+    if (!eng_fiber_start(eng_task)) return 0;
+    eng_task_running = 1;
+    return 1;
+}
+
+void eng_replay(int on)
+{
+    eng_replay_on = on;
+    vtap_hook = on ? NULL : eng_scene_tap;
+    sh_sound_tap = on ? NULL : eng_sound_tap;
+    eng_clock_speaker = on ? NULL : eng_speaker;
+}
+
+int eng_replaying(void) { return eng_replay_on; }
+
+/* the run is over: the hooks off */
+static void eng_finish(void)
+{
+    if (eng_cur) eng_state_stop();
+    if (eng_cur && eng_cur->frame_hook) *eng_cur->frame_hook = NULL;
+    lift_enter_hook = NULL;
+    vtap_hook = NULL;
+    sh_sound_tap = NULL;
+    eng_cur = NULL;
+    eng_task_running = 0;
+}
+
+void eng_stop(void)
+{
+    eng_unwind();
+    eng_finish();
+}
+
+int eng_start(const GameModule *g, const char *dir)
+{
+    eng_stop();
     for (int k = 0; k < ENG_NGAMES; k++) if (eng_games[k]->frame_hook) *eng_games[k]->frame_hook = NULL;
     eng_cur = NULL;
     if (!(g->load ? g->load(g, dir) : eng_load_exe(g, dir))) return 0;
     eng_cur = g;
-    eng_host = host;
     memset(&eng_ctx, 0, sizeof eng_ctx);
     eng_log_last[0] = 0;
     if (g->context) g->context->reset();
@@ -147,31 +251,38 @@ int eng_start(const GameModule *g, const char *dir, const EngineHost *host)
     eng_audio_reset(eng_clock_us());
     eng_scene_reset(g->video);
     vtap_hook = eng_scene_tap;
+    eng_replay_on = 0;
+    memset(eng_keys_down, 0, sizeof eng_keys_down);
+    eng_state_start();
+    eng_task_body = eng_game_main;
+    if (!eng_fiber_start(eng_task)) { fprintf(stderr, "cannot make the game's stack\n"); eng_finish(); return 0; }
+    eng_task_running = 1;
     return 1;
 }
 
-int eng_run(void)
+int eng_frame(void)
 {
-    if (!eng_cur) return 0;
-    int r = setjmp(eng_jb);
-    if (r == 0) {
-        lift_on_exit(&eng_jb);
-        if (eng_cur->run) eng_cur->run();
-        else eng_run_dos();
-        r = 2;
-    }
-    if (eng_cur && eng_cur->frame_hook) *eng_cur->frame_hook = NULL;
-    lift_enter_hook = NULL;
-    vtap_hook = NULL;
-    sh_sound_tap = NULL;
-    eng_cur = NULL;
-    return r == 1;
+    if (!eng_cur || !eng_task_running) return 0;
+    eng_state_between();
+    eng_fiber_resume();
+    if (eng_fiber_done()) { eng_finish(); return 0; }
+    return 1;
 }
 
-void eng_leave(void) { longjmp(eng_jb, 1); }
+void eng_key(uint8_t scancode)
+{
+    if (eng_cur) eng_state_input(ENG_IN_KEY, scancode, 0, 0, 0);
+    eng_keys_down[scancode & 0x7F] = !(scancode & 0x80);
+    eng_input_key(scancode);
+}
 
-void eng_key(uint8_t scancode) { eng_input_key(scancode); }
-void eng_joystick(int x, int y, int b1, int b2) { eng_input_joystick(x, y, b1, b2); }
+void eng_joystick(int x, int y, int b1, int b2)
+{
+    if (eng_cur) eng_state_input(ENG_IN_JOY, x, y, b1, b2);
+    eng_input_joystick(x, y, b1, b2);
+}
+
+int eng_key_held(uint8_t scancode) { return eng_cur && eng_keys_down[scancode & 0x7F]; }
 
 int eng_log_context(const char *path)
 {

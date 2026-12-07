@@ -108,6 +108,12 @@
 # 1 = a sound is panned by where its source (the player, an enemy, a shot) is on the screen
 #positional = 0
 
+[states]
+# save states (README, "Save states"): F5 save, F7 load, F6/F8 the slot, F3 restart the stage.
+# Rewind: Backspace held goes back up to rewind_seconds (10 to 60 in the menu; about 1 MB a second)
+#rewind = 1
+#rewind_seconds = 30
+
 [music]
 # Your own tracks for the games' screens: OGG Vorbis, MP3, FLAC or WAV files in a music folder
 # (music/ next to the program, in the current folder or in gamefiles/; or folder = ...).

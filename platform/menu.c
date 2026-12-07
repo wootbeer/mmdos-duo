@@ -3,14 +3,15 @@
  * pick, Left/Right change, Enter does or changes, Esc or F12 closes. Gamepad: d-pad or stick,
  * A, B or Back closes. Touch or mouse: tap a row; on a setting, the left half of its value goes
  * back, the right half on; tap outside the panel to close. Changes are saved to mmdos-duo.ini
- * when it closes. Drawn in the overlay over the paused picture (render.c). */
+ * when it closes (the save state slot is not a setting). Drawn in the overlay over the paused
+ * picture (render.c). */
 #include "platform.h"
 #include "../engine/upscale.h"
 #include <stdio.h>
 #include <string.h>
 
-enum { DO_NONE, DO_RESUME, DO_RESET, DO_LIST, DO_QUIT, DO_PAGE_MAIN, DO_PAGE_VOLUMES, DO_PAGE_MUSIC, DO_PAGE_VOICES, DO_PAGE_VIDEO };
-enum { PAGE_MAIN, PAGE_VOLUMES, PAGE_MUSIC, PAGE_VOICES, PAGE_VIDEO };
+enum { DO_NONE, DO_RESUME, DO_RESET, DO_LIST, DO_QUIT, DO_STATE_SAVE, DO_STATE_LOAD, DO_RESTART, DO_PAGE_MAIN, DO_PAGE_VOLUMES, DO_PAGE_MUSIC, DO_PAGE_VOICES, DO_PAGE_VIDEO, DO_PAGE_STATES };
+enum { PAGE_MAIN, PAGE_VOLUMES, PAGE_MUSIC, PAGE_VOICES, PAGE_VIDEO, PAGE_STATES };
 
 typedef struct {
     const char *label;
@@ -104,7 +105,21 @@ static void smenu_build(void)
         smenu_action("Back", DO_PAGE_MAIN);
         return;
     }
+    if (smenu_page == PAGE_STATES) {
+        /* save states (main.c, engine/state.h): F5, F7, F6/F8, F3, Backspace */
+        if (smenu_in_game) {
+            smenu_action("Save state", DO_STATE_SAVE);
+            smenu_action("Load state", DO_STATE_LOAD);
+            smenu_number("Slot", &state_slot, 1, 1, 9, "");
+            smenu_action("Restart stage", DO_RESTART);
+        }
+        smenu_choice("Rewind", &cfg_now.rewind, smenu_onoff, 2);
+        smenu_number("Rewind length", &cfg_now.rewind_seconds, 10, 10, 6, " s");
+        smenu_action("Back", DO_PAGE_MAIN);
+        return;
+    }
     smenu_action("Resume", DO_RESUME);
+    smenu_action("Save states...", DO_PAGE_STATES);
     smenu_choice("Display", &cfg_now.display, cfg_display_names, DISPLAY_COUNT);
     smenu_choice("Aspect", &cfg_now.square, smenu_aspect, 2);
 #ifndef __ANDROID__
@@ -173,8 +188,10 @@ static void smenu_change(SmenuItem *it, int dir)
     int v = it->names ? i : it->first + i * it->step;
     if (v == *it->value) return;
     *it->value = v;
+    if (it->value == &state_slot) return;          /* not a setting: not saved */
     smenu_changed = 1;
     if (it->value == &cfg_now.fullscreen) smenu_request = SMENU_FULLSCREEN;
+    if (it->value == &cfg_now.rewind || it->value == &cfg_now.rewind_seconds) smenu_request = SMENU_REWIND;
 }
 
 static void smenu_do(SmenuItem *it)
@@ -189,16 +206,21 @@ static void smenu_do(SmenuItem *it)
         break; }
     case DO_LIST: smenu_close(); smenu_request = SMENU_TO_LIST; break;
     case DO_QUIT: smenu_close(); smenu_request = SMENU_QUIT; break;
-    case DO_PAGE_MAIN: case DO_PAGE_VOLUMES: case DO_PAGE_MUSIC: case DO_PAGE_VOICES: case DO_PAGE_VIDEO: {
+    case DO_STATE_SAVE: smenu_close(); smenu_request = SMENU_STATE_SAVE; break;
+    case DO_STATE_LOAD: smenu_close(); smenu_request = SMENU_STATE_LOAD; break;
+    case DO_RESTART: smenu_close(); smenu_request = SMENU_RESTART; break;
+    case DO_PAGE_MAIN: case DO_PAGE_VOLUMES: case DO_PAGE_MUSIC: case DO_PAGE_VOICES: case DO_PAGE_VIDEO: case DO_PAGE_STATES: {
         int from = smenu_page;
         smenu_page = it->action == DO_PAGE_MAIN ? PAGE_MAIN : it->action == DO_PAGE_VOLUMES ? PAGE_VOLUMES :
-                     it->action == DO_PAGE_VOICES ? PAGE_VOICES : it->action == DO_PAGE_VIDEO ? PAGE_VIDEO : PAGE_MUSIC;
+                     it->action == DO_PAGE_VOICES ? PAGE_VOICES : it->action == DO_PAGE_VIDEO ? PAGE_VIDEO :
+                     it->action == DO_PAGE_STATES ? PAGE_STATES : PAGE_MUSIC;
         smenu_build();
         smenu_sel = 0;
         if (smenu_page == PAGE_MAIN)    /* back on the entry of the page left */
             for (int i = 0; i < smenu_n; i++)
                 if (smenu_items[i].action == (from == PAGE_VOLUMES ? DO_PAGE_VOLUMES : from == PAGE_VOICES ? DO_PAGE_VOICES :
-                                              from == PAGE_VIDEO ? DO_PAGE_VIDEO : DO_PAGE_MUSIC)) smenu_sel = i;
+                                              from == PAGE_VIDEO ? DO_PAGE_VIDEO : from == PAGE_STATES ? DO_PAGE_STATES :
+                                              DO_PAGE_MUSIC)) smenu_sel = i;
         break; }
     default: break;
     }
@@ -256,7 +278,7 @@ void smenu_draw(int w, int h)
     olay_rect(0, 0, (float)w, (float)h, 0, 0, 0, 120);
     olay_rect(x, y, pw, ph, 16, 18, 34, 235);
     olay_rect(x, y, pw, 2 * s, 90, 110, 200, 255);
-    olay_text(x + 2 * cw, y + ty + row * 0.4f, smenu_page == PAGE_VOLUMES ? "Settings: sound volumes" : smenu_page == PAGE_MUSIC ? "Settings: custom music" : smenu_page == PAGE_VOICES ? "Settings: enhanced sound" : smenu_page == PAGE_VIDEO ? "Settings: enhanced video" : "Settings", s, 255, 255, 255, 255);
+    olay_text(x + 2 * cw, y + ty + row * 0.4f, smenu_page == PAGE_VOLUMES ? "Settings: sound volumes" : smenu_page == PAGE_MUSIC ? "Settings: custom music" : smenu_page == PAGE_VOICES ? "Settings: enhanced sound" : smenu_page == PAGE_VIDEO ? "Settings: enhanced video" : smenu_page == PAGE_STATES ? "Save states" : "Settings", s, 255, 255, 255, 255);
     for (int i = 0; i < smenu_n; i++) {
         const SmenuItem *it = &smenu_items[i];
         float ry = y + (i + 2) * row;

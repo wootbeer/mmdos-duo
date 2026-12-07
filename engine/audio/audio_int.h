@@ -2,6 +2,7 @@
 #ifndef ENG_AUDIO_INT_H
 #define ENG_AUDIO_INT_H
 #include "audio.h"
+#include "../../game/resume.h"
 
 #define AUD_RATE ENG_AUDIO_RATE
 #define AUD_PI 3.14159265358979323846
@@ -46,4 +47,7 @@ extern int fx_ready;
    at the music volume and fades; 0 if nothing plays (out untouched) */
 int mus_render(float *out, int n);
 void mus_reset(void);
+
+/* each part's state, for save states (eng_audio_vars) */
+extern const GameVar aud_spk_vars[], aud_fx_vars[], aud_seq_vars[], aud_voice_vars[];
 #endif
