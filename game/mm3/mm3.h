@@ -7,6 +7,8 @@
 #include "../shared/sound.h"
 #include "../shared/machine.h"
 
+#define MAP_PARA        0x0D8A          /* the map's segment: paragraph, relative to the load segment */
+
 /* input */
 #define last_scancode   V8(0x538F)      /* last byte from the keyboard port, make or break */
 #define input_bits      V8(0x538E)      /* see INPUT_* */
