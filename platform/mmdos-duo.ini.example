@@ -37,8 +37,12 @@
 # The Enhanced picture (Enhanced video... in the settings; README "Enhanced video"): view only
 #renderer = original
 #smooth = 0
+# widescreen: 0 off, 1 dimmed sides (view only), 2 Wide: the play area as wide (CHANGES PLAY:
+# enemies, shots and "on the screen" reach the wider edges; boss rooms stay as the original)
 #widescreen = 0
 #side_dim = 50
+# the energy bars with widescreen: default (their 4:3 place) or edge (the picture's edge)
+#hud = default
 #card_colors = own
 # 1 = drawn at the display's refresh (over 60 Hz, vsync), between the game's frames
 #interpolate = 0

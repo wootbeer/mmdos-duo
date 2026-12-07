@@ -1,0 +1,416 @@
+# Widescreen "Wide" (docs/ENGINE.md, Phase 5): a copy of tests/mm1_ovl_wily.txt, run with renderer = enhanced,
+# widescreen = 2 and --pokes (tools/wide.py). Play differs from the original's, so its traces are its own.
+# Wily's stage (WILEY.BIN) played through (overlay tests). The setup screen as mm1_loop_setup_vga
+# with the N, D cheat (invincible); the intro and the three robot masters taken as beaten
+# (bosses_beaten 1213h = 47h), so Space goes straight to Wily's stage. Right along the top
+# (the first gate, the hoppers, the sniper), down into Sonicman's room (his gate), beaten with
+# the Volt weapon (1215h = 2, its energy 1218h kept full): his exit gate. Up the ladder, down the
+# shaft (the swingers), left past the sniper and the droppers to Voltman's gate (leftwards),
+# beaten with Sonic (1217h); his exit, down the shaft on the left (the carrier), right with jumps
+# (the snipers, the vents) to Dynaman (Volt again; his bomb lands: door tile 4), his exit, down
+# (the turret), left (the sniper and turret moving), the last gate, Wily's gate. Esc, F10, P: a
+# death, so the restart at Wily's gate; his machine again, with Dyna, Sonic, then Volt for the
+# second body; it bursts and the game ends.
+30 tap right
+42 tap right
+54 tap n
+66 tap d
+78 tap down
+90 tap down
+102 tap right
+114 tap down
+126 tap down
+138 tap right
+150 tap down
+162 tap enter
+200 poke 1213 47
+600 tap space
+900 down right
+1250 up right
+1300 pokew 1215 2
+1300 poke 1218 20
+1310 tap space
+1335 tap space
+1360 tap space
+1385 tap space
+1400 poke 1218 20
+1410 tap space
+1435 tap space
+1460 tap space
+1485 tap space
+1500 poke 1218 20
+1510 tap space
+1535 tap space
+1560 tap space
+1585 tap space
+1600 poke 1218 20
+1610 tap space
+1635 tap space
+1660 tap space
+1685 tap space
+1700 poke 1218 20
+1710 tap space
+1735 tap space
+1760 tap space
+1785 tap space
+1800 poke 1218 20
+1810 tap space
+1835 tap space
+1860 tap space
+1885 tap space
+1900 poke 1218 20
+1910 tap space
+1935 tap space
+1960 tap space
+1985 tap space
+2000 poke 1218 20
+2010 tap space
+2035 tap space
+2060 tap space
+2085 tap space
+2100 poke 1218 20
+2100 down right
+2110 tap space
+2131 up right
+2135 tap space
+2140 down up
+2160 tap space
+2185 tap space
+2200 poke 1218 20
+2200 up up
+2200 down right
+2210 tap space
+2235 tap space
+2260 tap space
+2280 up right
+2280 down left
+2285 tap space
+2300 poke 1218 20
+2445 tap j
+2640 up left
+2650 pokew 1215 1
+2650 poke 1217 20
+2660 tap space
+2675 tap space
+2690 tap space
+2705 tap space
+2720 tap space
+2735 tap space
+2750 tap space
+2750 poke 1217 20
+2765 tap space
+2780 tap space
+2795 tap space
+2810 tap space
+2825 tap space
+2840 tap space
+2850 poke 1217 20
+2855 tap space
+2870 tap space
+2885 tap space
+2900 tap space
+2915 tap space
+2930 tap space
+2945 tap space
+2950 poke 1217 20
+2960 tap space
+2975 tap space
+2990 tap space
+3005 tap space
+3020 tap space
+3035 tap space
+3050 tap space
+3050 poke 1217 20
+3065 tap space
+3080 tap space
+3095 tap space
+3110 tap space
+3125 tap space
+3140 tap space
+3150 poke 1217 20
+3155 tap space
+3170 tap space
+3185 tap space
+3200 tap space
+3215 tap space
+3230 tap space
+3245 tap space
+3250 poke 1217 20
+3260 tap space
+3275 tap space
+3290 tap space
+3305 tap space
+3320 tap space
+3335 tap space
+3350 tap space
+3350 poke 1217 20
+3365 tap space
+3380 tap space
+3395 tap space
+3410 tap space
+3425 tap space
+3440 tap space
+3450 poke 1217 20
+3455 tap space
+3470 tap space
+3485 tap space
+3500 tap space
+3515 tap space
+3530 tap space
+3545 tap space
+3550 poke 1217 20
+3560 tap space
+3575 tap space
+3590 tap space
+3605 tap space
+3620 tap space
+3635 tap space
+3650 tap space
+3650 poke 1217 20
+3665 tap space
+3680 tap space
+3695 tap space
+3720 pokew 1215 0
+3720 down left
+3800 up left
+3800 down right
+3805 tap space
+3810 tap j
+3830 tap space
+3835 tap j
+3855 tap space
+3860 tap j
+3880 tap space
+3885 tap j
+3905 tap space
+3910 tap j
+3930 tap space
+3935 tap j
+3955 tap space
+3960 tap j
+3980 tap space
+3985 tap j
+4005 tap space
+4010 tap j
+4030 tap space
+4035 tap j
+4055 tap space
+4060 tap j
+4080 tap space
+4085 tap j
+4105 tap space
+4110 tap j
+4130 tap space
+4135 tap j
+4155 tap space
+4160 tap j
+4180 tap space
+4185 tap j
+4205 tap space
+4210 tap j
+4230 tap space
+4235 tap j
+4255 tap space
+4260 tap j
+4280 tap space
+4285 tap j
+4320 up right
+4320 pokew 1215 2
+4320 poke 1218 20
+4330 tap space
+4345 tap space
+4360 tap space
+4375 tap space
+4390 tap space
+4405 tap space
+4420 tap space
+4420 poke 1218 20
+4435 tap space
+4450 tap space
+4465 tap space
+4480 tap space
+4495 tap space
+4510 tap space
+4520 poke 1218 20
+4525 tap space
+4540 tap space
+4555 tap space
+4570 tap space
+4585 tap space
+4600 tap space
+4615 tap space
+4620 poke 1218 20
+4630 tap space
+4645 tap space
+4660 tap space
+4675 tap space
+4690 tap space
+4705 tap space
+4720 tap space
+4720 poke 1218 20
+4735 tap space
+4750 tap space
+4765 tap space
+4780 tap space
+4795 tap space
+4800 pokew 1215 0
+4800 down right
+4880 up right
+4880 down left
+4895 up left
+4900 tap space
+4908 tap space
+4916 tap space
+4924 tap space
+4932 tap space
+4940 tap space
+4948 tap space
+4956 tap space
+4964 tap space
+4972 tap space
+4980 tap space
+4988 tap space
+4996 tap space
+5004 tap space
+5012 tap space
+5020 tap space
+5028 tap space
+5036 tap space
+5044 tap space
+5052 tap space
+5060 tap space
+5068 tap space
+5076 tap space
+5084 tap space
+5092 tap space
+5100 tap space
+5100 down left
+5110 tap space
+5130 tap space
+5150 tap space
+5170 tap space
+5190 tap space
+5210 tap space
+5230 tap space
+5250 tap space
+5270 tap space
+5290 tap space
+5310 tap space
+5330 tap space
+5350 tap space
+5370 tap space
+5390 tap space
+5410 tap space
+5430 tap space
+5440 up left
+5450 tap space
+5470 tap space
+5490 tap space
+5500 tap esc
+5540 tap f10
+5570 tap p
+5800 down left
+5900 up left
+5900 pokew 1215 3
+5900 tap space
+5900 poke 1217 20
+5900 poke 1218 20
+5900 poke 1219 20
+5912 tap space
+5924 tap space
+5936 tap space
+5948 tap space
+5950 tap j
+5960 tap space
+5972 tap space
+5984 tap space
+5996 tap space
+6000 poke 1217 20
+6000 poke 1218 20
+6000 poke 1219 20
+6008 tap space
+6020 tap space
+6032 tap space
+6044 tap space
+6050 pokew 1215 1
+6056 tap space
+6068 tap space
+6080 tap space
+6092 tap space
+6100 poke 1217 20
+6100 poke 1218 20
+6100 poke 1219 20
+6100 tap j
+6104 tap space
+6116 tap space
+6128 tap space
+6140 tap space
+6152 tap space
+6164 tap space
+6176 tap space
+6188 tap space
+6200 tap space
+6200 poke 1217 20
+6200 poke 1218 20
+6200 poke 1219 20
+6212 tap space
+6224 tap space
+6236 tap space
+6248 tap space
+6250 tap j
+6260 tap space
+6272 tap space
+6284 tap space
+6296 tap space
+6300 poke 1217 20
+6300 poke 1218 20
+6300 poke 1219 20
+6308 tap space
+6320 tap space
+6332 tap space
+6344 tap space
+6356 tap space
+6368 tap space
+6380 tap space
+6392 tap space
+6400 poke 1217 20
+6400 poke 1218 20
+6400 poke 1219 20
+6400 tap j
+6404 tap space
+6416 tap space
+6428 tap space
+6440 tap space
+6452 tap space
+6464 tap space
+6476 tap space
+6488 tap space
+6500 tap space
+6500 poke 1217 20
+6500 poke 1218 20
+6500 poke 1219 20
+6512 tap space
+6524 tap space
+6536 tap space
+6548 tap space
+6550 tap j
+6560 tap space
+6572 tap space
+6584 tap space
+6596 tap space
+6600 pokew 1215 2
+6600 poke 1217 20
+6600 poke 1218 20
+6600 poke 1219 20
+6608 tap space
+6620 tap space
+6632 tap space
+6644 tap space
+6656 tap space
+6668 tap space
+6680 tap space
+6692 tap space
+6700 poke 1217 20
+6700 poke 1218 20
+6700 poke 1219 20
+6700 tap j

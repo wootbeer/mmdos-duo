@@ -13,6 +13,8 @@ enum { DISPLAY_DEFAULT, DISPLAY_STRETCH, DISPLAY_INTEGER, DISPLAY_COUNT };
 enum { FILTER_OFF, FILTER_LCD, FILTER_CRT, FILTER_CRT_CURVED, FILTER_SCANLINES, FILTER_XBR, FILTER_COUNT };
 enum { LOOK_DEFAULT, LOOK_VIVID, LOOK_WARM, LOOK_COOL, LOOK_CINEMATIC, LOOK_MUTED, LOOK_COUNT };
 enum { REVERB_OFF = ENG_REVERB_OFF, REVERB_LOW, REVERB_MEDIUM, REVERB_HIGH, REVERB_COUNT };
+/* Widescreen: off, dimmed sides (view only), Wide (the play area as wide: changes play) */
+enum { WIDE_OFF, WIDE_DIMMED, WIDE_PLAY, WIDE_COUNT };
 
 typedef struct {
     int display;        /* DISPLAY_* */
@@ -43,7 +45,9 @@ typedef struct {
     int positional;     /* sounds panned by where their source is on the screen */
     int renderer;       /* 1: the Enhanced picture, rebuilt from the scene (engine/scene.h), where it can be */
     int smooth;         /* Enhanced: the camera and sprites at 1-pixel steps */
-    int wide;           /* Enhanced: widescreen (16:9), the map drawn beyond the view at the sides */
+    int wide;           /* Enhanced: widescreen (16:9), WIDE_*: off, the map drawn beyond the view at
+                           the sides (dimmed), or the play area that wide (Wide: changes play) */
+    int hud_edge;       /* widescreen: the energy bars at the picture's edge (0: their 4:3 place) */
     int side_dim;       /* the sides' brightness, percent */
     int card_colors;    /* Enhanced: 0 the card's own colours, 1 EGA's */
     int interp;         /* Enhanced: drawn at the monitor's refresh, between the game's frames */
