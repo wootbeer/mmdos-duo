@@ -227,7 +227,7 @@ void cga_map_tile(void)
     uint16_t col = di, row = bx, at = cga_map_at(col, row);
     cga_map_tile_draw(tile, col, row);
     ds = DATA_SEG; es = scr()->back.mem;
-    bx = (uint16_t)((row - scr()->back.row) << 5);
+    bx = (uint16_t)((uint16_t)(row - scr()->back.row) << 5);
     cga_tile_regs(tile, at);
 }
 

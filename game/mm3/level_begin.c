@@ -19,6 +19,7 @@
    from it) (video driver, register code; the registers as the original has them at each call) */
 static void level_draw(const Mm3Obj *p)
 {
+#if GAME_LIFT
     ax = p->left;
     bx = p->top;
     cx = p->right;
@@ -27,6 +28,11 @@ static void level_draw(const Mm3Obj *p)
     bx = 0;
     cx = 0;
     call_asm(drv_entry(DRV_SCROLL));
+#else
+    (void)p;
+    DRV(DRV_DRAW_SCREEN, draw_screen());
+    DRV(DRV_SCROLL, scroll(0, 0));
+#endif
 }
 
 /* start the level, from its start or (from_start 0) from the restart point: the camera 10 x 7
@@ -73,12 +79,14 @@ void level_start(int from_start)
     level_draw(p);
 }
 
+#if GAME_LIFT
 // @lift B8A5 near plain=level_start
 /* al != 0: from the level's start (the registers as the driver leaves them) */
 void level_begin(void)
 {
     level_start(al != 0);
 }
+#endif /* GAME_LIFT */
 
 /* ---- typing out a message ---- */
 
@@ -96,10 +104,14 @@ void level_begin(void)
 /* queue the object at obj as a sprite with frame frame (spr_queue, register code: ah kept) */
 static void text_sprite(uint16_t obj, uint16_t frame)
 {
+#if GAME_LIFT
     si = obj;
     di = frame;
     al = TEXT_SPRITE_MODE;
     spr_queue();
+#else
+    sprite_queue(obj, frame, TEXT_SPRITE_MODE);
+#endif
 }
 
 /* a letter c with a frame (the text goes on at at; left: the line's start): beep, draw it and
@@ -107,28 +119,29 @@ static void text_sprite(uint16_t obj, uint16_t frame)
 static uint16_t text_letter(uint16_t at, uint16_t left, uint8_t c, uint16_t frame)
 {
     CHARGED(sound_play, sound_start(SOUND_ITEM));
-    sound_regs(SOUND_ITEM);                     /* the registers sound_play leaves */
-    set_cf(0); set_zf(!sound_on);
-    bx = at;
-    cx = left;
-    dx = 1;
+    REGS(sound_regs(SOUND_ITEM); set_cf(0); set_zf(!sound_on));    /* the registers sound_play leaves */
+    REGS(bx = at; cx = left; dx = 1);
     text_sprite(TEXT_PEN, frame);
-    spr_flush();
+    VIA_REGS(spr_flush, sprite_flush)();
+#if GAME_LIFT
     bx = 0;
     cx = 0;
     call_asm(drv_entry(DRV_SCROLL));
+#else
+    DRV(DRV_SCROLL, scroll(0, 0));
+#endif
     uint16_t wait = 1, mouth = MOUTH_SHUT;
-    ax = (uint16_t)(c << 1);
+    REGS(ax = (uint16_t)(c << 1));
     if (c >= 'A' && c <= 'Z') {
-        ax = (uint16_t)((c - 'A') << 1);
+        REGS(ax = (uint16_t)((c - 'A') << 1));
         wait = mouth_time(c - 'A');
         mouth = mouth_frame(c - 'A');
     }
-    dx = wait;
+    REGS(dx = wait);
     text_sprite(TEXT_MOUTH, mouth);
     text_sprite(TEXT_FACE, obj_at(TEXT_FACE)->anim);
-    dx = wait;
-    frame_end();
+    REGS(dx = wait);
+    VIA_REGS(frame_end, frame_finish)();
     return wait;
 }
 
@@ -156,22 +169,27 @@ void text_type(uint16_t text, uint16_t col, uint16_t row, uint16_t face)
             pen->x = left;
             pen->y += 8;
             wait = LINE_WAIT;
-            ax = c;                             /* (as the original has it at the driver call) */
+            REGS(ax = c);                       /* (as the original has it at the driver call) */
         } else {
             wait = 1;
             uint16_t frame = letter_frame(c);
             if (frame) wait = text_letter(at, left, c, frame);
-            else { ax = (uint16_t)(c << 1); di = 0; }   /* (as the original has them) */
+            else REGS(ax = (uint16_t)(c << 1); di = 0);     /* (as the original has them) */
             pen->x += 8;
         }
+#if GAME_LIFT
         bx = at;                                /* the driver waits the frames (cx) */
         cx = wait;
         dx = wait;
         si = TEXT_PEN;
         call_asm(drv_entry(DRV_WAIT_RETRACES));
+#else
+        DRV(DRV_WAIT_RETRACES, wait_retraces(wait));
+#endif
     }
 }
 
+#if GAME_LIFT
 // @lift B9CA near plain=text_type
 /* bx = the text, cx, dx = the tile, ax = the face's frame: bx past the 0, ax = 0, cx = the
    column in pixels, si and di kept */
@@ -189,3 +207,4 @@ void text_type_out(void)
     si = ssi;
     flags_logic(0);
 }
+#endif /* GAME_LIFT */

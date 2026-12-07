@@ -212,12 +212,14 @@ static inline void vid_copy(uint16_t sseg, uint16_t src, uint16_t dseg, uint16_t
     while (n--) SET8(dseg, dst++, M8(sseg, src++));
 }
 /* flags as an add or sub of 16 bits leaves them (CF and ZF), or a logic instruction */
+#if GAME_REGS
 #ifndef MM3_OBJECT_H                    /* object.h has the same two (sprite_list.c has both) */
 static inline void flags_add16(uint16_t a, uint16_t b) { set_cf((uint32_t)a + b > 0xFFFF); set_zf((uint16_t)(a + b) == 0); }
 static inline void flags_logic(unsigned r) { set_cf(0); set_zf(r == 0); }
 #endif
 static inline void flags_sub16(uint16_t a, uint16_t b) { set_cf(a < b); set_zf(a == b); }
 static inline void cld(void) { cpu.flags &= ~F_DF; }
+#endif
 
 /* ---- what the drivers share ---- */
 
@@ -235,8 +237,9 @@ typedef struct {
     int insns;                  /* the original's instructions: before the draw if drawn, else all */
 } VideoAnim;
 VideoAnim video_anim_frame(uint8_t tile, uint8_t attr);
-/* draw the animated tile at at through the driver's table (6190): cx = count, the driver keeps it */
-void video_anim_tile(uint8_t tile, uint8_t attr, uint16_t at, uint16_t count);
+/* draw the animated tile at seg:at through the driver's table (6190): cx = count, the driver keeps it
+   (the rig: es = seg) */
+void video_anim_tile(uint8_t tile, uint8_t attr, uint16_t seg, uint16_t at, uint16_t count);
 /* the animated tiles of the view: rows of 21 tiles from the map at cur.map_at, onto seg:at (step
    bytes a tile, row_step from a row's start to the next), each animated one costing call_insns
    more (the call). The draws go through the game's table (6190), with the loop's registers. */
@@ -304,6 +307,28 @@ typedef struct Mm3VideoDriver {
 extern const Mm3VideoDriver mm3_video_ega, mm3_video_cga, mm3_video_tandy;
 /* the driver the game's table has now (NULL before an init) */
 const Mm3VideoDriver *mm3_video_driver(void);
+/* the driver whose routine the game's table has for operation i (a test can mix them: the Tandy
+   ones); the client stops if none has it */
+const Mm3VideoDriver *mm3_drv(int i);
+/* a call of the driver's operation i through the game's table, as plain C (the client): op is the
+   operation's call, charged as the routine at drv_entry(i):  DRV(DRV_SCROLL, scroll(x, y));
+   DRV_ARG passes the engine's view of the game what the original has in di (a frame, a column).
+   The rig calls drv_entry(i) through the machine (call_asm), where the verifier checks it */
+#define DRV(i, op) CHARGED_BY(lift_at(lift_code(), drv_entry(i)), mm3_drv(i)->op)
+#define DRV_ARG(i, arg, op) CHARGED_BY_ARG(lift_at(lift_code(), drv_entry(i)), arg, mm3_drv(i)->op)
+/* the same, keeping what the operation returns in var */
+#define DRV_GET(i, arg, var, op) CHARGED_BY_ARG(lift_at(lift_code(), drv_entry(i)), arg, var = mm3_drv(i)->op)
+
+/* an energy bar through the driver (5E15): column (BAR_*), units, colour */
+static inline void vid_draw_bar(uint16_t column, uint8_t units, uint8_t colour)
+{
+#if GAME_LIFT
+    di = column; ch = units; cl = colour;
+    call_asm(drv_entry(DRV_DRAW_BAR));
+#else
+    DRV_ARG(DRV_DRAW_BAR, column, draw_bar(column, units, colour));
+#endif
+}
 
 /* ---- the CGA driver (video_cga_p1.c, video_cga_p2.c, cga_setup.c) ---- */
 #define CGA_ROW         0x54            /* bytes a row of a page (336 pixels) */

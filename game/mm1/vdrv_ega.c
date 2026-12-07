@@ -266,7 +266,7 @@ void ega_map_tile(void)
     uint8_t tile = ah;
     uint16_t col = di, row = bx, at = ega_map_at(col, row);
     ega_map_tile_draw(tile, col, row);
-    bx = (uint16_t)((row - scr()->back.row) << 5);
+    bx = (uint16_t)((uint16_t)(row - scr()->back.row) << 5);
     ds = DATA_SEG; es = VSEG_EGA;
     ch = tile;
     ega_tile_regs(tile, at);

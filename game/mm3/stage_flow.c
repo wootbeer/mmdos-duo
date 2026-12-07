@@ -14,7 +14,7 @@
 static void flow_sound(uint16_t n)
 {
     sound_start(n);
-    sound_regs(n);
+    REGS(sound_regs(n));
 }
 
 /* the player sprite with its death effect (death_frames): 1 if it is on the screen */
@@ -81,6 +81,7 @@ int dying_frame(void)
     return DYING_GOES_ON;
 }
 
+#if GAME_LIFT
 // @lift CC36 near plain=dying_frame
 /* cf = game over chosen (al = 0 continue, 1 the stage select) */
 void player_dying(void)
@@ -92,6 +93,7 @@ void player_dying(void)
     case DYING_TO_SELECT: al = 1; set_zf(1); set_cf(1); break;
     }
 }
+#endif /* GAME_LIFT */
 
 /* ---- a boss beaten ---- */
 
@@ -105,6 +107,7 @@ static FlowStep flow_recenter_step(uint16_t d, uint16_t centre)
     return (FlowStep){ s, s };
 }
 
+#if GAME_LIFT
 /* the registers camera_recenter leaves when the player is not centred yet */
 static void flow_centre_regs(void)
 {
@@ -115,6 +118,7 @@ static void flow_centre_regs(void)
     bx = sx.step | sy.step;
     cx = sy.step;
 }
+#endif /* GAME_LIFT */
 
 /* scroll the screen until the player is in the middle (between Wily stage parts): the
    scripted move scrolls by auto_scroll_x, y. 1 when there (and the frame finished) - not
@@ -131,6 +135,7 @@ int camera_centre(void)
     return 1;
 }
 
+#if GAME_LIFT
 // @lift CD44 near plain=camera_centre
 /* cf = there */
 void camera_recenter(void)
@@ -139,6 +144,7 @@ void camera_recenter(void)
     flow_centre_regs();
     set_zf(0); set_cf(0);
 }
+#endif /* GAME_LIFT */
 
 /* the sparkles' frame by sparkle_phase */
 static uint16_t flow_sparkle_anim(void)
@@ -158,7 +164,7 @@ int beaten_frame(void)
             sparkle_x(i) = x;
             sparkle_y(i) = y;
         }
-        bx = y;                             /* (as the original leaves it) */
+        REGS(bx = y);                       /* (as the original leaves it) */
         sparkle_phase = 2;
         flow_sound(SOUND_DEATH);
         sh_sound_at(SOUND_DEATH, x);
@@ -168,10 +174,10 @@ int beaten_frame(void)
         for (int i = SPARKLES - 1; i >= 0; i--) {
             d->x = sparkle_x(i) += sparkle_vx(i);
             d->y = sparkle_y(i) += sparkle_vy(i);
-            ax = d->y;                      /* (as the original leaves it) */
+            REGS(ax = d->y);                /* (as the original leaves it) */
             obj_draw(d, flow_sparkle_anim(), DRAW_FRONT);
         }
-        si = 0xFFFE;                        /* (the original's loop count, past the last) */
+        REGS(si = 0xFFFE);                  /* (the original's loop count, past the last) */
         if (++sequence_step >= SPARKLE_FRAMES) boss_phase = BOSS_SPARKLED;
         if ((int16_t)--sparkle_phase < 0) sparkle_phase = 2;
         objects_frame_end();
@@ -195,7 +201,7 @@ int beaten_frame(void)
         return BEATEN_WILY_DONE;
     }
     if (!camera_centre()) {
-        flow_centre_regs();                 /* (camera_recenter's, as the original leaves them) */
+        REGS(flow_centre_regs());           /* (camera_recenter's, as the original leaves them) */
         objects_frame_end();
         return BEATEN_GOES_ON;
     }
@@ -208,15 +214,16 @@ int beaten_frame(void)
     file_seg_hi = V16(STAGE_SPRITES + 2);
     file_extra = sprites_end;
     wily_part += 2;
-    bx = wily_part;                         /* (sprites_load keeps it) */
-    ax = V16(STAGE_SPRITE_FILES + wily_part);
-    sprites_from(ax, DISK_2, STAGE_SPRITE_TABLE);
+    uint16_t name = V16(STAGE_SPRITE_FILES + wily_part);
+    REGS(bx = wily_part; ax = name);        /* (sprites_load keeps bx) */
+    sprites_from(name, DISK_2, STAGE_SPRITE_TABLE);
     boss_phase = BOSS_NEXT_PART;
     sequence_step = 0;
     player_status = 0;
     return BEATEN_WILY_PART;
 }
 
+#if GAME_LIFT
 // @lift CDB0 near plain=beaten_frame
 /* cf = the stage is over */
 void boss_beaten(void)
@@ -227,6 +234,7 @@ void boss_beaten(void)
     case BEATEN_WILY_DONE: flags_cmp16(wily_part, WILY_LAST_PART); set_cf(1); break;
     }
 }
+#endif /* GAME_LIFT */
 
 /* ---- the start of a stage ---- */
 
@@ -243,11 +251,11 @@ void stage_begin(void)
     load_name = V16(STAGE_FILES + 2 * stage_index);
     load_disk = DISK_2;
     load_name2 = V16(STAGE_FILES + 2 * stage_index + 2);
-    call_asm(LOAD_MAP);
-    call_asm(LOAD_TILES);
+    VIA(call_asm(LOAD_MAP), map_load, map_from_file());
+    VIA(call_asm(LOAD_TILES), tiles_load, tiles_from_file());
     if (stage_index >= WILY) {
         picture_from(PIC_WILY, DISK_2);
-        call_asm(FRAME_END);
+        frame_end_call();
         wait_for_fire();
         keys_clear();
     }
@@ -255,15 +263,17 @@ void stage_begin(void)
     player_status = 0;
     scroll_y_left = 0;
     hit_map_index = 0;
-    ah = 0;                                 /* (the original's xor ax, ax) */
+    REGS(ah = 0);                           /* (the original's xor ax, ax) */
     level_begin_at(1);
 }
 
+#if GAME_LIFT
 // @lift D314 near plain=stage_begin
 void stage_start(void)
 {
     stage_begin();
 }
+#endif /* GAME_LIFT */
 
 /* ---- the setup screen's drawing ---- */
 
@@ -276,20 +286,15 @@ static uint16_t text_put(uint16_t str)
     text_len = V8(str + 2);
     str += 3;
     do {
-        bh = 0; dh = text_row; dl = text_col;
-        ah = 2;                             /* the cursor */
-        dos_int(0x10);
-        bh = 0; bl = text_attr;
-        cx = 1;
-        al = V8(str);
-        ah = 9;                             /* a character and its attribute */
-        dos_int(0x10);
+        sh_bios_cursor(text_row, text_col);
+        sh_bios_char(V8(str), text_attr);   /* a character and its attribute */
         str++;
         text_col++;
     } while (--text_len);
     return str;
 }
 
+#if GAME_LIFT
 // @lift D3C9 near plain=text_put
 /* bx points at a pointer to the string: bx moves to the next pointer, si past the text */
 void text_print(void)
@@ -301,11 +306,12 @@ void text_print(void)
     set_zf(1);
     dx = sdx; cx = scx; bx = sbx;
 }
+#endif /* GAME_LIFT */
 
 /* the setup screen's lines, from SETUP_TEXT: each line's text (the one at setup_line lit),
    then each of its choices (the one chosen lit); the sound line shows its hidden marks.
    Returns the address after the last text */
-static uint16_t setup_lines_draw(void)
+uint16_t setup_lines_draw(void)
 {
     V8(SETUP_MARK_F) = sound_on & HIDDEN_RETRACE ? 'f' : ' ';
     V8(SETUP_MARK_N) = (sound_on & HIDDEN_ND) == HIDDEN_INVINCIBLE ? 'n' : ' ';
@@ -324,9 +330,11 @@ static uint16_t setup_lines_draw(void)
             }
         }
     }
+    sh_bios_cursor(0, 0);                   /* the cursor to the top left */
     return end;
 }
 
+#if GAME_LIFT
 // @lift D40F near plain=setup_lines_draw
 /* draw the setup screen; the cursor to the top left after. bx kept */
 void setup_draw(void)
@@ -340,9 +348,6 @@ void setup_draw(void)
         p += 4 + (last ? 2 * (last + 1) : 0);
     }
     ch = SETUP_LINES;
-    bh = 0;
-    dx = 0;
-    ah = 2;
-    dos_int(0x10);
     bx = sbx;
 }
+#endif /* GAME_LIFT */

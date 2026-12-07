@@ -15,7 +15,7 @@ void wait_for_fire(void)
 {
     for (;;) {
         if (joystick_on) {
-            call_asm(JOY_POLL);             /* takes its time reading the stick */
+            VIA(call_asm(JOY_POLL), joy_poll, sys_joy_poll());     /* takes its time reading the stick */
             if (input_bits & INPUT_FIRE_PRESSED) return;
         } else {
             if (last_scancode == RELEASED(SC_SPACE)) return;
@@ -32,13 +32,12 @@ void wait_for_fire(void)
    cheats set from the choices; or SETUP_ESC */
 int setup_choose(void)
 {
-    ax = 0x0002;                            /* 80x25 text */
-    dos_int(0x10);
+    sh_bios_mode(0x02);                     /* 80x25 text */
     setup_line = 0;
     sound_on = 0;
     int redraw = 1;
     for (;;) {
-        if (redraw) call_asm(SETUP_DRAW);
+        if (redraw) VIA(call_asm(SETUP_DRAW), setup_draw, setup_lines_draw());
         redraw = 1;
         uint16_t pair = V16(SETUP_CHOICES + 2 * setup_line);   /* (choice, last choice) */
         switch (last_scancode) {
@@ -99,6 +98,7 @@ int setup_choose(void)
     }
 }
 
+#if GAME_LIFT
 // @lift D47B near nocheck plain=setup_choose
 /* cf set for Esc (bx = the line * 2); else cf clear, bx = the graphics card * 2, al = the
    option bits */
@@ -114,6 +114,7 @@ void setup_screen(void)
     bx = (uint16_t)(card * 2);
     set_cf(0);
 }
+#endif /* GAME_LIFT */
 
 /* ---- the stage select ---- */
 
@@ -131,7 +132,11 @@ static void select_sprite(uint16_t x, uint16_t y, uint16_t anim, uint8_t mode)
    chosen one big in the middle; then show it */
 static void select_draw(void)
 {
+#if GAME_LIFT
     call_asm(drv_entry(DRV_CLEAR_PAGE));
+#else
+    DRV(DRV_CLEAR_PAGE, clear_page());
+#endif
     for (uint16_t x = 0x23; x < 0x140; x += 0x32)
         for (uint16_t y = 0x14; y < 0xC8; y += 0x20)
             select_sprite(x, y, ANIM_SELECT_BACK, DRAW_BACK);
@@ -149,7 +154,7 @@ static void select_draw(void)
         if (s != WILY) select_sprite(x, y + 0x20, V16(SELECT_NAME + s), DRAW_FRONT);
     }
     if (bosses_beaten != ALL_MASTERS) select_sprite(0xA0, 0x5C, V16(SELECT_BIG + stage_index), DRAW_FRONT);
-    call_asm(FRAME_END);
+    frame_end_call();
 }
 
 /* can the stage at stage_index be chosen: not beaten yet, and Wily only after all six */
@@ -166,7 +171,7 @@ static const uint16_t select_view_vars[8] = { 0x5962, 0x5966, 0x5968, 0x596C, 0x
 static int select_move(void)
 {
     if (joystick_on) {
-        call_asm(JOY_POLL);
+        VIA(call_asm(JOY_POLL), joy_poll, sys_joy_poll());
         if (!(input_bits & INPUT_SIDEWAYS)) return 0;
         return input_bits & INPUT_RIGHT ? 1 : -1;
     }
@@ -207,8 +212,13 @@ int stage_choose(void)
                 last_scancode = 0;
                 if (select_open()) {
                     sound_asm(SOUND_SELECT);
+#if GAME_LIFT
                     call_asm(STAGE_START);
                     return get_cf();        /* (stage_start's cf, which the original returns: clear) */
+#else
+                    CHARGED(stage_start, stage_begin());
+                    return 0;               /* (stage_start's cf, which the original returns: clear) */
+#endif
                 }
             }
             if (game_ticks != 0) break;
@@ -217,12 +227,14 @@ int stage_choose(void)
     }
 }
 
+#if GAME_LIFT
 // @lift D160 near nocheck plain=stage_choose
 /* cf set: F10 */
 void stage_select(void)
 {
     set_cf(stage_choose());
 }
+#endif /* GAME_LIFT */
 
 /* ---- the weapon menu ---- */
 
@@ -232,8 +244,12 @@ static const uint8_t menu_weapon_keys[7] = { SC_P, SC_B, SC_S, SC_W, SC_O, SC_L,
 /* an energy bar straight on the screen, at tile column col of the menu's bar row */
 static void menu_bar(uint16_t col, uint8_t units, uint8_t colour)
 {
+#if GAME_LIFT
     bx = 0xF4; cx = col; dh = units; dl = colour;
     call_asm(drv_entry(DRV_DRAW_BAR_SHOWN));
+#else
+    DRV(DRV_DRAW_BAR_SHOWN, draw_bar_shown(0xF4, col, units, colour));
+#endif
 }
 
 /* draw the menu over the screen: its tiles, the weapon letters, the lives and energy
@@ -242,10 +258,14 @@ static void menu_draw(void)
 {
     for (int r = 0; r < MENU_ROWS; r++)
         for (int c = 0; c < MENU_COLS; c++) {
+#if GAME_LIFT
             ah = V8(MENU_CELLS + r * MENU_COLS + c);
             cx = (uint16_t)(9 + c);
             bx = (uint16_t)(0x40 + 0x20 * r);
             call_asm(drv_entry(DRV_DRAW_TILE_SHOWN));
+#else
+            DRV(DRV_DRAW_TILE_SHOWN, draw_tile_shown(V8(MENU_CELLS + r * MENU_COLS + c), (uint16_t)(0x40 + 0x20 * r), (uint16_t)(9 + c)));
+#endif
         }
     for (int k = 0; k < 7; k++)             /* P B S W O L T */
         screen_sprite((uint16_t)(0xA0 + 0x10 * k), 0x30, (uint16_t)(ANIM_LETTERS + FRAME_SIZE * k));
@@ -271,7 +291,7 @@ void weapon_menu_run(void)
     for (;;) {
     wait:
         game_safe_point(MM3_AT_WEAPONS);
-        if (joystick_on && last_scancode == RELEASED(SC_F4)) call_asm(JOY_CALIBRATE);
+        if (joystick_on && last_scancode == RELEASED(SC_F4)) VIA(call_asm(JOY_CALIBRATE), joy_calibrate, sys_joy_calibrate());
         if (last_scancode == RELEASED(SC_F10)) {
             player_obj()->health = 0;
             player_status = STATUS_GIVE_UP;
@@ -298,11 +318,13 @@ void weapon_menu_run(void)
     last_scancode = 0;
 }
 
+#if GAME_LIFT
 // @lift CF0C near nocheck plain=weapon_menu_run
 void mm3_weapon_menu(void)
 {
     weapon_menu_run();
 }
+#endif /* GAME_LIFT */
 
 /* ---- the quit question ---- */
 
@@ -317,9 +339,11 @@ int quit_asked(void)
     return yes;
 }
 
+#if GAME_LIFT
 // @lift D132 near nocheck plain=quit_asked
 /* cf set: Y */
 void quit_prompt(void)
 {
     set_cf(quit_asked());
 }
+#endif /* GAME_LIFT */

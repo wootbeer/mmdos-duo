@@ -7,21 +7,23 @@
  * Mega Man 1's (game/shared/keyboard.c, sound.c). The joystick
  * read is timed (the one-shots on port 201h are measured by counting loop rounds), so its
  * spend() calls stay where the original's instructions were. */
+#define GAME_MACHINE                    /* the machine's interface: registers in both builds */
 #include "main_loop.h"
 #include "../shared/keyboard.h"
 
 /* ---- random numbers ---- */
 
-#define RAND_MUL        0xE51D
+#define RAND_MUL        0xE51Du         /* (unsigned: the product wraps, as the 8086's mul keeps its low word) */
 #define RAND_ADD        0x3619
 
 /* the next random number */
-static uint16_t sys_rand_step(void)
+uint16_t sys_rand_step(void)
 {
     rand_seed = (uint16_t)((uint16_t)(RAND_MUL * rand_seed) + RAND_ADD);
     return rand_seed;
 }
 
+#if GAME_LIFT
 // @lift 5F0A near plain=sys_rand_step
 /* ax = the next random number (dx kept); the flags of the add */
 void rand_next(void)
@@ -31,6 +33,7 @@ void rand_next(void)
     set_cf(low > 0xFFFF - RAND_ADD);
     set_zf(ax == 0);
 }
+#endif /* GAME_LIFT */
 
 /* ---- the keyboard ---- */
 
@@ -50,7 +53,7 @@ static int sys_key(uint8_t code)
     return sh_key(&mm3_keys, code);
 }
 
-// @lift 5F1A iret plain=sys_key
+// @lift 5F1A iret entry plain=sys_key
 /* the keyboard interrupt (int 9): registers kept */
 void kb_isr(void)
 {
@@ -72,7 +75,7 @@ static void sys_set_vector(uint8_t n, uint16_t seg, uint16_t off)
     dos_int(0x21);
 }
 
-// @lift 5FBA near
+// @lift 5FBA near machine
 /* take the keyboard interrupt (the old vector kept); no slowdown */
 void kb_install(void)
 {
@@ -84,7 +87,7 @@ void kb_install(void)
     ds = sds;
 }
 
-// @lift 5FE0 near
+// @lift 5FE0 near machine
 /* the old keyboard vector back, if it was taken */
 void kb_restore(void)
 {
@@ -128,6 +131,7 @@ static SysStick sys_stick(void)
     return (SysStick){ (uint16_t)(joy_x_sum >> 2), (uint16_t)(joy_y_sum >> 2), v };
 }
 
+#if GAME_LIFT
 /* the registers joy_read leaves */
 static void sys_stick_regs(SysStick s)
 {
@@ -144,6 +148,7 @@ void joy_read(void)
 {
     sys_stick_regs(sys_stick());
 }
+#endif /* GAME_LIFT */
 
 /* a button's pair of input_bits from the port (low: pressed) */
 static void sys_button(uint8_t port, uint8_t line, uint8_t bits)
@@ -169,6 +174,10 @@ static SysStick sys_joy_input(void)
     return s;
 }
 
+/* the same, for the client's call (joy_poll's work) */
+void sys_joy_poll(void) { sys_joy_input(); }
+
+#if GAME_LIFT
 // @lift 6046 near plain=sys_joy_input
 /* the joystick to input_bits. al = the buttons' byte, bl the fire bits (inverted if let go),
    zf from the last change of input_bits */
@@ -180,6 +189,7 @@ void joy_poll(void)
     else { bl = INPUT_FIRE; set_zf(0); }
     set_cf(0);
 }
+#endif /* GAME_LIFT */
 
 /* the stick is centred now: the dead zone a quarter either side */
 static SysStick sys_joy_centre(void)
@@ -192,6 +202,10 @@ static SysStick sys_joy_centre(void)
     return s;
 }
 
+/* the same, for the client's call (joy_calibrate's work) */
+void sys_joy_calibrate(void) { sys_joy_centre(); }
+
+#if GAME_LIFT
 // @lift 60AC near plain=sys_joy_centre
 /* di, si = a quarter of the stick's x, y */
 void joy_calibrate(void)
@@ -201,6 +215,7 @@ void joy_calibrate(void)
     di = s.x >> 2;
     si = s.y >> 2;
 }
+#endif /* GAME_LIFT */
 
 /* ---- the timer and the PC speaker ---- */
 
@@ -223,7 +238,7 @@ static int sys_tick(void)
     return sh_sound_tick(&mm3_sound);
 }
 
-// @lift 60D8 iret plain=sys_tick
+// @lift 60D8 iret entry plain=sys_tick
 /* the timer interrupt (int 8), 72.8 a second: registers kept */
 void timer_isr(void)
 {
@@ -235,7 +250,7 @@ void timer_isr(void)
     outb(PIC_PORT, PIC_EOI);
 }
 
-// @lift 6124 near
+// @lift 6124 near machine
 /* start the timer at 72.8 Hz (divisor 4000h) with our handler, the old vector kept */
 void timer_install(void)
 {
@@ -253,7 +268,7 @@ void timer_install(void)
     ds = sds;
 }
 
-// @lift 615F near
+// @lift 615F near machine
 /* the speaker off, the timer back to 18.2 Hz and the old handler */
 void timer_restore(void)
 {

@@ -96,6 +96,7 @@ void lift_call(const Lifted *l)
 /* CHARGED (x86.h): a plain call in place of call_asm, charged as the hook would charge it */
 void lift_charge(const Lifted *l, int after)
 {
+    if (!l) { fprintf(stderr, "lift_charge: not a converted routine\n"); exit(4); }
     if (!after) { if (lift_enter_hook) lift_enter_hook(l); charge(l->pre); return; }
     charge(l->post);
     poll_interrupts();            /* what call_asm's service() does after the routine */

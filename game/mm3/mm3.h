@@ -2,8 +2,10 @@
  * Names are ours. The address is where the original keeps it. */
 #ifndef MM3_H
 #define MM3_H
+#define GAME_PLAIN              /* plain C: no registers in the client (game/x86.h) */
 #include "../x86.h"
 #include "../shared/sound.h"
+#include "../shared/machine.h"
 
 /* input */
 #define last_scancode   V8(0x538F)      /* last byte from the keyboard port, make or break */
@@ -71,6 +73,7 @@ enum {
 #define drv_entry(i)    V16(DRIVER_TABLE + 2 * (i))
 
 #define rand_seed       V16(0x5987)
+uint16_t sys_rand_step(void);           /* system.c: the next random number (rand_next) */
 
 void rand_next(void);
 void kb_isr(void);

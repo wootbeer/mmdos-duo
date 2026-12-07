@@ -29,6 +29,7 @@ uint8_t file_next_byte(void)
     return b;
 }
 
+#if GAME_LIFT
 // @lift B13B near timed plain=file_next_byte
 /* al = next byte of the file, ah = 0 */
 void file_byte(void)
@@ -36,6 +37,7 @@ void file_byte(void)
     ax = file_next_byte();
     set_zf(file_left == 0); set_cf(0);
 }
+#endif /* GAME_LIFT */
 
 /* the next word of the file */
 uint16_t file_next_word(void)
@@ -48,6 +50,7 @@ uint16_t file_next_word(void)
     return w;
 }
 
+#if GAME_LIFT
 // @lift B168 near timed plain=file_next_word
 /* ax = next word of the file */
 void file_word(void)
@@ -55,6 +58,7 @@ void file_word(void)
     ax = file_next_word();
     set_zf(file_left == 0); set_cf(0);
 }
+#endif /* GAME_LIFT */
 
 /* copy the next n bytes of the file to seg:off */
 void file_copy_to(uint16_t seg, uint16_t off, uint16_t n)
@@ -65,6 +69,7 @@ void file_copy_to(uint16_t seg, uint16_t off, uint16_t n)
     file_pos += n;
 }
 
+#if GAME_LIFT
 // @lift B194 near plain=file_copy_to
 /* not reached by the tests (only rle_unpack uses it) */
 /* copy the next ax bytes of the file to es:di (di moves on) */
@@ -106,6 +111,7 @@ void rle_unpack(void)
     dx = end;
     flags_cmp(di, dx);
 }
+#endif /* GAME_LIFT */
 
 /* ---- LZW ---- */
 
@@ -124,6 +130,7 @@ uint16_t lzw_string(Mm3LzwTable *t, uint16_t code, uint16_t *top)
     return code;
 }
 
+#if GAME_LIFT
 // @lift B1F3 near timed plain=lzw_string
 /* ax = the code, ds:si = the stack: ax = its first byte, si past the string, bx = twice the
    last code above FFh (if any) */
@@ -136,6 +143,7 @@ void lzw_unwind(void)
     si = top;
     flags_cmp16(ax, 0xFF);
 }
+#endif /* GAME_LIFT */
 
 /* the next 12-bit code; the bits come from the top of the buffer (the time: the original's
    instructions, a shift a bit) */
@@ -156,6 +164,7 @@ uint16_t lzw_code_next(void)
     return code;
 }
 
+#if GAME_LIFT
 // @lift B20A near timed plain=lzw_code_next
 /* ax = the next code; cx = dx = 0 (the shift loops'); cf clear (there were more than 12 bits) */
 void lzw_read_code(void)
@@ -167,9 +176,10 @@ void lzw_read_code(void)
     set_zf(mm3_lzw()->bits == 0);
 }
 
-// @lift B261 near
+#endif /* GAME_LIFT */
+
 /* start unpacking */
-void lzw_reset(void)
+void lzw_start(void)
 {
     Mm3Lzw *z = mm3_lzw();
     z->bits = 0;
@@ -177,6 +187,11 @@ void lzw_reset(void)
     z->next_code = LZW_FIRST_CODE;
     z->stack_n = LZW_NOTHING_YET;
 }
+
+#if GAME_LIFT
+// @lift B261 near plain=lzw_start
+void lzw_reset(void) { lzw_start(); }
+#endif /* GAME_LIFT */
 
 /* the next unpacked byte (the first code as it is, LZW_END at the end). The strings are built
    in lzw_out_seg (Mm3LzwTable). Sets lzw_flags. (The time: the original's instructions on each
@@ -232,6 +247,7 @@ uint16_t lzw_byte(void)
     return v;
 }
 
+#if GAME_LIFT
 // @lift B285 near timed plain=lzw_byte
 /* ax = the next unpacked byte (bx, cx, dx, si, ds kept) */
 void lzw_next_byte(void)
@@ -239,6 +255,7 @@ void lzw_next_byte(void)
     ax = lzw_byte();
     set_cf(lzw_flags.cf); set_zf(lzw_flags.zf);
 }
+#endif /* GAME_LIFT */
 
 /* the next two unpacked bytes, low first */
 uint16_t lzw_word(void)
@@ -249,6 +266,7 @@ uint16_t lzw_word(void)
     return (uint16_t)(hi << 8 | lo);
 }
 
+#if GAME_LIFT
 // @lift B32D near timed plain=lzw_word
 /* ax = the next two unpacked bytes, low first (bx kept) */
 void lzw_next_word(void)
@@ -256,6 +274,7 @@ void lzw_next_word(void)
     ax = lzw_word();
     set_cf(lzw_flags.cf); set_zf(lzw_flags.zf);
 }
+#endif /* GAME_LIFT */
 
 /* unpack n bytes (0: 64K) to seg:off; returns the last as lzw_byte gave it */
 uint16_t lzw_unpack_to(uint16_t seg, uint16_t off, uint16_t n)
@@ -270,6 +289,7 @@ uint16_t lzw_unpack_to(uint16_t seg, uint16_t off, uint16_t n)
     return v;
 }
 
+#if GAME_LIFT
 // @lift B33C near timed plain=lzw_unpack_to
 /* unpack dx bytes to es:di: di moves on, dx = 0, ax = the last byte */
 void lzw_unpack(void)
@@ -291,6 +311,7 @@ static void unpacked_regs(uint16_t seg, uint16_t end, uint16_t last)
     ax = last;
     set_cf(lzw_flags.cf); set_zf(1);
 }
+#endif /* GAME_LIFT */
 
 /* ---- pictures ---- */
 
@@ -303,12 +324,17 @@ void picture_from_file(void)
 {
     CHARGED(level_file_read, level_file_load());
     sprite_image_at = 0;
-    lzw_reset();
+    lzw_start();
     for (uint16_t rows = PICTURE_ROWS; rows; rows--) {
         uint16_t last = lzw_unpack_to(game_dseg, line_buf, PICTURE_ROW_BYTES);
+#if GAME_LIFT
         unpacked_regs(game_dseg, line_buf + PICTURE_ROW_BYTES, last);
         cx = rows;
         call_asm(drv_entry(DRV_PUT_ROW));
+#else
+        (void)last;
+        DRV(DRV_PUT_ROW, put_row());
+#endif
     }
     next_cam_x = next_cam_xfine = next_cam_y = next_cam_yfine = 0;
     cam_x = cam_xfine = cam_y = cam_yfine = 0;
@@ -317,6 +343,7 @@ void picture_from_file(void)
     spr_front_end = SPR_FRONT;
 }
 
+#if GAME_LIFT
 // @lift B344 near plain=picture_from_file
 /* ax = cx = 0, zf set (the rest as the driver leaves them) */
 void picture_load(void)
@@ -326,6 +353,7 @@ void picture_load(void)
     cx = 0;
     flags_logic(0);
 }
+#endif /* GAME_LIFT */
 
 /* ---- sprites ---- */
 
@@ -338,7 +366,7 @@ uint16_t sprites_from_file(uint16_t frames)
     CHARGED(level_file_read, level_file_load());
     uint16_t count;
     CHARGED(file_word, count = file_next_word());
-    lzw_reset();
+    lzw_start();
     uint16_t at = frames;
     do {
         uint16_t head = sprite_image_at;
@@ -363,16 +391,22 @@ uint16_t sprites_from_file(uint16_t frames)
         h->zero = 0;
         uint16_t packed = (uint16_t)(IMAGE_PACKED_PER_BYTE * area), from = sprite_image_at;
         uint16_t last = lzw_unpack_to(seg, from, packed);
+#if GAME_LIFT
         unpacked_regs(seg, (uint16_t)(from + packed), last);
         bl = h->height;
         cx = count;
         si = at;
         call_asm(drv_entry(DRV_CONVERT_SPRITES));
+#else
+        (void)last;
+        DRV(DRV_CONVERT_SPRITES, convert_sprites(seg));
+#endif
         at += FRAME_SIZE;
     } while (--count);
     return at;
 }
 
+#if GAME_LIFT
 // @lift B391 near plain=sprites_from_file
 /* si = the frames: si past them, bx kept, cx = 0, flags of the last add */
 void sprites_load(void)
@@ -383,6 +417,7 @@ void sprites_load(void)
     bx = sbx;
     cx = 0;
 }
+#endif /* GAME_LIFT */
 
 /* ---- what the map makes ---- */
 
@@ -429,6 +464,7 @@ Mm3KindScan objects_from_kinds(void)
     return r;
 }
 
+#if GAME_LIFT
 /* the registers objects_from_map leaves */
 static void objects_regs(const Mm3KindScan *r)
 {
@@ -454,6 +490,7 @@ void objects_from_map(void)
     Mm3KindScan r = objects_from_kinds();
     objects_regs(&r);
 }
+#endif /* GAME_LIFT */
 
 /* list the map cells of the breakable tile kinds (KIND_HAS_CELL; the hits they take come from
    the file), up to BREAKABLES_MAX */
@@ -480,6 +517,7 @@ Mm3KindScan breakables_from_map(void)
     return r;
 }
 
+#if GAME_LIFT
 /* the registers tile_anims_from_map leaves */
 static void breakables_regs(const Mm3KindScan *r)
 {
@@ -501,6 +539,7 @@ void tile_anims_from_map(void)
     Mm3KindScan r = breakables_from_map();
     breakables_regs(&r);
 }
+#endif /* GAME_LIFT */
 
 /* the level file's extension: file_name with "?.ext" */
 static void file_extension(const char *ext)
@@ -512,16 +551,25 @@ static void file_extension(const char *ext)
 #define TILE_BYTES      0x100
 #define TILE_MASK_BYTES 0x20
 
-/* one tile's image or mask, unpacked to line_buf, to the driver's routine at target; at: the
-   driver's place for it (di), which it moves on and is returned. n = tiles left */
-static uint16_t tile_to_driver(uint16_t target, uint16_t bytes, uint16_t at, uint16_t n)
+/* one tile's image or mask, unpacked to line_buf, to the driver's routine for operation op
+   (DRV_STORE_TILE, DRV_STORE_TILE_MASK); at: the driver's place for it (di), which it moves on
+   and is returned. n = tiles left */
+static uint16_t tile_to_driver(int op, uint16_t bytes, uint16_t at, uint16_t n)
 {
     uint16_t last = lzw_unpack_to(game_dseg, line_buf, bytes);
+#if GAME_LIFT
     unpacked_regs(game_dseg, (uint16_t)(line_buf + bytes), last);
     di = at;
     cx = n;
-    call_asm(target);
+    call_asm(drv_entry(op));
     return di;
+#else
+    (void)last; (void)n;
+    uint16_t next;
+    if (op == DRV_STORE_TILE) DRV_GET(DRV_STORE_TILE, at, next, store_tile(at));
+    else DRV_GET(DRV_STORE_TILE_MASK, at, next, store_tile_mask(at));
+    return next;
+#endif
 }
 
 /* load the level's tiles ("?.ZBL"): 256 images and 256 masks through the driver, the tile
@@ -531,17 +579,18 @@ Mm3TileScan tiles_from_file(void)
     Mm3TileScan s;
     file_extension("ZBL");
     CHARGED(level_file_read, level_file_load());
-    lzw_reset();
+    lzw_start();
     uint16_t at = 0;
-    for (uint16_t n = TILES; n; n--) at = tile_to_driver(drv_entry(DRV_STORE_TILE), TILE_BYTES, at, n);
+    for (uint16_t n = TILES; n; n--) at = tile_to_driver(DRV_STORE_TILE, TILE_BYTES, at, n);
     at = 0;
-    for (uint16_t n = TILES; n; n--) at = tile_to_driver(drv_entry(DRV_STORE_TILE_MASK), TILE_MASK_BYTES, at, n);
+    for (uint16_t n = TILES; n; n--) at = tile_to_driver(DRV_STORE_TILE_MASK, TILE_MASK_BYTES, at, n);
     lzw_unpack_to(map_seg(), 0, offsetof(Mm3Map, cell));
     s.breakables = breakables_from_map();
     s.objects = objects_from_kinds();
     return s;
 }
 
+#if GAME_LIFT
 // @lift B4FC near plain=tiles_from_file
 /* the registers objects_from_map leaves */
 void tiles_load(void)
@@ -551,6 +600,7 @@ void tiles_load(void)
     breakables_regs(&s.breakables);
     objects_regs(&s.objects);
 }
+#endif /* GAME_LIFT */
 
 /* clear the object */
 void obj_zero(Mm3Obj *o)
@@ -558,6 +608,7 @@ void obj_zero(Mm3Obj *o)
     memset(o, 0, sizeof *o);
 }
 
+#if GAME_LIFT
 // @lift B55D near plain=obj_zero
 /* clear the object at di (cx, di kept) */
 void obj_clear(void)
@@ -565,6 +616,7 @@ void obj_clear(void)
     obj_zero(obj_at(di));
     set_zf((uint16_t)(di + OBJ_SIZE) == 0);
 }
+#endif /* GAME_LIFT */
 
 /* the level's placed objects: PLACED_FIRST empty slots first (the boss and its shots), then
    for each object its handler, facing, home and area (tiles), and the empty slots after it for
@@ -602,6 +654,7 @@ Mm3Placed placed_from_file(void)
     return r;
 }
 
+#if GAME_LIFT
 /* the registers objects_load leaves (bx: twice the last type, if there was an object) */
 static void placed_regs(Mm3Placed r)
 {
@@ -619,6 +672,7 @@ void objects_load(void)
 {
     placed_regs(placed_from_file());
 }
+#endif /* GAME_LIFT */
 
 #define MAP_ROWS        0xE0                    /* rows in the row table */
 #define SCREEN_TILES_W  20
@@ -633,7 +687,7 @@ Mm3Placed map_from_file(void)
     CHARGED(file_word, map_w = file_next_word());
     CHARGED(file_word, map_h = file_next_word());
     map_cells = (uint16_t)(map_h * map_w);
-    lzw_reset();
+    lzw_start();
     lzw_unpack_to(map_seg(), offsetof(Mm3Map, cell), map_cells);
     map_px_w_limit = (uint16_t)((map_w - SCREEN_TILES_W) << 4);
     map_px_h_limit = (uint16_t)((map_h - SCREEN_TILES_H) << 4);
@@ -649,6 +703,7 @@ Mm3Placed map_from_file(void)
     return placed_from_file();
 }
 
+#if GAME_LIFT
 // @lift B625 near plain=map_from_file
 /* the registers objects_load leaves (es = the map, bx = 1C0h if no object) */
 void map_load(void)
@@ -658,3 +713,4 @@ void map_load(void)
     bx = 2 * MAP_ROWS;
     placed_regs(r);
 }
+#endif /* GAME_LIFT */

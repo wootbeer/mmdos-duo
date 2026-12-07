@@ -34,7 +34,7 @@ static void main_load_sprites(void)
 static void main_picture_wait(uint16_t name, uint8_t disk)
 {
     picture_from(name, disk);
-    call_asm(FRAME_END);
+    frame_end_call();
     wait_for_fire();
     keys_clear();
 }
@@ -43,7 +43,7 @@ static void main_picture_wait(uint16_t name, uint8_t disk)
 static void main_slow_down(void)
 {
     for (uint16_t n = slowdown; n != 0; n--) spend(0x2000 + 4);
-    cx = 0;                                 /* (as the original's loop leaves it, for the driver) */
+    REGS(cx = 0);                           /* (as the original's loop leaves it, for the driver) */
 }
 
 /* F9: pause until F9 is let go and then any key; "PAUSE" on the screen meanwhile */
@@ -65,45 +65,29 @@ paused:
     last_scancode = 0;
 }
 
-// @lift D881 near nocheck
-/* leave the game: the video driver's memory back to DOS, then as exit_restore. Also the
-   fatal-error screen's way out (jumped to) */
-void game_quit(void)
-{
-    call_asm(drv_entry(DRV_FREE_MEMORY));
-    exit_restore();
-}
-
-// @lift D885 near nocheck
-/* the timer (if the game took it) and the keyboard back, text mode, and exit to DOS */
-void exit_restore(void)
-{
-    if (sound_on) call_asm(TIMER_RESTORE);
-    exit_to_dos();
-}
-
-// @lift D88F near nocheck
-/* the keyboard back, text mode, and exit to DOS (return code 0). Does not come back */
-void exit_to_dos(void)
-{
-    call_asm(KB_RESTORE);
-    ax = 0x0003;                            /* 80x25 text */
-    dos_int(0x10);
-    ax = 0x4C00;
-    dos_int(0x21);
-}
-
-/* the game's routines a frame runs, through call_asm (main_loop.h), and what they say */
+/* the game's routines a frame runs (main_loop.h), and what they say */
 static int main_dying(void)
 {
+#if GAME_LIFT
     call_asm(PLAYER_DYING);                 /* cf: game over, al = 1 the stage select */
     if (!get_cf()) return DYING_GOES_ON;
     return al ? DYING_TO_SELECT : DYING_CONTINUE;
+#else
+    int r;
+    CHARGED(player_dying, r = dying_frame());
+    return r == DYING_OVER ? DYING_GOES_ON : r;
+#endif
 }
 static int main_boss_beaten(void)
 {
+#if GAME_LIFT
     call_asm(BOSS_BEATEN);                  /* cf: the stage is over */
     return get_cf() ? BEATEN_STAGE_WON : BEATEN_GOES_ON;
+#else
+    int r;
+    CHARGED(boss_beaten, r = beaten_frame());
+    return r == BEATEN_STAGE_WON || r == BEATEN_WILY_DONE ? BEATEN_STAGE_WON : BEATEN_GOES_ON;
+#endif
 }
 
 /* the original main loop's own instructions in a frame of play (the 21 from D7A4 to D83F
@@ -124,18 +108,22 @@ static void main_play_stage(void)
     for (;;) {
         game_safe_point(MM3_AT_PLAY);
         main_slow_down();
+#if GAME_LIFT
         call_asm(drv_entry(DRV_ANIMATE_TILES));
+#else
+        DRV(DRV_ANIMATE_TILES, animate_tiles());
+#endif
         if (player_status & STATUS_DYING) {
             int r = main_dying();
             if (r == DYING_TO_SELECT) return;
             if (r == DYING_CONTINUE) {
                 spr_top_used = 0;
                 boss_phase = 0;
-                call_asm(STAGE_START);
+                VIA(call_asm(STAGE_START), stage_start, stage_begin());
                 continue;
             }
         } else {
-            call_asm(PLAYER_UPDATE);
+            VIA(call_asm(PLAYER_UPDATE), player_update, player_frame());
             if (boss_phase & (BOSS_SPARKLED | BOSS_DOWN)) {
                 if (main_boss_beaten() == BEATEN_STAGE_WON) {
                     uint8_t bit = stage_bit(stage_index);
@@ -143,7 +131,7 @@ static void main_play_stage(void)
                     if (bit != stage_bit(WILY)) return;
                     /* Wily too: the ending, then out */
                     picture_from(PIC_ENDING, DISK_2);
-                    call_asm(FRAME_END);
+                    frame_end_call();
                     keys_clear();
                     wait_for_fire();
                     last_scancode = 0;
@@ -151,8 +139,8 @@ static void main_play_stage(void)
                     game_quit();
                 }
             } else {
-                call_asm(FIRE_BUTTON);
-                call_asm(SHOTS_UPDATE);
+                VIA(call_asm(FIRE_BUTTON), fire_button, fire_pressed());
+                VIA(call_asm(SHOTS_UPDATE), shots_update, shots_frame());
                 objects_frame_end();
                 if (last_scancode == SC_ESC) {
                 weapons:
@@ -160,7 +148,7 @@ static void main_play_stage(void)
                 }
             }
         }
-        if (joystick_on) call_asm(JOY_POLL);
+        if (joystick_on) VIA(call_asm(JOY_POLL), joy_poll, sys_joy_poll());
         if (last_scancode == SC_F9) {
         pause:
             main_pause();
@@ -173,26 +161,27 @@ static void main_play_stage(void)
     }
 }
 
-// @lift D5B3 near nocheck
-/* the program: install the keyboard and disk-error handlers, the setup screen (Esc leaves),
-   the video driver, joystick and timer as chosen, load the sprites, three title pictures
-   (each until Space), then stage select and stage, over and over */
-void mm3_main(void)
+/* the program, after its entry (machine.c: mm3_main): install the keyboard and disk-error
+   handlers, the setup screen (Esc leaves), the video driver, joystick and timer as chosen, load
+   the sprites, three title pictures (each until Space), then stage select and stage, over and
+   over */
+void mm3_run(void)
 {
     /* a run taken up again from a safe point (game/resume.h): straight to the loop it was in */
     if (game_resume.point == MM3_AT_SELECT) goto select;
     if (game_resume.point) goto play;
-    ax = cpu.s[CS];
-    ds = ax;
-    saved_sp = sp;
-    call_asm(KB_INSTALL);
-    call_asm(DISK_ERROR_INSTALL);
+    VIA(call_asm(KB_INSTALL), kb_install, kb_install());
+    VIA(call_asm(DISK_ERROR_INSTALL), disk_error_install, disk_error_install());
     int card = setup_choose();
     if (card == SETUP_ESC) exit_restore();
+#if GAME_LIFT
     bx = (uint16_t)(card * 2);              /* (the original's call [bx+VIDEO_INITS]) */
     call_asm(V16(VIDEO_INITS + bx));
-    if (joystick_on) call_asm(JOY_CALIBRATE);
-    if (sound_on) call_asm(TIMER_INSTALL);
+#else
+    if (!mm3_video_init(V16((uint16_t)(VIDEO_INITS + card * 2)))) mm3_fatal();
+#endif
+    if (joystick_on) VIA(call_asm(JOY_CALIBRATE), joy_calibrate, sys_joy_calibrate());
+    if (sound_on) VIA(call_asm(TIMER_INSTALL), timer_install, timer_install());
     main_load_sprites();
 
     spr_top_used = 0;

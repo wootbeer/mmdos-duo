@@ -5,6 +5,8 @@
  * (player_move.c) call the platform scans as plain code; the main loop calls the object loop
  * through its wrapper. */
 #include "player.h"
+#include <stdio.h>
+#include <stdlib.h>
 
 #define RAND_NEXT       0x5F0A          /* register code: ax = the next random number */
 
@@ -143,6 +145,7 @@ Mm3Plat platforms_y(Mm3Obj *o)
     return r;
 }
 
+#if GAME_LIFT
 /* the registers a platform scan of o leaves: di = the platform it stopped at (past the end of
    the list if none; the byte it marked if it lined up), cx = the objects left, ax as
    player_damage leaves it after a hurt. (bx and dx, what the compares of the last platform
@@ -178,22 +181,58 @@ void platform_push_y(void)
     Mm3Plat r = platforms_y(o);
     platform_regs(o, &r);
 }
+#endif /* GAME_LIFT */
 
 /* run the object's handler (register code: si = the object, cx = the objects left from it on,
    es = the map; the handlers keep si and cx) */
 static void obj_think(Mm3Obj *o, uint16_t left)
 {
+#if GAME_LIFT
     si = obj_off(o);
     cx = left;
     call_asm(o->handler);
+#else
+    mm3_handler_cx = left;
+    CHARGED_BY(lift_at(lift_code(), o->handler), mm3_handler_run(o));
+#endif
 }
+
+#if !GAME_LIFT
+uint16_t mm3_handler_cx;
+
+/* the handlers as plain C, by the routine's address (each file's table) */
+static const Mm3Handler *const mm3_handler_tables[] = {
+    mm3_pickups_handlers, mm3_enemies_handlers, mm3_walkers_handlers, mm3_masters_handlers,
+    mm3_doors_handlers, mm3_shots_handlers,
+};
+
+void mm3_handler_run(Mm3Obj *o)
+{
+    static const Mm3Handler *last;
+    if (!last || last->off != o->handler) {
+        last = NULL;
+        for (unsigned t = 0; !last && t < sizeof mm3_handler_tables / sizeof mm3_handler_tables[0]; t++)
+            for (const Mm3Handler *h = mm3_handler_tables[t]; h->frame && !last; h++)
+                if (h->off == o->handler) last = h;
+        if (!last) {
+            fprintf(stderr, "mm3: no handler at %04X\n", o->handler);
+            exit(3);
+        }
+    }
+    last->frame(o);
+}
+#endif
 
 /* the objects' frame: one random number drawn, then every present object's handler run once.
    1 if a handler said the stage is over (level_done) */
 int objects_frame(void)
 {
+#if GAME_LIFT
     es = map_seg();
     call_asm(RAND_NEXT);
+#else
+    CHARGED(rand_next, sys_rand_step());
+#endif
     uint16_t n = object_count;
     for (uint16_t i = 0; i < n; i++) {
         Mm3Obj *o = stage_obj(i);
@@ -202,6 +241,7 @@ int objects_frame(void)
     return level_done != 0;
 }
 
+#if GAME_LIFT
 // @lift AF83 near plain=objects_frame
 /* cf = the stage is over: al = level_done; si kept, cx = 0, es = the map */
 void objects_run(void)
@@ -214,6 +254,7 @@ void objects_run(void)
     if (over) set_cf(1);
     si = ssi;
 }
+#endif /* GAME_LIFT */
 
 /* the camera for the restart point: the tile at its top left */
 Mm3Tile restart_view(void)
@@ -223,6 +264,7 @@ Mm3Tile restart_view(void)
     return t;
 }
 
+#if GAME_LIFT
 // @lift AFAC near plain=restart_view
 /* ax = the column, bx = the row */
 void restart_camera(void)
@@ -233,3 +275,4 @@ void restart_camera(void)
     set_cf(restart_row < 7);
     set_zf(bx == 0);
 }
+#endif /* GAME_LIFT */

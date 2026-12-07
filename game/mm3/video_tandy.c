@@ -68,6 +68,7 @@ static void tandy_row_put(void)
     load_ptr += TANDY_ROW;
 }
 
+#if GAME_LIFT
 // @lift 6CA9 near plain=tandy_row_put
 /* 5E09. di kept; cx = 0 where the game's picture loader counts rows in cx (one more reason the
    driver cannot work); al, bx, dx, cf as the rotates leave them. Not reached by the tests. */
@@ -86,6 +87,7 @@ void tandy_put_row(void)
     cx = 0;
     flags_add16(ptr, TANDY_ROW);
 }
+#endif /* GAME_LIFT */
 
 /* convert sprites in place, from the end back: n groups of a mask byte and 4 plane bytes become
    8 bytes, mask and pixels interleaved. The original reads load_ptr and load_count at vars:
@@ -123,6 +125,7 @@ static void tandy_sprites_convert(uint16_t seg)
     tandy_sprites_convert_at(seg, game_dseg);
 }
 
+#if GAME_LIFT
 // @lift 6CED near plain=tandy_sprites_convert_at
 /* 5E0B: si, di kept; ah = the last mask byte, al the last pixel byte. Not reached by the tests
    (as the game calls it, it would write over the game). */
@@ -135,6 +138,7 @@ void tandy_convert_sprites(void)
     cx = 0;
     flags_sub16((uint16_t)(start + 9), 0x0B);
 }
+#endif /* GAME_LIFT */
 
 /* a 16x16 tile from load_buf (rows of 4 planes x 2 bytes) to the tiles' block at at, 8 bytes a
    row: the left 8 pixels at at..at+3, the right ones 4 on; returns where the next goes. The
@@ -165,6 +169,7 @@ static uint16_t tandy_tile_store(uint16_t at)
     return tandy_tile_store_spill(at, 0);
 }
 
+#if GAME_LIFT
 // @lift 6D82 near plain=tandy_tile_store_spill
 /* 5E0D: di = where, moves on 128. al = the last byte, ah kept. Not reached by the tests. */
 void tandy_store_tile(void)
@@ -176,6 +181,7 @@ void tandy_store_tile(void)
     cx = 0;
     set_cf(0); set_zf(di == 0);                 /* sub di, 0 */
 }
+#endif /* GAME_LIFT */
 
 /* a mask byte's 8 bits, the low 4 or the high 4, as 4 pixels of 4 bits (bit 0 the lowest) in
    the order they are stored */
@@ -199,6 +205,7 @@ static uint16_t tandy_tile_mask_store(uint16_t at)
     return at;
 }
 
+#if GAME_LIFT
 // @lift 6DDF near plain=tandy_tile_mask_store
 /* 5E0F: di = where, moves on 128 (with masking). Not reached by the tests. */
 void tandy_store_tile_mask(void)
@@ -212,6 +219,7 @@ void tandy_store_tile_mask(void)
     cx = 0;
     flags_sub16((uint16_t)(di + TANDY_TILE_MASKS), TANDY_TILE_MASKS);
 }
+#endif /* GAME_LIFT */
 
 /* ---- tiles ---- */
 
@@ -228,6 +236,7 @@ static void tandy_tile_put_back(uint8_t tile, uint16_t seg, uint16_t at, uint16_
     }
 }
 
+#if GAME_LIFT
 /* what the tile draw leaves in ax: the last mask word, without masking the tile's offset */
 static uint16_t tandy_tile_ax(uint8_t tile)
 {
@@ -253,6 +262,7 @@ void tandy_draw_tile_dx(void)
     tandy_tile_put_back(tile, es, at, dx);
     tandy_tile_regs(tile, at);
 }
+#endif /* GAME_LIFT */
 
 /* tile at seg:at with its mask in the next page's background */
 static void tandy_tile_put(uint8_t tile, uint16_t seg, uint16_t at)
@@ -260,6 +270,7 @@ static void tandy_tile_put(uint8_t tile, uint16_t seg, uint16_t at)
     tandy_tile_put_back(tile, seg, at, scr()->next.back);
 }
 
+#if GAME_LIFT
 // @lift 6E2A near plain=tandy_tile_put
 /* 5E13: tile ah at es:di (a page); dx = the next page's background. cx kept */
 void tandy_draw_tile(void)
@@ -270,6 +281,7 @@ void tandy_draw_tile(void)
     dx = scr()->next.back;
     tandy_tile_regs(tile, at);
 }
+#endif /* GAME_LIFT */
 
 /* the next page's offset of map column col, row row */
 static uint16_t tandy_map_at(uint16_t col, uint16_t row)
@@ -284,6 +296,7 @@ static void tandy_map_tile_put(uint8_t tile, uint16_t col, uint16_t row)
     tandy_tile_put(tile, scr()->next.page, tandy_map_at(col, row));
 }
 
+#if GAME_LIFT
 // @lift 6E91 near plain=tandy_map_tile_put
 /* 5E11: ah = the tile, di = map column, bx = row; es kept. Not reached by the tests. */
 void tandy_draw_map_tile(void)
@@ -295,6 +308,7 @@ void tandy_draw_map_tile(void)
     dx = scr()->next.back;
     tandy_tile_regs(tile, at);
 }
+#endif /* GAME_LIFT */
 
 /* ---- scrolling ---- */
 
@@ -323,6 +337,7 @@ static void tandy_scroll_view(int16_t right, int16_t down)
     }
 }
 
+#if GAME_LIFT
 // @lift 6EB7 near plain=tandy_scroll_view
 /* 5E15: bx = pixels across, cx = down. ds, es, si, di kept; cx = 0; ax, dx as the last tile
    drawn leaves them (else ax = the map's segment, dx = its width) */
@@ -344,6 +359,7 @@ void tandy_scroll(void)
     cx = 0;
     video_scroll_regs(TANDY_VIEW_ROWS);
 }
+#endif /* GAME_LIFT */
 
 /* ---- energy bars ---- */
 
@@ -372,6 +388,7 @@ static void tandy_bar_put(uint16_t col, uint8_t units, uint8_t colour)
     }
 }
 
+#if GAME_LIFT
 // @lift 6FFC near plain=tandy_bar_put
 /* 5E17: di = column, ch = units. es, di kept; cl = 0, bx = the last unit's (FFh lit) */
 void tandy_draw_bar(void)
@@ -386,6 +403,7 @@ void tandy_draw_bar(void)
     set_cf((uint16_t)(at - TANDY_ROW - 31 * 2 * TANDY_ROW) < 2 * TANDY_ROW);   /* the last move up */
     set_zf(1);
 }
+#endif /* GAME_LIFT */
 
 /* ---- sprites ---- */
 
@@ -417,6 +435,7 @@ static void tandy_sprite_put(uint16_t seg, uint16_t src, uint16_t page, uint16_t
     } while (--rows);
 }
 
+#if GAME_LIFT
 /* what the blit leaves, from where it started: al the last byte written, ah with the mask its
    background and pixels (else 0), si, di, cx, the flags */
 static void tandy_blit_regs(uint16_t seg, uint16_t src, uint16_t page, uint16_t at, uint16_t back, int masked)
@@ -444,6 +463,7 @@ void tandy_blit_sprite(void)
     tandy_sprite_put(ds, src, page, at, dx);
     tandy_blit_regs(ds, src, page, at, dx, masked);
 }
+#endif /* GAME_LIFT */
 
 /* draw a sprite list entry on the draw page: cut at the left and right edges, its image
    mirrored in place when it faces the other way (each row's bytes in the other order, and the
@@ -504,6 +524,7 @@ done:
     return r;
 }
 
+#if GAME_LIFT
 // @lift 70E3 near plain=tandy_entry_draw
 /* 5E19: bx = the entry. ds, si, bx kept; zf if no flags are left */
 void tandy_draw_sprite(void)
@@ -524,6 +545,7 @@ void tandy_draw_sprite(void)
     bx = sbx; si = ssi;
     flags_logic(s->vflags);
 }
+#endif /* GAME_LIFT */
 
 /* ---- the screen ---- */
 
@@ -536,6 +558,7 @@ static void tandy_rows_copy(uint16_t seg, uint16_t src)
             vid_copy(seg, src, VSEG_CGA, (uint16_t)(dst + bank * TANDY_BANK), TANDY_SCREEN_ROW);
 }
 
+#if GAME_LIFT
 /* what the copy leaves */
 static void tandy_copy_regs(void)
 {
@@ -544,6 +567,7 @@ static void tandy_copy_regs(void)
     cx = 0; dx = 1;
     flags_sub16(0x30 * TANDY_SCREEN_ROW + 3 * TANDY_BANK, 3 * TANDY_BANK);
 }
+#endif /* GAME_LIFT */
 
 /* where the shown part of the draw page starts */
 static uint16_t tandy_show_from(void)
@@ -571,6 +595,7 @@ static uint16_t tandy_page_show(void)
     return s->cur.page;
 }
 
+#if GAME_LIFT
 // @lift 71EC near plain=tandy_page_show
 /* 5E1D: bx = the draw page, ax = its new background. ds kept */
 void tandy_show_page(void)
@@ -581,6 +606,7 @@ void tandy_show_page(void)
     si = (uint16_t)(src + 0xC0 * TANDY_ROW);
     tandy_copy_regs();
 }
+#endif /* GAME_LIFT */
 
 /* the animated tiles of the view on the draw page (unless Animation is off) */
 static void tandy_tiles_animate(void)
@@ -589,6 +615,7 @@ static void tandy_tiles_animate(void)
     video_anim_view(scr()->cur.page, 0, TANDY_VIEW_ROWS, 8, TANDY_TILE_ROWS, 0);
 }
 
+#if GAME_LIFT
 // @lift 7278 near plain=tandy_tiles_animate
 /* 5E1F: ds kept; bx = the last tile of the view; ax, dx as the tiles left them (ah from the
    map's segment, dx as it was, when none was drawn) */
@@ -609,6 +636,7 @@ void tandy_animate_tiles(void)
     flags_add16(last, s->width);
     ds = sds;
 }
+#endif /* GAME_LIFT */
 
 /* where row line / 4, tile column col is on the screen */
 static uint16_t tandy_shown_at(uint16_t line, uint16_t col)
@@ -626,6 +654,7 @@ static void tandy_tile_put_shown(uint8_t tile, uint16_t line, uint16_t col)
             vid_copy(tandy_tiles_seg, src, VSEG_CGA, (uint16_t)(at + bank * TANDY_BANK), 8);
 }
 
+#if GAME_LIFT
 // @lift 72BC near plain=tandy_tile_put_shown
 /* 5E23: ah = the tile, bx = row (row_offset index), cx = column. ds, bx, cx, si kept */
 void tandy_draw_tile_shown(void)
@@ -637,6 +666,7 @@ void tandy_draw_tile_shown(void)
     di = (uint16_t)(at + 4 * TANDY_SCREEN_ROW);
     flags_sub16((uint16_t)(at + 3 * TANDY_SCREEN_ROW + 3 * TANDY_BANK + 8), 3 * TANDY_BANK + 8 - TANDY_SCREEN_ROW);
 }
+#endif /* GAME_LIFT */
 
 /* the row above at on the screen, two banks back (round the four banks, a screen row up) */
 static uint16_t tandy_banks_up(uint16_t at, uint16_t by)
@@ -674,6 +704,7 @@ static void tandy_bar_put_shown(uint16_t line, uint16_t col, uint8_t units, uint
     }
 }
 
+#if GAME_LIFT
 // @lift 7315 near plain=tandy_bar_put_shown
 /* 5E25: bx = row, cx = column, dh = units (counted down by 32). es, bx, cx, si kept */
 void tandy_draw_bar_shown(void)
@@ -686,6 +717,7 @@ void tandy_draw_bar_shown(void)
     flags_sub16(before, 2 * TANDY_BANK);        /* the last move up */
     if ((uint16_t)(before - 2 * TANDY_BANK) & 0x8000) flags_logic(at);
 }
+#endif /* GAME_LIFT */
 
 /* back to the first pages, and all the tiles of the view on the draw page */
 static void tandy_screen_draw(void)
@@ -701,6 +733,7 @@ static void tandy_screen_draw(void)
             tandy_tile_put_back(map_byte(map + c), s->cur.page, (uint16_t)(at + 8 * c), s->cur.back);
 }
 
+#if GAME_LIFT
 // @lift 73AA near plain=tandy_screen_draw
 /* 5E29: ds kept */
 void tandy_draw_screen(void)
@@ -718,6 +751,7 @@ void tandy_draw_screen(void)
     cx = 0;
     flags_add16(last, s->width);
 }
+#endif /* GAME_LIFT */
 
 /* the first page to the screen */
 static void tandy_page0_copy(void)
@@ -725,6 +759,7 @@ static void tandy_page0_copy(void)
     tandy_rows_copy(tandy_page0, 0);
 }
 
+#if GAME_LIFT
 // @lift 73FD near plain=tandy_page0_copy
 /* 5E2B: ds, si, di kept. Not reached by the tests: the game never calls 5E2B. */
 void tandy_copy_page0(void)
@@ -735,6 +770,7 @@ void tandy_copy_page0(void)
     ax = VSEG_CGA;
     di = sdi;
 }
+#endif /* GAME_LIFT */
 
 /* the blocks the Tandy driver frees, in order (the background copies only with masking) */
 static const uint16_t tandy_freed[] = { BLOCK_590E, BLOCK_5912, BUF_592A, BUF_592C, BUF_592E, BUF_5930, BUF_5932 };
@@ -750,6 +786,7 @@ static int tandy_memory_free(void)
     return 1;
 }
 
+#if GAME_LIFT
 // @lift 744B near plain=tandy_memory_free
 /* 5E2D: cf set if DOS refused */
 void tandy_free_memory(void)
@@ -758,6 +795,7 @@ void tandy_free_memory(void)
     if (!tandy_masking()) set_zf(0);
     set_cf(0);
 }
+#endif /* GAME_LIFT */
 
 static const uint16_t tandy_entries[DRV_ENTRIES] = {     /* 0: not set */
     0x6CA9, 0x6CED, 0x6D82, 0x6DDF, 0x6E91, 0x6E2A, 0x6EB7, 0x6FFC, 0x70E3,
@@ -770,8 +808,7 @@ static int tandy_mode_init(void)
 {
     Mm3Screen *s = scr();
     uint16_t seg;
-    ax = 0x0009;
-    dos_int(0x10);
+    sh_bios_mode(0x09);
     outb(TANDY_ARRAY, TANDY_BORDER);
     outb(TANDY_DATA, 0);
     for (int i = 0; i < 16; i++) {
@@ -799,6 +836,7 @@ static int tandy_mode_init(void)
     return 1;
 }
 
+#if GAME_LIFT
 // @lift 749A near plain=tandy_mode_init
 /* set up the Tandy. Returns cf set if DOS has too little memory. Not reached by the tests (the
    game crashes soon after it, see the top of this file). */
@@ -811,6 +849,7 @@ void tandy_init(void)
     if (!tandy_masking()) set_zf(0);
     set_cf(0);
 }
+#endif /* GAME_LIFT */
 
 const Mm3VideoDriver mm3_video_tandy = {
     "Tandy", tandy_entries, tandy_mode_init, tandy_memory_free, tandy_row_put, tandy_sprites_convert,

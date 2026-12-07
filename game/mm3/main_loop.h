@@ -5,6 +5,7 @@
 #ifndef MM3_MAIN_LOOP_H
 #define MM3_MAIN_LOOP_H
 #include "player.h"
+#include "level_files.h"
 #include "../resume.h"
 
 /* the safe points (game/resume.h): a run can start again from each (mm3_main with
@@ -162,12 +163,12 @@ static inline uint8_t stage_bit(uint16_t s) { return (uint8_t)(1 << (s >> 1)); }
 #define MSG_QUIT        0x2221          /* "Exit to DOS? (Y/N)" */
 #define MSG_PAUSE       0x2233
 
-/* ---- converted routines called through call_asm. These stay call_asm, not CHARGED or a
-   plain call: the main loop, the menus and the stage flow are where the game reaches them,
-   so these calls are where the verifier checks each on its own (objects_run, frame_end,
-   player_update, fire_button, shots_update, player_dying, boss_beaten from the main loop;
-   joy_poll, sound_play, setup_draw, stage_start, the loaders, level_begin, text_type_out
-   from the menus and the stage flow: some only from here) ---- */
+/* ---- the game's routines the main loop, the menus and the stage flow call. The rig calls
+   them through call_asm, as the original's main loop reaches them (there the verifier checks
+   each on its own: objects_run, frame_end, player_update, fire_button, shots_update,
+   player_dying, boss_beaten from the main loop; joy_poll, sound_play, setup_draw, stage_start,
+   the loaders, level_begin, text_type_out from the menus and the stage flow: some only from
+   here); the client calls their plain functions, charged the same (VIA, CHARGED) ---- */
 #define KB_INSTALL      0x5FBA
 #define KB_RESTORE      0x5FE0
 #define JOY_POLL        0x6046
@@ -193,18 +194,43 @@ static inline uint8_t stage_bit(uint16_t s) { return (uint8_t)(1 << (s >> 1)); }
 #define STAGE_START     0xD314
 #define SETUP_DRAW      0xD40F
 
+void frame_finish(void);                /* sprite_list.c: frame_end's work */
+/* the ways out (machine.c), where the fatal-error screen jumps */
+#define EXIT_RELEASE    0xD881          /* game_quit */
+#define EXIT_RESTORE    0xD885          /* exit_restore */
+#define EXIT_DOS        0xD88F          /* exit_to_dos */
+void mm3_run(void);                     /* main_loop.c: the program, from mm3_main */
+#if !GAME_LIFT
+void mm3_exit_at(uint16_t to);          /* machine.c: the way out at to, charged as its routine */
+void mm3_fatal(void);                   /* disk_errors.c: the jump to the fatal-error screen */
+int mm3_video_init(uint16_t at);        /* video_ega.c: the card's set-up at at; 0: the game ends */
+int mm3_video_free(void);               /* the driver's memory back; 0: the game ends */
+#endif
+void sys_joy_poll(void);                /* system.c: joy_poll's work */
+void sys_joy_calibrate(void);           /* joy_calibrate's */
+/* the machine routines (system.c, disk_errors.c), which the client calls as they are */
+void kb_install(void);
+void kb_restore(void);
+void timer_install(void);
+void timer_restore(void);
+void disk_error_install(void);
+/* the end of a frame: draw the queued sprites and show the frame (frame_end) */
+static inline void frame_end_call(void)
+{
+    VIA(call_asm(FRAME_END), frame_end, frame_finish());
+}
 /* the frame's end: run the objects (they draw themselves) and show the frame */
 static inline void objects_frame_end(void)
 {
-    call_asm(RUN_OBJECTS);
-    call_asm(FRAME_END);
+    VIA(call_asm(RUN_OBJECTS), objects_run, objects_frame());
+    frame_end_call();
 }
 /* load a full-screen picture (frame_end shows it) */
 static inline void picture_from(uint16_t name, uint8_t disk)
 {
     load_name = name;
     load_disk = disk;
-    call_asm(LOAD_PICTURE);
+    VIA(call_asm(LOAD_PICTURE), picture_load, picture_from_file());
 }
 /* load the sprite images of the file name for the records at table (into file_seg_*, from
    file_extra on) */
@@ -212,38 +238,62 @@ static inline void sprites_from(uint16_t name, uint8_t disk, uint16_t table)
 {
     load_name = name;
     load_disk = disk;
+#if GAME_LIFT
     si = table;
     call_asm(LOAD_SPRITES);
+#else
+    CHARGED(sprites_load, sprites_from_file(table));
+#endif
 }
 /* type out a message at tile column 15h, row 2, with a talking face */
 static inline void message_type_out(uint16_t text, uint16_t face)
 {
+#if GAME_LIFT
     bx = text; cx = 0x15; dx = 2; ax = face;
     call_asm(TYPE_OUT);
+#else
+    CHARGED(text_type_out, text_type(text, 0x15, 2, face));
+#endif
 }
 /* the player and the camera to the stage's start, or to the restart point */
 static inline void level_begin_at(int from_start)
 {
+#if GAME_LIFT
     al = from_start ? 1 : 0;
     call_asm(LEVEL_BEGIN);
+#else
+    CHARGED(level_begin, level_start(from_start));
+#endif
 }
 /* a sound (sound_play through call_asm) */
 static inline void sound_asm(uint16_t n)
 {
+#if GAME_LIFT
     ax = n;
     call_asm(PLAY_SOUND);
+#else
+    CHARGED(sound_play, sound_start(n));
+#endif
 }
 /* scroll the view by x, y (the driver) */
 static inline void view_scroll_to(uint16_t x, uint16_t y)
 {
+#if GAME_LIFT
     bx = x; cx = y;
     call_asm(drv_entry(DRV_SCROLL));
+#else
+    DRV(DRV_SCROLL, scroll((int16_t)x, (int16_t)y));
+#endif
 }
 /* a sprite drawn straight on the screen at x, y */
 static inline void screen_sprite(uint16_t x, uint16_t y, uint16_t frame)
 {
+#if GAME_LIFT
     cx = x; dx = y; di = frame;
     call_asm(drv_entry(DRV_DRAW_SPRITE_SHOWN));
+#else
+    DRV_ARG(DRV_DRAW_SPRITE_SHOWN, frame, draw_sprite_shown(frame, x, y));
+#endif
 }
 /* a message sprite straight on the screen, in the middle near the top */
 static inline void put_message(uint16_t frame) { screen_sprite(0xA0, 0x30, frame); }
@@ -263,6 +313,7 @@ int dying_frame(void);
 int beaten_frame(void);
 int camera_centre(void);                /* 1: centred (and the frame finished) */
 void stage_begin(void);
+uint16_t setup_lines_draw(void);        /* the setup screen's lines: the address after the last */
 
 /* the routines (wrappers) */
 void setup_screen(void);
