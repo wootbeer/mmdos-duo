@@ -1,7 +1,7 @@
 /* exepack.c - LINK /EXEPACK unpacking in C, so no original instruction has to run at load.
  *
- * pc_load leaves the machine as DOS does: CS:IP at the EXEPACK stub that LINK put after the packed
- * image (decomp/mm1/EXEPACK.ASM, decomp/mm3/EXEPACK.ASM). pc_unpack does what that stub does, step
+ * eng_image_load leaves the machine as DOS does: CS:IP at the EXEPACK stub that LINK put after the packed
+ * image (decomp/mm1/EXEPACK.ASM, decomp/mm3/EXEPACK.ASM). eng_image_unpack does what that stub does, step
  * for step on the machine's memory and registers: copy the stub (and its relocation table) above
  * where the unpacked image ends, unpack downwards in place, add the load segment at each relocation,
  * set up DS, ES, SS:SP and the other registers as the stub leaves them, and go to the program's
@@ -12,7 +12,8 @@
  * compare it with the stub run on the interpreter.
  */
 #include "cpu.h"
-#include "pc.h"
+#include "clock.h"
+#include "image.h"
 #include <stdio.h>
 
 static uint8_t B(uint16_t s, uint16_t o) { return rb(LIN(s, o)); }
@@ -22,7 +23,7 @@ static void SW(uint16_t s, uint16_t o, uint16_t v) { ww(LIN(s, o), v); }
 
 static int parity(uint8_t v) { v ^= v >> 4; v ^= v >> 2; v ^= v >> 1; return !(v & 1); }
 
-int pc_unpack(void)
+int eng_image_unpack(void)
 {
     uint16_t cs0 = cpu.s[CS], hl = cpu.ip;
     if ((hl != 16 && hl != 18) || W(cs0, hl - 2) != ('R' | 'B' << 8)) return 0;    /* not packed */
@@ -158,6 +159,6 @@ int pc_unpack(void)
     cpu.r[AX] = ax; cpu.r[BX] = bx; cpu.r[CX] = cx; cpu.r[DX] = dx;
     cpu.r[SI] = si; cpu.r[DI] = di; cpu.r[BP] = bp;
     cpu.s[DS] = ds; cpu.s[ES] = es;
-    cpu.icount += n;
+    eng_icount += n;
     return 1;
 }

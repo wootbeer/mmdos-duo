@@ -38,3 +38,34 @@ int eng_file_find(const char *dir, const char *dosname, char *path, size_t n)
     return found;
 #endif
 }
+
+/* ---------------- the open files ---------------- */
+static char files_dir[512];
+static FILE *files[ENG_FILES];
+
+void eng_files_dir(const char *dir) { snprintf(files_dir, sizeof files_dir, "%s", dir); }
+
+int eng_files_open(const char *dosname, const char *mode)
+{
+    char path[1024];
+    int i;
+    if (!eng_file_find(files_dir, dosname, path, sizeof path)) return -1;
+    FILE *f = fopen(path, mode);
+    if (!f) return -1;
+    for (i = 5; i < ENG_FILES - 1 && files[i]; i++) ;
+    files[i] = f;
+    return i;
+}
+
+FILE *eng_files_get(int h) { return h >= 0 && h < ENG_FILES ? files[h] : NULL; }
+void eng_files_close(int h) { if (h >= 0 && h < ENG_FILES && files[h]) { fclose(files[h]); files[h] = NULL; } }
+
+void eng_files_tell(long pos[ENG_FILES])
+{
+    for (int i = 0; i < ENG_FILES; i++) pos[i] = files[i] ? ftell(files[i]) : -1;
+}
+
+void eng_files_seek(const long pos[ENG_FILES])
+{
+    for (int i = 0; i < ENG_FILES; i++) if (files[i] && pos[i] >= 0) fseek(files[i], pos[i], SEEK_SET);
+}

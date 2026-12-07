@@ -2,13 +2,16 @@
  * gives it an EngineHost and picks a GameModule; the engine loads the game, runs it, and calls
  * the host at the end of each display frame to show it, play its sound and take input.
  *
- *   engine/clock     time and display frames          engine/image   memory, snapshots, the screen
- *   engine/files     game files in any case           engine/audio   speaker, effects, music, mixer
+ *   engine/clock     virtual time, timer, interrupts  engine/image   memory, the EXE, DOS blocks, snapshots
+ *   engine/display   EGA, CGA, Tandy, text, video BIOS engine/ports  I/O ports, keyboard, joystick
+ *   engine/dos       BIOS and DOS services           engine/files   game files in any case, open files
+ *   engine/cpu       registers (scratch), memory bus engine/lift    the converted routines' dispatch
+ *   engine/exepack   EXEPACK unpacking in C          engine/audio   speaker, effects, music, mixer
  *   engine/context   the screen shown, for music      engine/games.c the two GameModules
  *   engine/scene     the scene tap, the Enhanced picture
  *
- * Phase 1: these are thin interfaces over today's emulated PC (rig/pc.c), and the game owns its
- * loop (run); the clock calls the host from inside it (EngineHost.frame). */
+ * The test rig (rig/) runs the originals on the same machine, with its interpreter. Phases 1-3:
+ * the game owns its loop (run); the clock calls the host from inside it (EngineHost.frame). */
 #ifndef ENG_ENGINE_H
 #define ENG_ENGINE_H
 #include <stdint.h>

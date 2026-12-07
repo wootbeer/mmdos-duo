@@ -7,14 +7,17 @@
  * segment, M8/M16 for anything else). Converted functions call each other as plain C;
  * calls into code not yet converted go through call_asm() (test rig only).
  *
- * In the test rig this is the emulated CPU. The client has the same `cpu` (rig/machine.c)
- * without the interpreter (rig/nocpu.c), so there call_asm() must land on C.
+ * `cpu` is the engine's (engine/cpu.h): registers as a scratch struct for the calling
+ * convention, the memory bus, the ports. The test rig adds its 8086 interpreter; the client has
+ * none, so there call_asm() must land on C.
  */
 #ifndef X86_H
 #define X86_H
 #include <stdint.h>
 #include <string.h>
-#include "../rig/cpu.h"
+#include "../engine/cpu.h"
+#include "../engine/clock.h"
+#include "../engine/ports.h"
 
 #define ax cpu.r[AX]
 #define cx cpu.r[CX]
@@ -89,9 +92,9 @@ typedef int8_t __attribute__((may_alias)) s8a;
 #endif
 
 /* hardware */
-static inline uint8_t inb(uint16_t p) { return cpu.in8(p); }
-static inline void outb(uint16_t p, uint8_t v) { cpu.out8(p, v); }
-static inline void outw(uint16_t p, uint16_t v) { cpu.out8(p, v); cpu.out8(p + 1, v >> 8); }
+static inline uint8_t inb(uint16_t p) { return eng_port_in(p); }
+static inline void outb(uint16_t p, uint8_t v) { eng_port_out(p, v); }
+static inline void outw(uint16_t p, uint16_t v) { eng_port_out(p, v); eng_port_out(p + 1, v >> 8); }
 void dos_int(int n);                    /* int n through the vector table (BIOS, DOS, the game's own) */
 
 /* stack, for code that passes things on it */
