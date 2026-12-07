@@ -19,9 +19,6 @@
 #define TILE_ANIM_CYCLE 0x20
 
 #define CTX_FILE_NAME       V16(0x1222)     /* file_name_off: the last file loaded */
-#define CTX_SOUND_PTR       0x0260          /* sound_ptr */
-#define CTX_SOUND_LISTS     0x0246          /* words: sound n's divisors */
-#define CTX_SOUNDS          13
 #define CTX_BAR_BOSS        0x0BF5          /* the bosses' energy bar's column */
 #define CTX_BOSS_RECENT     8               /* game frames a boss counts as fought after his bar */
 #define CTX_STALL           20              /* display frames with no game frame: paused */
@@ -97,17 +94,8 @@ static void mm1_ctx_frame(EngContext *c)
     else if (m1ctx_played && m1ctx_disp - m1ctx_last_game_disp > CTX_STALL) c->screen = ENG_CTX_PAUSE;
 }
 
-/* the sound playing: the list sound_ptr is in (they lie one after another) */
-static int mm1_ctx_sound_now(void)
-{
-    uint16_t p = V16(CTX_SOUND_PTR);
-    int best = -1;
-    for (int n = 0; n < CTX_SOUNDS; n++) {
-        uint16_t s = V16(CTX_SOUND_LISTS + 2 * n);
-        if (s <= p && (best < 0 || s >= V16(CTX_SOUND_LISTS + 2 * best))) best = n;
-    }
-    return best;
-}
+/* the sound playing (game/shared/sound.c) */
+static int mm1_ctx_sound_now(void) { return sh_sound_now(&mm1_sound); }
 
 /* map x on the screen: from the camera as drawn (positional sound) */
 static int mm1_ctx_screen_x(int map_x)

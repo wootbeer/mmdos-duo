@@ -24,6 +24,10 @@ int sh_sound_start(const ShSound *s, uint16_t n);
    tick, when the game goes on to the old handler */
 int sh_sound_tick(const ShSound *s);
 
+/* which sound is playing: the list sound_ptr is in (they lie one after another), or -1. Read
+   only (the engine's view of the game, engine/context.h) */
+int sh_sound_now(const ShSound *s);
+
 /* ---- the sound tap (docs/ENGINE.md, "Sound"): read-only, for the engine's sequencer ----
    The engine sets sh_sound_tap to hear what the game does with its one voice: a sound started
    (its number and where its divisors are, a pointer into the game's memory), each timer tick,
