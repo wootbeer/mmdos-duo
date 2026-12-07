@@ -9,3 +9,5 @@ build-cmake/
 game/*/lifted.c
 ref/
 packs/
+saves/
+*.state

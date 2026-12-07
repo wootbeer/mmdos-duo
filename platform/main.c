@@ -38,6 +38,9 @@
 #include <math.h>
 #include <ctype.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#endif
 #include "font8x16.h"
 #include "platform.h"
 #include "../engine/upscale.h"
@@ -190,9 +193,12 @@ static uint8_t pc_scancode(SDL_Scancode s)
 }
 
 /* ---------------- test scripts: "<frame> down|up|tap <key>" ----------------
- * key "menu" opens (or closes) the settings at that frame, whatever the action */
+ * a key by name or as its scancode (0x43: F9); key "menu" opens (or closes) the settings at that
+ * frame, whatever the action; "<frame> host save|load|restart|back" does what F5, F7, F3 and a
+ * step of rewind do (once each: the frame can come again after it) */
 typedef struct { long frame; uint8_t code; } ScriptEv;
 #define SCRIPT_MENU 0xFF
+enum { SCRIPT_SAVE = 0xF0, SCRIPT_LOAD, SCRIPT_RESTART, SCRIPT_BACK };
 static ScriptEv script[1024];
 static int nscript;
 
@@ -210,7 +216,13 @@ static void load_script(const char *path)
         if (line[0] == '#' || sscanf(line, "%ld %15s %31s", &fr, act, key) != 3) continue;
         int sc = 0;
         for (int i = 0; names[i].name; i++) if (!strcmp(names[i].name, key)) sc = names[i].sc;
+        if (key[0] == '0' && key[1] == 'x') sc = (int)strtol(key + 2, NULL, 16) & 0x7F;  /* any scancode */
         if (!strcmp(key, "menu")) { script[nscript++] = (ScriptEv){ fr, SCRIPT_MENU }; continue; }
+        if (!strcmp(act, "host")) {
+            static const char *const host[] = { "save", "load", "restart", "back" };
+            for (int i = 0; i < 4; i++) if (!strcmp(key, host[i])) script[nscript++] = (ScriptEv){ fr, (uint8_t)(SCRIPT_SAVE + i) };
+            continue;
+        }
         if (!sc) continue;
         if (!strcmp(act, "tap")) { script[nscript++] = (ScriptEv){ fr, (uint8_t)sc }; script[nscript++] = (ScriptEv){ fr + 8, (uint8_t)(sc | 0x80) }; }
         else script[nscript++] = (ScriptEv){ fr, (uint8_t)(!strcmp(act, "down") ? sc : sc | 0x80) };
@@ -237,6 +249,14 @@ static int pad_pressed(int b)
     for (int k = 0; k < 3; k++)
         if (pad_btn[b][k] >= 0 && SDL_GameControllerGetButton(pad, (SDL_GameControllerButton)pad_btn[b][k])) return 1;
     return 0;
+}
+
+/* a button no control of the game uses ([pad]): free for the save states */
+static int pad_free_button(int btn)
+{
+    for (int b = 0; b < PAD_N; b++)
+        for (int k = 0; k < 3; k++) if (pad_btn[b][k] == btn) return 0;
+    return 1;
 }
 
 static void pad_set(int b, int down)
@@ -382,6 +402,7 @@ static int pad_back_free = 1;           /* Back opens the settings unless [pad] 
     .renderer = 0, .smooth = 0, .wide = 0, .side_dim = 50, .card_colors = 0, \
     .interp = 0, .upscale = 1, .up_sprites = ENG_UPSCALE_SCALENX, .up_tiles = ENG_UPSCALE_SCALENX, \
     .packs = 0, .pack_dump = 0, \
+    .rewind = 1, .rewind_seconds = 30, \
 }
 const ClientSettings cfg_defaults = CFG_DEFAULTS;
 ClientSettings cfg_now = CFG_DEFAULTS;
@@ -531,6 +552,10 @@ static void config_load(void)
             }
             if (!SDL_strcasecmp(k, "chorus")) s->chorus = atoi(v) != 0;
             if (!SDL_strcasecmp(k, "positional")) s->positional = atoi(v) != 0;
+        } else if (!SDL_strcasecmp(sect, "states")) {
+            ClientSettings *s = &cfg_now;
+            if (!SDL_strcasecmp(k, "rewind")) s->rewind = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "rewind_seconds")) s->rewind_seconds = cfg_clamp(atoi(v), 5, 120);
         } else if (!SDL_strcasecmp(sect, "music")) {
             if (!SDL_strcasecmp(k, "folder")) snprintf(music_dir, sizeof music_dir, "%s", v);
             else if (n_music_lines < 256) {     /* mapped after music.ini (music_find) */
@@ -597,6 +622,8 @@ static int cfg_keys(CfgKey *k)
     }
     CFG_PUT("sound", "chorus", "%d", s->chorus);
     CFG_PUT("sound", "positional", "%d", s->positional);
+    CFG_PUT("states", "rewind", "%d", s->rewind);
+    CFG_PUT("states", "rewind_seconds", "%d", s->rewind_seconds);
 #undef CFG_PUT
     return n;
 }
@@ -952,12 +979,9 @@ static void draw_menu(int sel)
 /* ---------------- running a game ---------------- */
 static Game *cur;
 
-static void game_frame(void);
-static const EngineHost host = { game_frame };
-
 static int start_game(Game *g)
 {
-    if (!eng_start(g->m, g->dir, &host)) return 0;
+    if (!eng_start(g->m, g->dir)) return 0;
     memset(pad_held, 0, sizeof pad_held);
     memset(key_held, 0, sizeof key_held);
     memset(sc_down, 0, sizeof sc_down);
@@ -975,11 +999,121 @@ static void menu_activate(int k)
     if (k < NGAMES && games[k].dir[0]) start_game(&games[k]);
 }
 
+/* ---------------- save states (engine/state.h) ----------------
+ * F5 saves the game to the slot, F7 loads it, F6 / F8 pick the slot (1 to 9), F3 starts the
+ * stage again (as it was at its start), Backspace held goes back in time (rewind). Gamepad:
+ * right stick click saves, left stick click loads, the left shoulder held rewinds. Slots are
+ * files in saves/ next to the ini: <game>-<slot>.state. */
+int state_slot = 1;
+static char msg[80];                    /* shown over the game for a moment */
+static Uint64 msg_until;
+static int rewinding, rewind_cli = -1;  /* --rewind 0|1 over the ini */
+static long save_at = -1;               /* --save-at F file: the state at frame F into file (tests) */
+static const char *save_at_file, *load_file;
+
+static void say(const char *fmt, const char *arg)
+{
+    snprintf(msg, sizeof msg, fmt, arg);
+    msg_until = SDL_GetPerformanceCounter() + SDL_GetPerformanceFrequency() * 2;
+}
+
+static void slot_path(char *out, size_t n)
+{
+    const char *slash = strrchr(cfg_path, '/');
+#ifdef _WIN32
+    const char *bs = strrchr(cfg_path, '\\');
+    if (!slash || (bs && bs > slash)) slash = bs;
+#endif
+    char dir[1200];
+    if (slash) snprintf(dir, sizeof dir, "%.*s/saves", (int)(slash - cfg_path), cfg_path);
+    else snprintf(dir, sizeof dir, "saves");
+    if (!dir_exists(dir)) {
+#ifdef _WIN32
+        _mkdir(dir);
+#else
+        mkdir(dir, 0755);
+#endif
+    }
+    snprintf(out, n, "%s/%s-%d.state", dir, cur ? cur->m->id : "game", state_slot);
+}
+
+/* after a load: the keys the game holds that are not held now are let go (the platform's own
+   record of them is the game's). follow = 0 (tests): the game's record is taken as it is */
+static void keys_after_load(int follow)
+{
+    const Uint8 *now = SDL_GetKeyboardState(NULL);
+    for (int c = 1; c < 128; c++) {
+        sc_down[c] = (uint8_t)eng_key_held((uint8_t)c);
+        if (!follow || !sc_down[c]) continue;
+        int held = 0;
+        for (int s = 0; s < SDL_NUM_SCANCODES && !held; s++)
+            if (now[s] && (key_map[s] ? key_map[s] : pc_scancode((SDL_Scancode)s)) == c) held = 1;
+        if (!held) game_key((uint8_t)(c | 0x80));
+    }
+    memset(pad_held, 0, sizeof pad_held);
+    for (int b = 0; b < PAD_N; b++) key_held[b] = sc_down[pad_key[b]];
+}
+
+static void state_save(void)
+{
+    char path[1300], err[160];
+    slot_path(path, sizeof path);
+    if (eng_state_save(path, err, sizeof err)) { char t[16]; snprintf(t, sizeof t, "%d", state_slot); say("State %s saved", t); }
+    else say("Not saved: %.60s", err);
+}
+
+static void state_load(void)
+{
+    char path[1300], err[160];
+    slot_path(path, sizeof path);
+    if (eng_state_load(path, err, sizeof err)) {
+        char t[16];
+        snprintf(t, sizeof t, "%d", state_slot);
+        say("State %s loaded", t);
+        keys_after_load(1);
+    } else say("Not loaded: %.60s", err);
+}
+
+static void state_restart(void)
+{
+    if (eng_state_restart()) { say("%s", "Stage started again"); keys_after_load(1); }
+    else say("%s", "No stage to start again yet");
+}
+
+static void slot_move(int d)
+{
+    state_slot = (state_slot + d + 8) % 9 + 1;
+    char t[16];
+    snprintf(t, sizeof t, "%d", state_slot);
+    say("Slot %s", t);
+}
+
+/* rewind as the settings say: a state every 6 display frames (about 12 a second), the last
+   seconds of them (the ring keeps at least one: off is a ring of one, never gone back to) */
+static void rewind_setup(void)
+{
+    int on = rewind_cli >= 0 ? rewind_cli : cfg_now.rewind;
+    eng_rewind_setup(6, on ? cfg_now.rewind_seconds * 12 : 1);
+}
+
+/* the message, over the game */
+static void msg_draw(void)
+{
+    if (!msg[0] || SDL_GetPerformanceCounter() > msg_until) return;
+    int w, h;
+    scr_output_size(&w, &h);
+    int s = h / 240 > 1 ? h / 240 : 1;
+    float x = 8.0f * s, y = 8.0f * s;
+    olay_rect(x - 2 * s, y - 2 * s, (float)(strlen(msg) * 8 + 4) * s, 20.0f * s, 0, 0, 0, 140);
+    olay_text(x, y, msg, (float)s, 255, 255, 255, 230);
+}
+
 /* ---------------- the frame loop ----------------
- * While a game runs, the machine calls game_frame() at the end of every frame, wherever the
- * game is (deep in converted C that never returns to us, too). It shows the frame, plays its
- * sound, takes input and keeps 60 frames a second; leaving the game unwinds (eng_leave).
- * While the settings are open, game_frame() keeps showing the same frame: the game waits. */
+ * While a game runs, the engine runs it a display frame at a time (eng_frame: the game keeps
+ * its own loops, on its own stack, and comes back to us at the end of every frame, wherever it
+ * is); game_frame() then shows the frame, plays its sound, takes input and keeps 60 frames a
+ * second. While the settings are open, game_frame() keeps showing the same frame: the game
+ * waits. */
 static int sel, quit;
 static long max_frames, frame;
 static const char *shot;
@@ -1009,6 +1143,10 @@ static void take_requests(void)
     case SMENU_TO_LIST: cur = NULL; break;
     case SMENU_QUIT: quit = 1; break;
     case SMENU_FULLSCREEN: set_fullscreen(cfg_now.fullscreen); break;
+    case SMENU_STATE_SAVE: if (cur) state_save(); break;
+    case SMENU_STATE_LOAD: if (cur) state_load(); break;
+    case SMENU_RESTART: if (cur) state_restart(); break;
+    case SMENU_REWIND: if (cur) rewind_setup(); break;
     default: break;
     }
 }
@@ -1055,6 +1193,9 @@ static void handle_events(void)
         case SDL_CONTROLLERDEVICEREMOVED:
             if (pad && !SDL_GameControllerGetAttached(pad)) { SDL_GameControllerClose(pad); pad = NULL; pad_open(); }
             break;
+        case SDL_CONTROLLERBUTTONUP:
+            if (ev.cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER && pad_free_button(ev.cbutton.button)) rewinding = 0;
+            break;
         case SDL_CONTROLLERAXISMOTION:
             if (smenu_is_open() && (ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX || ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY)) {
                 int v = ev.caxis.value, *st = ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX ? &stick_x : &stick_y;
@@ -1078,6 +1219,11 @@ static void handle_events(void)
                 break;
             }
             if (b == SDL_CONTROLLER_BUTTON_BACK && pad_back_free) { toggle_settings(); break; }
+            if (cur && pad_free_button(b)) {
+                if (b == SDL_CONTROLLER_BUTTON_RIGHTSTICK) { state_save(); break; }
+                if (b == SDL_CONTROLLER_BUTTON_LEFTSTICK) { state_load(); break; }
+                if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) { rewinding = cfg_now.rewind; break; }
+            }
             if (!cur) {
                 if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) sel = (sel + MENU_N - 1) % MENU_N;
                 if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) sel = (sel + 1) % MENU_N;
@@ -1110,6 +1256,15 @@ static void handle_events(void)
                 if (s == SDL_SCANCODE_ESCAPE) quit = 1;
                 break;
             }
+            if (s == SDL_SCANCODE_BACKSPACE && !key_map[s]) { rewinding = down && cfg_now.rewind; break; }
+            if (down && !ev.key.repeat && !key_map[s]) {
+                if (s == SDL_SCANCODE_F5) { state_save(); break; }
+                if (s == SDL_SCANCODE_F7) { state_load(); break; }
+                if (s == SDL_SCANCODE_F6) { slot_move(-1); break; }
+                if (s == SDL_SCANCODE_F8) { slot_move(1); break; }
+                if (s == SDL_SCANCODE_F3) { state_restart(); break; }
+            }
+            if (!key_map[s] && (s == SDL_SCANCODE_F3 || (s >= SDL_SCANCODE_F5 && s <= SDL_SCANCODE_F8))) break;
             if (ev.key.repeat) break;
             uint8_t sc = key_map[s] ? key_map[s] : pc_scancode(s);
             /* a release only for a key the game saw go down (not the Enter that closed the settings) */
@@ -1230,6 +1385,7 @@ static void present(void)
     else if (cfg_now.renderer && enhanced_picture(0)) scr_picture_scaled(wide_rgb, (320 + 2 * wide_now) * scale_now, 200 * scale_now, scale_now);
     else scr_picture(gfx_rgb, 320, 200);
     touch_draw(cur != NULL);
+    if (cur) msg_draw();
     int w, h;
     scr_output_size(&w, &h);
     smenu_draw(w, h);
@@ -1253,11 +1409,20 @@ static void game_frame(void)
         present();
         handle_events();
     }
-    if (!cur || quit) eng_leave();
+    if (!cur || quit) return;
+    long now = (long)eng_clock_frame();
     for (int i = 0; i < nscript; i++)
-        if (script[i].frame == (long)eng_clock_frame()) {
+        if (script[i].frame == now) {
             if (script[i].code == SCRIPT_MENU) toggle_settings();
-            else game_key(script[i].code);
+            else if (script[i].code >= SCRIPT_SAVE && script[i].code <= SCRIPT_BACK) {
+                int c = script[i].code;
+                script[i].frame = -1;
+                if (c == SCRIPT_SAVE) state_save();
+                if (c == SCRIPT_LOAD) state_load();
+                if (c == SCRIPT_RESTART) state_restart();
+                if (c == SCRIPT_BACK) { eng_rewind_back(); keys_after_load(1); }
+                if ((long)eng_clock_frame() != now) break;     /* another time now */
+            } else game_key(script[i].code);
         }
     pad_poll();
 }
@@ -1281,6 +1446,9 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--seq-check")) seq_check = argv[i + 1];
         if (!strcmp(argv[i], "--subframes")) subframes = atoi(argv[i + 1]);
         if (!strcmp(argv[i], "--shot-sub")) shot_sub = atoi(argv[i + 1]);
+        if (!strcmp(argv[i], "--load")) load_file = argv[i + 1];
+        if (!strcmp(argv[i], "--save-at") && i + 2 < argc) { save_at = atol(argv[i + 1]); save_at_file = argv[i + 2]; }
+        if (!strcmp(argv[i], "--rewind")) rewind_cli = atoi(argv[i + 1]) != 0;
     }
     find_games(argc, argv);
     cfg_find(ini);
@@ -1320,12 +1488,36 @@ int main(int argc, char **argv)
     next = SDL_GetPerformanceCounter();
     while (!quit) {
         if (cur) {
-            for (int i = 0; i < nscript; i++)
-                if (script[i].frame == 0) {
-                    if (script[i].code == SCRIPT_MENU) toggle_settings();
-                    else game_key(script[i].code);
+            rewind_setup();
+            if (load_file) {                /* --load: from that state on (the input before it is in it) */
+                char err[160];
+                if (!eng_state_load(load_file, err, sizeof err)) { fprintf(stderr, "%s: %s\n", load_file, err); return 1; }
+                frame = (long)eng_clock_frame();
+                keys_after_load(0);
+                load_file = NULL;
+            } else
+                for (int i = 0; i < nscript; i++)
+                    if (script[i].frame == 0) {
+                        if (script[i].code == SCRIPT_MENU) toggle_settings();
+                        else if (script[i].code < SCRIPT_SAVE) game_key(script[i].code);
+                    }
+            int back = 0;
+            while (!quit && cur) {
+                if (rewinding) {            /* back in time: a state every other frame, shown */
+                    if (!(back++ & 1) && !eng_rewind_back()) rewinding = 0;
+                    present();
+                    handle_events();
+                    continue;
                 }
-            eng_run();
+                if (back) { keys_after_load(1); back = 0; }
+                if (!eng_frame()) break;
+                game_frame();
+                if (save_at >= 0 && (long)eng_clock_frame() == save_at) {
+                    char err[160];
+                    if (!eng_state_save(save_at_file, err, sizeof err)) fprintf(stderr, "%s: %s\n", save_at_file, err);
+                }
+            }
+            eng_stop();
             cur = NULL;                 /* back to the list from the settings, quit, or the game went back to DOS */
             continue;
         }

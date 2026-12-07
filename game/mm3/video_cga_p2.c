@@ -245,6 +245,7 @@ static uint16_t cga_show_from(void)
 }
 
 static uint8_t cga_last_status;                 /* what the wait for the retrace's end read last */
+const GameVar mm3_cga_vars[] = { { &cga_last_status, sizeof cga_last_status }, { 0, 0 } };   /* (save states) */
 
 /* copy the draw page to the screen from the fine scroll, once the retrace is over: 200 rows of
    80 bytes into the two banks. Returns the draw page. */

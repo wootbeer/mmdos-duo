@@ -76,33 +76,52 @@ static void ending(void)
     mm1_wait_for_space();
 }
 
+/* the stage just played (STAGE_WILY: the ending): play's, kept across its frames, so a file
+   static (a snapshot holds it: mm1_main_vars) */
+static uint8_t played;
+const GameVar mm1_main_vars[] = { { &played, sizeof played }, { 0, 0 } };
+
 /* the game proper: the title until Space, then stage after stage. 0 after the ending or F10,
    1 on an error (or F10 on the stage select) */
 static int play(void)
 {
+    /* a run taken up again from a safe point (game/resume.h): straight to the loop it was in */
+    if (game_resume.point == MM1_AT_SELECT) goto choose;
+    if (game_resume.point == MM1_AT_PAUSE) goto pause;
+    if (game_resume.point == MM1_AT_WEAPONS) goto weapons;
+    if (game_resume.point == MM1_AT_PLAY) goto frame;
     if (!mm1_call_load_sprites(FILE_MEGA_FRM, FR_STAND, SEG_SPR_BUF, MEGA_ROOM)) return 1;
     if (!mm1_call_load_picture(FILE_TITLE_STA)) return 1;
     call_asm(A_FINISH_FRAME);
     mm1_wait_for_space();
     last_scancode = 0;
-    /* the stage just played (STAGE_WILY: the ending). The first time, whatever the title left
-       in al, as in the original (never 80h) */
-    uint8_t played = al;
+    /* the first time, whatever the title left in al, as in the original (never 80h) */
+    played = al;
     for (;;) {
         sprq_one_used = 0;
         boss_state = 0;
         if (played == STAGE_WILY) { ending(); return 0; }
+    choose:
         if (mm1_stage_choose()) return 1;           /* and the stage loaded */
+        game_event(GAME_EV_STAGE);                  /* (save states: the quick restart's start) */
         for (;;) {                                  /* a frame */
+        frame:
+            game_resume_at(MM1_AT_PLAY);
+            game_safe_point(MM1_AT_PLAY);
             if (slowdown) mm1_cpu_delay((uint32_t)slowdown * (0x2000 + 4));   /* F1/F2 */
             call_asm(V16(drv_anim_tiles));
             int r = stage_frame(&played);
             if (r == FRAME_OVER) break;
-            if (r == FRAME_ON && last_scancode == KEY_ESC) CHARGED(weapon_menu, mm1_weapon_choose());
+            if (r == FRAME_ON && last_scancode == KEY_ESC) CHARGED_AT(weapons, weapon_menu, mm1_weapon_choose());
             if (joystick_on) call_asm(A_JOYSTICK_POLL);
             if (last_scancode == KEY_F9) {          /* pause until F9 again */
                 last_scancode = 0;
-                while (last_scancode != KEY_F9) idle();
+            pause:
+                game_resume_at(MM1_AT_PAUSE);
+                while (last_scancode != KEY_F9) {
+                    game_safe_point(MM1_AT_PAUSE);
+                    idle();
+                }
                 last_scancode = 0;
             }
             if (last_scancode == KEY_F10_UP) return 0;
@@ -125,14 +144,17 @@ static void bios_video_mode(uint8_t mode)
    driver, M the driver's memory, or a load error (O, R, V) with two characters after it */
 void mm1_main(void)
 {
+    int flags = 0;
+    if (game_resume.point) goto resume;             /* a run taken up again (game/resume.h) */
     call_asm(A_KEYBOARD_INSTALL);
     ax = SEG_DATA0; ds = ax;
-    int flags = mm1_setup_run();
+    flags = mm1_setup_run();
     if (flags >= 0) {                               /* not Esc */
         if (!init_video((uint8_t)flags)) exit_code = 'A';
         else {
             if (joystick_on) call_asm(A_JOYSTICK_CENTER);
             if (sound_on) call_asm(A_PIT_INSTALL);
+        resume:
             if (!play()) exit_code = EXIT_PLAYER;
             if (sound_on) call_asm(A_PIT_RESTORE);
         }

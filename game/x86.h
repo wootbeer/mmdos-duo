@@ -112,6 +112,9 @@ void call_far(uint16_t seg, uint16_t off, int pushf);
    tools/c_calls.py does not count what is inside as a direct call (the callee charges itself). */
 void lift_charge(void (*w)(void), int after);
 #define CHARGED(w, call) do { lift_charge(w, 0); call; lift_charge(w, 1); } while (0)
+/* the same with a label before the call: a run taken up again from a safe point inside the call
+   (game/resume.h) jumps to it, the charge before already made */
+#define CHARGED_AT(label, w, call) do { lift_charge(w, 0); label: call; lift_charge(w, 1); } while (0)
 /* leave by jumping to seg:off (a far jmp to an old interrupt handler); the routine's own return is skipped */
 void jmp_far(uint16_t seg, uint16_t off);
 /* time passes as if n instructions ran (only matters where the hardware is timed by the CPU).

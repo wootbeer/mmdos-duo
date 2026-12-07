@@ -13,6 +13,7 @@
  * lost track of) makes eng_scene_picture return 0: the caller shows the Original picture. */
 #ifndef ENG_SCENE_H
 #define ENG_SCENE_H
+#include <stddef.h>
 #include <stdint.h>
 #include "../game/shared/vtap.h"
 
@@ -38,6 +39,10 @@ typedef struct EngVideoOps {
 extern const EngVideoOps mm1_video_ops, mm3_video_ops;   /* game/mm1/context.c, game/mm3/context.c */
 
 void eng_scene_reset(const EngVideoOps *ops);
+/* save states: the scene as bytes (malloc'd, *n long; NULL: no memory), and back (0: not a
+   scene of this build). The scaled images are made again as they are needed */
+uint8_t *eng_scene_save(size_t *n);
+int eng_scene_load(const uint8_t *p, size_t n);
 void eng_scene_tap(const VtEvent *e);
 /* at each display frame, before drawing: if a new frame was shown since the last call, the one
    before it becomes the frame EngSceneView.behind draws toward (else both are this one) */

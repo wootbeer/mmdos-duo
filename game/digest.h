@@ -31,4 +31,13 @@ uint64_t mm3_state_digest(void);
 /* called at the end of each game frame (mm1_frame_end, MM3's frame_finish) when set */
 extern void (*mm1_frame_hook)(void);
 extern void (*mm3_frame_hook)(void);
+
+/* save states (game/resume.h): each game's C statics a snapshot holds besides the machine
+   (lists of GameVar, NULL at the end; in context.c), and its main, which a run taken up again
+   from a safe point starts in */
+#include "resume.h"
+extern const GameVar *const mm1_saved_vars[];
+extern const GameVar *const mm3_saved_vars[];
+void mm1_main(void);
+void mm3_main(void);
 #endif

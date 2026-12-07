@@ -14,6 +14,17 @@
 #define MM1_MENUS_H
 #include "stage_play.h"
 #include "files.h"
+#include "../resume.h"
+
+/* the safe points (game/resume.h): a run can start again from each (mm1_main with
+   game_resume.point set) */
+enum {
+    MM1_AT_PLAY = 1,                    /* play: the top of a frame of a stage */
+    MM1_AT_PAUSE,                       /* play: paused, waiting for F9 */
+    MM1_AT_WEAPONS,                     /* mm1_weapon_choose: waiting for a key */
+    MM1_AT_SELECT,                      /* mm1_stage_choose: waiting for a move or a choice */
+};
+extern const GameVar mm1_main_vars[];   /* main_loop.c's statics a snapshot holds */
 
 /* keyboard scancodes as last_scancode holds them: make codes, and release codes (80h set) */
 enum {

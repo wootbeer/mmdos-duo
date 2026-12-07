@@ -169,3 +169,13 @@ void spk_take(long long n, float *wave, float *note)
     *wave = (float)spk_acc;
     *note = n >= 0 ? spk_freq[i] : 0;
 }
+
+/* the square's state, for save states (aud_vars, mixer.c) */
+const GameVar aud_spk_vars[] = {
+    { &eng_audio_changes, sizeof eng_audio_changes }, { spk_ev, sizeof spk_ev }, { &spk_nev, sizeof spk_nev },
+    { spk_diff, sizeof spk_diff }, { spk_freq, sizeof spk_freq }, { &spk_base_us, sizeof spk_base_us },
+    { &spk_cur, sizeof spk_cur }, { &spk_out, sizeof spk_out }, { &spk_acc, sizeof spk_acc },
+    { &spk_on, sizeof spk_on }, { &spk_div, sizeof spk_div }, { &spk_sign, sizeof spk_sign },
+    { &spk_gain, sizeof spk_gain }, { &spk_halfpos, sizeof spk_halfpos }, { &spk_level, sizeof spk_level },
+    { 0, 0 },
+};

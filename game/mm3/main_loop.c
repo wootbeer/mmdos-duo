@@ -49,10 +49,19 @@ static void main_slow_down(void)
 /* F9: pause until F9 is let go and then any key; "PAUSE" on the screen meanwhile */
 static void main_pause(void)
 {
-    while (last_scancode != RELEASED(SC_F9)) idle();
+    if (game_resume_at(MM3_AT_PAUSED)) goto paused;
+    game_resume_at(MM3_AT_PAUSE);
+    while (last_scancode != RELEASED(SC_F9)) {
+        game_safe_point(MM3_AT_PAUSE);
+        idle();
+    }
     put_message(MSG_PAUSE);
     last_scancode = 0;
-    while (last_scancode == 0) idle();
+paused:
+    while (last_scancode == 0) {
+        game_safe_point(MM3_AT_PAUSED);
+        idle();
+    }
     last_scancode = 0;
 }
 
@@ -108,7 +117,12 @@ static int main_boss_beaten(void)
    the ending after Wily) */
 static void main_play_stage(void)
 {
+    /* a run taken up again from a safe point (game/resume.h) */
+    if (game_resume.point == MM3_AT_WEAPONS) goto weapons;
+    if (game_resume.point == MM3_AT_PAUSE || game_resume.point == MM3_AT_PAUSED) goto pause;
+    game_resume_at(MM3_AT_PLAY);
     for (;;) {
+        game_safe_point(MM3_AT_PLAY);
         main_slow_down();
         call_asm(drv_entry(DRV_ANIMATE_TILES));
         if (player_status & STATUS_DYING) {
@@ -140,11 +154,17 @@ static void main_play_stage(void)
                 call_asm(FIRE_BUTTON);
                 call_asm(SHOTS_UPDATE);
                 objects_frame_end();
-                if (last_scancode == SC_ESC) weapon_menu_run();
+                if (last_scancode == SC_ESC) {
+                weapons:
+                    weapon_menu_run();
+                }
             }
         }
         if (joystick_on) call_asm(JOY_POLL);
-        if (last_scancode == SC_F9) main_pause();
+        if (last_scancode == SC_F9) {
+        pause:
+            main_pause();
+        }
         if (last_scancode == RELEASED(SC_F10) && quit_asked()) {
             quit_code = QUIT_NORMAL;
             game_quit();
@@ -159,6 +179,9 @@ static void main_play_stage(void)
    (each until Space), then stage select and stage, over and over */
 void mm3_main(void)
 {
+    /* a run taken up again from a safe point (game/resume.h): straight to the loop it was in */
+    if (game_resume.point == MM3_AT_SELECT) goto select;
+    if (game_resume.point) goto play;
     ax = cpu.s[CS];
     ds = ax;
     saved_sp = sp;
@@ -181,7 +204,10 @@ void mm3_main(void)
     for (;;) {
         spr_top_used = 0;
         boss_phase = 0;
+    select:
         if (stage_choose()) game_quit();    /* F10 */
+        game_event(GAME_EV_STAGE);          /* (save states: the quick restart's start) */
+    play:
         main_play_stage();
     }
 }

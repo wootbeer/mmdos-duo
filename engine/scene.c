@@ -144,6 +144,68 @@ void eng_scene_reset(const EngVideoOps *ops)
     S.st.first_mismatch = -1;
 }
 
+/* ---------------- save states ----------------
+   The scene struct as it is, its pointers left out (the video ops are the game's, the scaled
+   images are made again), then each sprite image: its slot and pixels; the latch */
+uint8_t *eng_scene_save(size_t *n)
+{
+    size_t size = sizeof S + sizeof L + 4;
+    for (int i = 0; i < SC_SPRS; i++) if (S.spr[i].pix) size += 4 + (size_t)S.spr[i].w * S.spr[i].h;
+    uint8_t *out = (uint8_t *)malloc(size), *o = out;
+    if (!out) return NULL;
+    memcpy(o, &S, sizeof S);
+    o += sizeof S;
+    memcpy(o, &L, sizeof L);
+    o += sizeof L;
+    uint32_t nspr = 0;
+    uint8_t *count = o;
+    o += 4;
+    for (int i = 0; i < SC_SPRS; i++) {
+        const Spr *s = &S.spr[i];
+        if (!s->pix) continue;
+        uint32_t slot = (uint32_t)i;
+        memcpy(o, &slot, 4);
+        o += 4;
+        memcpy(o, s->pix, (size_t)s->w * s->h);
+        o += (size_t)s->w * s->h;
+        nspr++;
+    }
+    memcpy(count, &nspr, 4);
+    *n = (size_t)(o - out);
+    return out;
+}
+
+int eng_scene_load(const uint8_t *p, size_t n)
+{
+    if (n < sizeof S + sizeof L + 4) return 0;
+    const EngVideoOps *ops = S.ops;
+    eng_scene_reset(ops);                       /* frees what there is */
+    memcpy(&S, p, sizeof S);
+    memcpy(&L, p + sizeof S, sizeof L);
+    S.ops = ops;
+    for (int i = 0; i < SC_SPRS; i++) { S.spr[i].pix = NULL; S.spr[i].sc = NULL; S.spr[i].sc_n = 0; }
+    for (int i = 0; i < 256; i++) { S.tile_sc[i] = NULL; S.tile_sc_n[i] = 0; }
+    const uint8_t *q = p + sizeof S + sizeof L, *end = p + n;
+    uint32_t nspr;
+    memcpy(&nspr, q, 4);
+    q += 4;
+    for (uint32_t k = 0; k < nspr; k++) {
+        uint32_t slot;
+        if (end - q < 4) return 0;
+        memcpy(&slot, q, 4);
+        q += 4;
+        if (slot >= SC_SPRS) return 0;
+        Spr *s = &S.spr[slot];
+        size_t len = (size_t)s->w * s->h;
+        if ((size_t)(end - q) < len || !(s->pix = (uint8_t *)malloc(len ? len : 1))) return 0;
+        memcpy(s->pix, q, len);
+        q += len;
+    }
+    /* sprites without their image (none should be) are dropped */
+    for (int i = 0; i < SC_SPRS; i++) if (!S.spr[i].pix && S.spr[i].key) memset(&S.spr[i], 0, sizeof S.spr[i]);
+    return 1;
+}
+
 int eng_scene_card(void) { return S.card; }
 
 /* a page offset to its cell; 0 if not at a tile's top left in the grid */

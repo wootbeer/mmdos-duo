@@ -6,7 +6,7 @@ routines themselves), are searched for the names of converted routines. Used by 
 Plain C (docs/CONVERTING.md): a routine whose marker says plain=f (// @lift BBDD near plain=move_obj_x)
 has its work in the plain function f, and the @lift function is a wrapper around it. A call of f
 from anywhere but that wrapper counts as a call of the routine. What is inside CHARGED(...) is not
-a direct call: the routine charges its own time there, as with call_asm.
+a direct call: the routine charges its own time there, as with call_asm (CHARGED_AT too).
 """
 import glob, os, re
 
@@ -19,7 +19,7 @@ def strip(src):
     src = re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
                  lambda m: ' ' if m.group(0)[0] in '/' else '0', src, flags=re.S)
     out, i = [], 0
-    for m in re.finditer(r'\bCHARGED\s*\(', src):
+    for m in re.finditer(r'\bCHARGED(?:_AT)?\s*\(', src):
         if m.start() < i:
             continue
         j, d = m.end(), 1

@@ -19,6 +19,7 @@ static double pit_period_us(int ch) { return (M.pit_div[ch] ? M.pit_div[ch] : 65
 static void irq(int n) { M.pic_irr |= 1 << n; }
 static uint64_t irqs_taken;
 uint64_t eng_clock_irqs(void) { return irqs_taken; }
+const GameVar eng_clock_vars[] = { { &irqs_taken, sizeof irqs_taken }, { 0, 0 } };
 static void (*on_frame)(void);
 void eng_clock_on_frame(void (*fn)(void)) { on_frame = fn; }
 

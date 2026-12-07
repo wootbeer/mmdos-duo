@@ -2,6 +2,7 @@
 #ifndef LIFT_H
 #define LIFT_H
 #include <stdint.h>
+#include "resume.h"
 
 /* a converted routine, and how it returns */
 enum { RET_NEAR, RET_FAR, RET_IRET };
@@ -24,6 +25,9 @@ void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, i
 void lift_on_exit(jmp_buf *j);
 /* the game has loaded this overlay (e.g. "SONIC"): its converted routines are used from now on */
 void lift_overlay(const char *name);
+const char *lift_overlay_now(void);     /* the overlay loaded now ("" none) */
+/* what a snapshot holds of the dispatch (save states, engine/state.c): the overlay, a jump */
+extern const GameVar lift_vars[];
 /* run a converted routine found by its address, as the rig would: with its time (ovl_call) */
 void lift_call(const Lifted *l);
 #endif

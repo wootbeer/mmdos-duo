@@ -253,3 +253,8 @@ void seq_reset(void)
     if (chk.on) memset(&chk.model, 0, sizeof chk.model);
     voices_reset();
 }
+
+/* the sequencer's state, for save states (aud_vars, mixer.c; not the self-check's) */
+const GameVar aud_seq_vars[] = {
+    { seq_v, sizeof seq_v }, { &seq_clock, sizeof seq_clock }, { &seq_last, sizeof seq_last }, { 0, 0 },
+};

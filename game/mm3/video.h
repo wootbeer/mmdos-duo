@@ -14,6 +14,7 @@
 #ifndef MM3_VIDEO_H
 #define MM3_VIDEO_H
 #include "mm3.h"
+#include "../resume.h"
 
 /* ---- the screen: 593C-597B ---- */
 GAME_VIEW_BEGIN
@@ -340,4 +341,5 @@ int cga_mode_setup(void);               /* cga_setup.c */
 /* the routines other files call */
 void ega_anim_tile(void);
 void cga_setup(void);
+extern const GameVar mm3_cga_vars[];     /* video_cga_p2.c: its statics (save states) */
 #endif

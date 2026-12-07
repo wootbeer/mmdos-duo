@@ -105,6 +105,12 @@ int eng_music_playing(void);
 /* the track playing, for the log: its file name or "" */
 const char *eng_music_now(void);
 
+/* ---- save states ---- */
+/* the sound's state (lists of GameVar, game/resume.h; NULL at the end): the square, the options,
+   the sequencer and its voices; not the custom music, which plays on (or starts as the screen
+   says) after a load */
+extern const struct GameVar *const eng_audio_vars[];
+
 /* ---- WAV output (wav_out.c) ---- */
 typedef struct { FILE *f; long bytes; } EngWav;
 int eng_wav_open(EngWav *w, const char *path);

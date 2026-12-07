@@ -58,6 +58,8 @@ static void do_return(int how)
 }
 
 static int jumped;                /* the routine left with jmp_far */
+const GameVar lift_vars[] = { { overlay, sizeof overlay }, { &jumped, sizeof jumped }, { 0, 0 } };
+const char *lift_overlay_now(void) { return overlay; }
 
 static void poll_interrupts(void);
 

@@ -19,4 +19,9 @@ void eng_files_close(int handle);
 /* every handle's position (-1: not open), for snapshots (engine/image.c) */
 void eng_files_tell(long pos[ENG_FILES]);
 void eng_files_seek(const long pos[ENG_FILES]);
+/* for save states: the name and mode a handle was opened with (NULL: not open); close them all;
+   open dosname again as handle h */
+const char *eng_files_name(int handle, const char **mode);
+void eng_files_close_all(void);
+int eng_files_reopen(int handle, const char *dosname, const char *mode);
 #endif

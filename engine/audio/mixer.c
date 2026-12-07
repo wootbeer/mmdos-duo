@@ -72,3 +72,8 @@ int eng_audio_render(double now_us, int16_t *out, int max)
     }
     return n < 0 ? 0 : n;
 }
+
+/* everything the sound keeps from one frame to the next but the music (a track plays on, or
+   starts as the screen says), for save states (engine/state.c) */
+static const GameVar aud_mix_vars[] = { { &mix_duck, sizeof mix_duck }, { 0, 0 } };
+const GameVar *const eng_audio_vars[] = { aud_spk_vars, aud_fx_vars, aud_seq_vars, aud_voice_vars, aud_mix_vars, NULL };

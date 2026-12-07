@@ -42,6 +42,7 @@ int eng_file_find(const char *dir, const char *dosname, char *path, size_t n)
 /* ---------------- the open files ---------------- */
 static char files_dir[512];
 static FILE *files[ENG_FILES];
+static char files_name[ENG_FILES][64], files_mode[ENG_FILES][4];    /* as opened (snapshots) */
 
 void eng_files_dir(const char *dir) { snprintf(files_dir, sizeof files_dir, "%s", dir); }
 
@@ -54,7 +55,32 @@ int eng_files_open(const char *dosname, const char *mode)
     if (!f) return -1;
     for (i = 5; i < ENG_FILES - 1 && files[i]; i++) ;
     files[i] = f;
+    snprintf(files_name[i], sizeof files_name[i], "%s", dosname);
+    snprintf(files_mode[i], sizeof files_mode[i], "%s", mode);
     return i;
+}
+
+const char *eng_files_name(int h, const char **mode)
+{
+    if (h < 0 || h >= ENG_FILES || !files[h]) return NULL;
+    if (mode) *mode = files_mode[h];
+    return files_name[h];
+}
+
+void eng_files_close_all(void)
+{
+    for (int i = 0; i < ENG_FILES; i++) eng_files_close(i);
+}
+
+int eng_files_reopen(int h, const char *dosname, const char *mode)
+{
+    char path[1024];
+    if (h < 0 || h >= ENG_FILES || !eng_file_find(files_dir, dosname, path, sizeof path)) return 0;
+    eng_files_close(h);
+    if (!(files[h] = fopen(path, mode))) return 0;
+    snprintf(files_name[h], sizeof files_name[h], "%s", dosname);
+    snprintf(files_mode[h], sizeof files_mode[h], "%s", mode);
+    return 1;
 }
 
 FILE *eng_files_get(int h) { return h >= 0 && h < ENG_FILES ? files[h] : NULL; }
