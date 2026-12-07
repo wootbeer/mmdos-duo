@@ -29,7 +29,9 @@ static const char *const smenu_onoff[] = { "Off", "On" };
 static const char *const smenu_aspect[] = { "4:3", "Square pixels" };
 static const char *const smenu_jingles[] = { "Play", "Mute under music" };
 static const char *const smenu_path[] = { "Original", "Enhanced" };
-static const char *const smenu_wide[] = { "Off", "Dimmed sides" };
+/* Widescreen: Wide changes play (labelled so); where it falls back (boss rooms) it says so */
+static const char *smenu_wide[WIDE_COUNT] = { "Off", "Dimmed sides", "Wide (changes play)" };
+static const char *const smenu_hud[] = { "Default", "Edge" };
 static const char *const smenu_colors[] = { "The card's", "EGA" };
 static float smenu_x, smenu_y, smenu_w, smenu_row, smenu_val_x;     /* where it was last drawn */
 
@@ -83,7 +85,11 @@ static void smenu_build(void)
         /* the Enhanced picture (engine/scene.c): view only, the game plays the same */
         smenu_choice("Renderer", &cfg_now.renderer, smenu_path, 2);
         smenu_choice("Smooth scrolling", &cfg_now.smooth, smenu_onoff, 2);
-        smenu_choice("Widescreen", &cfg_now.wide, smenu_wide, 2);
+        smenu_wide[WIDE_PLAY] = !cfg_now.renderer ? "Wide (needs Enhanced)"
+                              : smenu_in_game && eng_view_extra_want() > 0 && eng_view_extra_now() == 0 ? "Wide (dimmed here)"
+                              : "Wide (changes play)";
+        smenu_choice("Widescreen", &cfg_now.wide, (const char *const *)smenu_wide, WIDE_COUNT);
+        smenu_choice("HUD", &cfg_now.hud_edge, smenu_hud, 2);
         smenu_number("Sides", &cfg_now.side_dim, 0, 10, 11, "%");
         smenu_choice("Colors", &cfg_now.card_colors, smenu_colors, 2);
         smenu_choice("Interpolation", &cfg_now.interp, smenu_onoff, 2);

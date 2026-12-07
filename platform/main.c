@@ -195,12 +195,17 @@ static uint8_t pc_scancode(SDL_Scancode s)
 /* ---------------- test scripts: "<frame> down|up|tap <key>" ----------------
  * a key by name or as its scancode (0x43: F9); key "menu" opens (or closes) the settings at that
  * frame, whatever the action; "<frame> host save|load|restart|back" does what F5, F7, F3 and a
- * step of rewind do (once each: the frame can come again after it) */
+ * step of rewind do (once each: the frame can come again after it). "<frame> poke|pokew <offset>
+ * <value>" (hex, the data segment) only with --pokes, as the rig does them */
 typedef struct { long frame; uint8_t code; } ScriptEv;
 #define SCRIPT_MENU 0xFF
 enum { SCRIPT_SAVE = 0xF0, SCRIPT_LOAD, SCRIPT_RESTART, SCRIPT_BACK };
 static ScriptEv script[1024];
 static int nscript;
+typedef struct { long frame; uint16_t off, val; int word; } ScriptPoke;
+static ScriptPoke pokes[256];
+static int npokes, pokes_on;
+static int fast;                        /* --fast (tests): no waiting for the next frame's time */
 
 static void load_script(const char *path)
 {
@@ -214,6 +219,12 @@ static void load_script(const char *path)
     while (fgets(line, sizeof line, f) && nscript < 1020) {
         long fr; char act[16], key[32];
         if (line[0] == '#' || sscanf(line, "%ld %15s %31s", &fr, act, key) != 3) continue;
+        unsigned po, pv;
+        if (!strncmp(act, "poke", 4) && sscanf(line, "%ld %15s %x %x", &fr, act, &po, &pv) == 4) {
+            if (npokes < (int)(sizeof pokes / sizeof pokes[0]))
+                pokes[npokes++] = (ScriptPoke){ fr, (uint16_t)po, (uint16_t)pv, !strcmp(act, "pokew") };
+            continue;
+        }
         int sc = 0;
         for (int i = 0; names[i].name; i++) if (!strcmp(names[i].name, key)) sc = names[i].sc;
         if (key[0] == '0' && key[1] == 'x') sc = (int)strtol(key + 2, NULL, 16) & 0x7F;  /* any scancode */
@@ -346,8 +357,12 @@ static void pad_open(void)
  *   renderer = original   enhanced = the picture rebuilt from the game's tiles and sprites
  *                     (engine/scene.c; screens it cannot rebuild stay Original). With it:
  *   smooth = 0        1 = the camera and the sprites at 1-pixel steps
- *   widescreen = 0    1 = 16:9, the map drawn beyond the original view at the sides
+ *   widescreen = 0    1 = 16:9, the map drawn beyond the original view at the sides (dimmed);
+ *                     2 = Wide: the play area as wide (enemies wake, shots go and things
+ *                     count as on the screen at the wider edges): changes play. Boss rooms
+ *                     keep the original range (dimmed sides there)
  *   side_dim = 50     the sides' brightness, percent (0 to 100)
+ *   hud = default     edge = the energy bars at the widescreen's edge
  *   card_colors = own own = the colours of the card the game runs on, ega = EGA's
  *   interpolate = 0   1 = drawn at the monitor's refresh (vsync), the camera and the sprites
  *                     between the game's last two frames (needs a display over 60 Hz)
@@ -399,7 +414,7 @@ static int pad_back_free = 1;           /* Back opens the settings unless [pad] 
     .enhanced = 0, .channels = 1, .instruments = 0, \
     .inst = { ENG_INST_PULSE25, ENG_INST_SQUARE, ENG_INST_SQUARE, ENG_INST_TRIANGLE, ENG_INST_PULSE12, ENG_INST_SOFT }, \
     .chorus = 0, .positional = 0, \
-    .renderer = 0, .smooth = 0, .wide = 0, .side_dim = 50, .card_colors = 0, \
+    .renderer = 0, .smooth = 0, .wide = WIDE_OFF, .hud_edge = 0, .side_dim = 50, .card_colors = 0, \
     .interp = 0, .upscale = 1, .up_sprites = ENG_UPSCALE_SCALENX, .up_tiles = ENG_UPSCALE_SCALENX, \
     .packs = 0, .pack_dump = 0, \
     .rewind = 1, .rewind_seconds = 30, \
@@ -512,7 +527,9 @@ static void config_load(void)
             if (!SDL_strcasecmp(k, "opengl")) s->opengl = atoi(v) != 0;
             if (!SDL_strcasecmp(k, "renderer")) s->renderer = !SDL_strcasecmp(v, "enhanced");
             if (!SDL_strcasecmp(k, "smooth")) s->smooth = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "widescreen")) s->wide = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "widescreen"))
+                s->wide = !SDL_strcasecmp(v, "wide") ? WIDE_PLAY : !SDL_strcasecmp(v, "dimmed") ? WIDE_DIMMED : cfg_clamp(atoi(v), 0, WIDE_COUNT - 1);
+            if (!SDL_strcasecmp(k, "hud")) s->hud_edge = !SDL_strcasecmp(v, "edge");
             if (!SDL_strcasecmp(k, "side_dim")) s->side_dim = cfg_clamp(atoi(v), 0, 100);
             if (!SDL_strcasecmp(k, "card_colors")) s->card_colors = !SDL_strcasecmp(v, "ega");
             if (!SDL_strcasecmp(k, "interpolate")) s->interp = atoi(v) != 0;
@@ -588,6 +605,7 @@ static int cfg_keys(CfgKey *k)
     CFG_PUT("video", "renderer", "%s", s->renderer ? "enhanced" : "original");
     CFG_PUT("video", "smooth", "%d", s->smooth);
     CFG_PUT("video", "widescreen", "%d", s->wide);
+    CFG_PUT("video", "hud", "%s", s->hud_edge ? "edge" : "default");
     CFG_PUT("video", "side_dim", "%d", s->side_dim);
     CFG_PUT("video", "card_colors", "%s", s->card_colors ? "ega" : "own");
     CFG_PUT("video", "interpolate", "%d", s->interp);
@@ -979,8 +997,16 @@ static void draw_menu(int sel)
 /* ---------------- running a game ---------------- */
 static Game *cur;
 
+/* Widescreen "Wide" (changes play): the play area as wide as the picture's sides, with the
+   Enhanced picture (the game takes it at its next safe point; engine.h) */
+static void view_extra_sync(void)
+{
+    eng_set_view_extra(cfg_now.renderer && cfg_now.wide == WIDE_PLAY ? scr_wide_sides() : 0);
+}
+
 static int start_game(Game *g)
 {
+    view_extra_sync();
     if (!eng_start(g->m, g->dir)) return 0;
     memset(pad_held, 0, sizeof pad_held);
     memset(key_held, 0, sizeof key_held);
@@ -1066,10 +1092,14 @@ static void state_load(void)
 {
     char path[1300], err[160];
     slot_path(path, sizeof path);
+    view_extra_sync();
     if (eng_state_load(path, err, sizeof err)) {
         char t[16];
         snprintf(t, sizeof t, "%d", state_slot);
-        say("State %s loaded", t);
+        /* a state of the other Widescreen mode plays on in the mode set now (engine/state.h) */
+        if ((eng_state_view_extra() > 0) != (eng_view_extra_want() > 0))
+            say(eng_state_view_extra() > 0 ? "State %s loaded (taken with Wide: plays on as set now)" : "State %s loaded (taken without Wide: plays on as set now)", t);
+        else say("State %s loaded", t);
         keys_after_load(1);
     } else say("Not loaded: %.60s", err);
 }
@@ -1325,7 +1355,9 @@ static int enhanced_picture(double behind)
     memset(&v, 0, sizeof v);
     v.smooth = cfg_now.smooth;
     v.wide = cfg_now.wide ? scr_wide_sides() : 0;
-    v.dim = cfg_now.side_dim;
+    /* Wide: the sides are play area, not dimmed (but where it falls back: a boss room) */
+    v.dim = cfg_now.wide == WIDE_PLAY && eng_view_extra_now() > 0 ? 100 : cfg_now.side_dim;
+    v.hud_edge = cfg_now.hud_edge;
     v.look = cfg_now.card_colors ? VT_CARD_EGA : -1;
     v.scale = cfg_clamp(cfg_now.upscale, 1, ENG_UPSCALE_MAX);
     v.filter_sprites = cfg_now.up_sprites;
@@ -1395,7 +1427,7 @@ static void present(void)
     /* 60 frames a second whatever the display does */
     next += freq / 60;
     Uint64 now = SDL_GetPerformanceCounter();
-    if (now < next) SDL_Delay((Uint32)((next - now) * 1000 / freq));
+    if (now < next && !fast) SDL_Delay((Uint32)((next - now) * 1000 / freq));
     else if (now - next > freq / 4) next = now;
 }
 
@@ -1424,6 +1456,8 @@ static void game_frame(void)
                 if ((long)eng_clock_frame() != now) break;     /* another time now */
             } else game_key(script[i].code);
         }
+    if (pokes_on && (long)eng_clock_frame() == now)
+        for (int i = 0; i < npokes; i++) if (pokes[i].frame == now) eng_poke(pokes[i].off, pokes[i].val, pokes[i].word);
     pad_poll();
 }
 
@@ -1471,6 +1505,8 @@ int main(int argc, char **argv)
 #endif
 
     for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--touch")) touch_on = 1;
+    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--pokes")) pokes_on = 1;
+    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--fast")) fast = 1;
     for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--selfcheck")) selfcheck = 1;
     for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--selfcheck-hd")) { selfcheck = 1; eng_scene_force_hd = 1; }
     for (int k = 0; k < NGAMES; k++) if (games[k].dir[0]) { sel = k; break; }
@@ -1489,6 +1525,7 @@ int main(int argc, char **argv)
     while (!quit) {
         if (cur) {
             rewind_setup();
+            view_extra_sync();
             if (load_file) {                /* --load: from that state on (the input before it is in it) */
                 char err[160];
                 if (!eng_state_load(load_file, err, sizeof err)) { fprintf(stderr, "%s: %s\n", load_file, err); return 1; }
@@ -1510,6 +1547,7 @@ int main(int argc, char **argv)
                     continue;
                 }
                 if (back) { keys_after_load(1); back = 0; }
+                view_extra_sync();
                 if (!eng_frame()) break;
                 game_frame();
                 if (save_at >= 0 && (long)eng_clock_frame() == save_at) {

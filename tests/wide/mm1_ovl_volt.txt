@@ -1,0 +1,210 @@
+# Widescreen "Wide" (docs/ENGINE.md, Phase 5): a copy of tests/mm1_ovl_volt.txt, run with renderer = enhanced,
+# widescreen = 2 and --pokes (tools/wide.py). Play differs from the original's, so its traces are its own.
+# Voltman's stage (VOLT.BIN) through its events (overlay tests). The setup screen with the N, D
+# cheat (invincible), the intro taken as beaten (bosses_beaten 1213h = 40h), Voltman picked,
+# lives 1211h = 5. Right along the top, firing and jumping (the flier, the walkers, the first
+# swingers' door). Then the player is moved (pokes of his x 0A17h, y 0A19h) onto the runner's
+# door and dies (Esc, F10, P): the restart there; left along that corridor. Moved onto the four
+# droppers' doors, the lower swingers', the two right-facing droppers', the tiles that come and
+# go and the lower part's door; a death: the restart in the lower part, left along the bottom.
+# Moved before the first gate: through it and the boss's gate; a death (the restart at the gate),
+# the boss's gate again and Voltman beaten with Sonic (1215h = 1, 1217h kept full).
+30 tap right
+42 tap right
+54 tap n
+66 tap d
+78 tap down
+90 tap down
+102 tap right
+114 tap down
+126 tap down
+138 tap right
+150 tap down
+162 tap enter
+200 poke 1213 40
+600 tap space
+800 tap enter
+900 poke 1211 5
+1000 down right
+1000 tap space
+1010 tap j
+1020 tap space
+1040 tap space
+1055 tap j
+1060 tap space
+1080 tap space
+1100 tap space
+1100 tap j
+1120 tap space
+1140 tap space
+1145 tap j
+1160 tap space
+1180 tap space
+1190 tap j
+1200 tap space
+1220 tap space
+1235 tap j
+1240 tap space
+1260 tap space
+1280 tap space
+1280 tap j
+1300 tap space
+1320 tap space
+1325 tap j
+1350 up right
+1360 pokew 0a17 0da0
+1360 pokew 0a19 01c3
+1420 tap esc
+1460 tap f10
+1490 tap p
+1600 down left
+1600 tap space
+1615 tap space
+1620 tap j
+1630 tap space
+1645 tap space
+1660 tap space
+1660 tap j
+1675 tap space
+1690 tap space
+1700 tap j
+1705 tap space
+1720 tap space
+1735 tap space
+1740 tap j
+1750 tap space
+1765 tap space
+1780 tap space
+1780 tap j
+1795 tap space
+1810 tap space
+1820 tap j
+1825 tap space
+1840 tap space
+1855 tap space
+1860 tap j
+1870 tap space
+1885 tap space
+1900 tap j
+1900 up left
+1900 pokew 0a17 08e0
+1900 pokew 0a19 0263
+1960 pokew 0a17 09b0
+1960 pokew 0a19 0263
+2020 pokew 0a17 0b40
+2020 pokew 0a19 0263
+2080 pokew 0a17 0c10
+2080 pokew 0a19 0263
+2150 pokew 0a17 0dc0
+2150 pokew 0a19 02f3
+2210 pokew 0a17 0c70
+2210 pokew 0a19 02e3
+2270 pokew 0a17 0a10
+2270 pokew 0a19 02e3
+2330 pokew 0a17 0970
+2330 pokew 0a19 03a3
+2400 pokew 0a17 0e00
+2400 pokew 0a19 0403
+2460 tap esc
+2500 tap f10
+2530 tap p
+2650 down left
+2650 tap space
+2665 tap space
+2670 tap j
+2680 tap space
+2695 tap space
+2710 tap space
+2710 tap j
+2725 tap space
+2740 tap space
+2750 tap j
+2755 tap space
+2770 tap space
+2785 tap space
+2790 tap j
+2800 tap space
+2815 tap space
+2830 tap space
+2830 tap j
+2845 tap space
+2860 tap space
+2870 tap j
+2875 tap space
+2890 tap space
+2905 tap space
+2910 tap j
+2920 tap space
+2935 tap space
+2950 tap j
+2950 up left
+2960 pokew 0a17 0388
+2960 pokew 0a19 0323
+2970 down right
+3200 up right
+3260 tap esc
+3300 tap f10
+3330 tap p
+3500 down right
+3620 up right
+3620 pokew 1215 1
+3620 poke 1217 20
+3630 down left
+3660 up left
+3665 tap right
+3680 tap space
+3695 tap space
+3710 tap space
+3720 poke 1217 20
+3725 tap space
+3740 tap space
+3755 tap space
+3770 tap space
+3785 tap space
+3800 tap space
+3815 tap space
+3820 poke 1217 20
+3830 tap space
+3845 tap space
+3860 tap space
+3875 tap space
+3890 tap space
+3905 tap space
+3920 poke 1217 20
+3920 tap space
+3935 tap space
+3950 tap space
+3965 tap space
+3980 tap space
+3995 tap space
+4010 tap space
+4020 poke 1217 20
+4025 tap space
+4040 tap space
+4055 tap space
+4070 tap space
+4085 tap space
+4100 tap space
+4115 tap space
+4120 poke 1217 20
+4130 tap space
+4145 tap space
+4160 tap space
+4175 tap space
+4190 tap space
+4205 tap space
+4220 poke 1217 20
+4220 tap space
+4235 tap space
+4250 tap space
+4265 tap space
+4280 tap space
+4295 tap space
+4310 tap space
+4320 poke 1217 20
+4325 tap space
+4340 tap space
+4355 tap space
+4370 tap space
+4385 tap space
+4700 tap space
