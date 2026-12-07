@@ -6,6 +6,7 @@
 #ifndef MM1_STAGE_PLAY_H
 #define MM1_STAGE_PLAY_H
 #include "object.h"
+#include "vdrv_ops.h"
 #include "../shared/tiles.h"
 #include "../shared/sprites.h"
 #include "../shared/screen.h"
@@ -159,6 +160,7 @@ Mm1Move mm1_obj_move_x(uint16_t seg, Mm1Obj *o, int16_t step);
 Mm1Move mm1_obj_move_y(uint16_t seg, Mm1Obj *o, int16_t across, int16_t step, int8_t pull);
 void mm1_move_x_regs(const Mm1Move *m, uint8_t phys);  /* the registers the wrappers leave */
 void mm1_move_y_regs(const Mm1Move *m, uint8_t phys);
+void mm1_scan_regs(Mm1Scan s, int column);          /* (leftovers.c, as the rest of them) */
 
 /* sprite_queue.c: how queueing a sprite went (the shared queue's, game/shared/sprites.h; MM1's
    queue has no clip, so never SQ_CLIPPED) */
@@ -198,12 +200,15 @@ typedef struct {
 /* a box on the map */
 typedef struct { uint16_t left, right, top, bottom; } Mm1Box;
 /* what touched the player (collide_with_player) */
+enum { TOUCH_NONE, TOUCH_MISSED, TOUCH_TAKEN, TOUCH_HURT, TOUCH_SHIELDED };     /* how the player's part went */
 typedef struct {
     uint8_t result;             /* 1 = the item is taken; else the shots that hit it (80h: an explosion piece) */
-    uint8_t player;             /* how the player's part went */
+    uint8_t player;             /* how the player's part went (TOUCH_*) */
     uint8_t shots;              /* shots could hit it */
     uint8_t damage, kind;       /* its arguments */
     Mm1Box box;
+    int8_t last_shot;           /* the last shot (or piece) that touched the box (-1: none), */
+    uint8_t last_hit;           /* and whether it hit */
 } Mm1Touch;
 void mm1_explosion_start(uint16_t x, uint16_t y);
 Mm1BlockHit mm1_shot_hits_block(Mm1Obj *s, uint16_t x, uint16_t y);
@@ -212,7 +217,26 @@ Mm1Fire mm1_fire_button(void);
 void mm1_shots_frame(void);
 void mm1_item_take(uint8_t n);
 Mm1Touch mm1_collide(uint8_t damage, uint8_t kind, Mm1Box b);
+void mm1_collide_regs(const Mm1Touch *t);   /* the registers collide_with_player leaves (leftovers.c) */
 Mm1Touch mm1_explosion_frame(void);
+
+/* the stage overlay's entries (STAGE_*), as the game calls them (overlay_common.c: the overlay
+   is register code, and these give it its registers and take its results) */
+void mm1_stage_start(int afresh, uint16_t *col, uint16_t *row);     /* where the player starts */
+/* can the game's weapon break the block shot s hit (map index i at col, row; above: the row
+   above was looked at)? 1 if so */
+int mm1_stage_can_break(const Mm1Obj *s, uint16_t col, uint16_t row, uint16_t i, uint8_t above);
+/* the overlay's doors and items at the player (door: a door tile he touched): what to do next
+   (SCREEN_*, or TOUCH_BLOWS_UP: the thing at the far pointer seg:off blows up), and the
+   transition to run */
+typedef struct { uint8_t state; uint16_t transition, seg, off; } Mm1Touched;
+Mm1Touched mm1_stage_touch(uint8_t state, uint16_t door);
+/* a step of the screen transition: the screen state (SCREEN_*), the scroll (with
+   SCREEN_MOVES_PLAYER the player's move too) and a tile to draw (0: none) at map col, row */
+typedef struct { uint8_t state, tile; uint16_t right, down, col, row; } Mm1Transition;
+Mm1Transition mm1_stage_scroll(void);
+/* the enemies and the boss at the camera: 1 if the boss is beaten, at *x, *y */
+int mm1_stage_enemies(uint16_t *x, uint16_t *y);
 
 /* player_update.c: how the player's frame ended */
 enum { PLAYER_TOUCHED, PLAYER_CHANGING, PLAYER_BLEW_UP };   /* the overlay's doors and items ran; a transition runs; a thing blew up */

@@ -13,25 +13,35 @@
    tile he is in (below 1: water), the state they change */
 typedef struct { uint8_t input; int8_t pull; uint16_t state; } PlayerCtl;
 
-/* ---- register code this file calls ---- */
+/* ---- the video driver and the overlay ---- */
 
 /* the driver scrolls the picture by (x, y) */
 static void vid_scroll(uint16_t x, uint16_t y)
 {
+#if GAME_LIFT
     bx = x; cx = y;
     call_asm(V16(drv_scroll));
+#else
+    DRV(drv_scroll, scroll((int16_t)x, (int16_t)y));
+#endif
 }
 
 /* the driver draws an energy bar: column, units, colour */
 static void vid_draw_bar(uint16_t column, uint8_t units, uint8_t colour)
 {
+#if GAME_LIFT
     di = column; ch = units; cl = colour;
     call_far(V16(drv_bar + 2), V16(drv_bar), 0);
+#else
+    DRV_ARG(drv_bar, column, bar(column, units, colour));
+#endif
 }
 
+#if GAME_LIFT
 /* The registers the original has when it calls the driver and the overlay, beyond their
    inputs: a driver keeps some of them (the CGA and Tandy ones more than the EGA one), and
-   they go on to the next register code and to update_player's return. These set them. */
+   they go on to the next register code and to update_player's return. These set them (the
+   rig's: the verifier compares them). */
 
 /* after the moves: ax = the input (al) and the pull (ah), dx = the worst damage met (dh) and
    the floor or ceiling bits (dl), di = his frame, or with the camera held the end of the
@@ -51,18 +61,19 @@ static void drawn_regs(const Mm1Queued *q, uint16_t frame, const Mm1Obj *p)
     else di = FR_HURT;
     ax = p->x; bx = p->y;
 }
+#endif
 
 /* a screen transition (the overlay's routine at STAGE_SCROLL) takes the camera from the
    player: it says how far to scroll, and the overlay's results go to the driver as they are
    (the scroll, and a row of tiles to draw). 1 if it goes on */
 static int stage_screen_change(void)
 {
-    ax = cam_tile_x; bx = cam_tile_y; cx = cam_x_next; dx = cam_y_next;
-    call_far(M16(SEG_CODE0, STAGE_SCROLL + 2), V16(STAGE_SCROLL), 0);
-    screen_state = al;
-    if (!(al & SCREEN_CHANGING)) return 0;
-    uint16_t sax = ax, sdx = dx;
-    if (al & SCREEN_MOVES_PLAYER) { move_dx = bx; move_dy = cx; }
+    Mm1Transition t = mm1_stage_scroll();
+    screen_state = t.state;
+    if (!(t.state & SCREEN_CHANGING)) return 0;
+    if (t.state & SCREEN_MOVES_PLAYER) { move_dx = t.right; move_dy = t.down; }
+#if GAME_LIFT
+    uint16_t sax = ax, sdx = dx;                    /* the overlay's registers go on as they are */
     call_asm(V16(drv_scroll));
     bx = sdx; ax = sax;
     if (ah) {                                       /* a new row of tiles to draw */
@@ -72,17 +83,11 @@ static int stage_screen_change(void)
         call_far(V16(drv_map_tile + 2), V16(drv_map_tile), 0);
         ds = sds; es = ses; si = ssi;
     }
+#else
+    DRV(drv_scroll, scroll((int16_t)t.right, (int16_t)t.down));
+    if (t.tile) DRV(drv_map_tile, map_tile(t.tile, t.col, t.row));     /* a new row of tiles to draw */
+#endif
     return 1;
-}
-
-/* the overlay's doors and items at the player (door_tile: a door he touched): al = what to do
-   next (SCREEN_*, or TOUCH_BLOWS_UP: the thing at cx:dx blows up), bx = the transition */
-static uint8_t stage_touch(void)
-{
-    al = screen_state;
-    dx = door_tile;
-    call_far(M16(SEG_CODE0, STAGE_TOUCH + 2), V16(STAGE_TOUCH), 0);
-    return al;
 }
 
 /* ---- the controls ---- */
@@ -287,7 +292,7 @@ static void player_move(Mm1Obj *p)
         }
         sx = move_dx;
     }
-    moves_regs(&c, &my, damage, p);
+    REGS(moves_regs(&c, &my, damage, p));
     vid_scroll(sx, sy);
 }
 
@@ -306,7 +311,7 @@ int mm1_player_frame(void)
         uint16_t left = auto_scroll, dy = 0xFFF0;
         if (left & 0x0F) { dy = left | 0xFFF0; left &= 0xFFF0; }
         auto_scroll = (uint16_t)(left + 0x10);
-        ax = auto_scroll;                           /* (as the original has it, see moves_regs) */
+        REGS(ax = auto_scroll);                     /* (as the original has it, see moves_regs) */
         vid_scroll(0, dy);
     } else player_move(p);
 
@@ -319,20 +324,23 @@ int mm1_player_frame(void)
     if (frame) q = mm1_sprite_queue(SEG_CODE0, p, frame, QUEUE_ONE);
     prev_x = p->x; prev_y = p->y;
     p->x += move_dx; p->y += move_dy;
-    drawn_regs(&q, frame, p);
+    REGS(drawn_regs(&q, frame, p));
+    (void)q;
     vid_draw_bar(BAR_ENERGY, p->energy, 3);
     if (weapon != 0) vid_draw_bar(BAR_WEAPON, weapon_energy(weapon - 1), weapon_colour(weapon - 1));
-    else di = 0xFFFF;                               /* (as the original has it: weapon - 1) */
+    else REGS(di = 0xFFFF);                         /* (as the original has it: weapon - 1) */
     if (screen_state & SCREEN_CHANGING) return PLAYER_CHANGING;
-    if (stage_touch() & TOUCH_BLOWS_UP) {           /* the thing at cx:dx blows up */
-        mm1_explosion_start(M16(cx, dx), M16(cx, dx + 2));
+    Mm1Touched t = mm1_stage_touch(screen_state, door_tile);
+    if (t.state & TOUCH_BLOWS_UP) {                 /* the thing at seg:off blows up */
+        mm1_explosion_start(M16(t.seg, t.off), M16(t.seg, t.off + 2));
         return PLAYER_BLEW_UP;
     }
-    screen_state = al;
-    stage_scroll_fn = bx;                           /* the transition to run */
+    screen_state = t.state;
+    stage_scroll_fn = t.transition;                 /* the transition to run */
     return PLAYER_TOUCHED;
 }
 
+#if GAME_LIFT
 // @lift 3A85 near plain=mm1_player_frame
 /* the player's frame. ds, di kept; es = data segment; al = screen_state while a transition
    runs (zf clear); else what the overlay leaves (zf set), or after a blast si = the thing and
@@ -349,3 +357,4 @@ void update_player(void)
     }
     di = sdi; ds = sds;
 }
+#endif /* GAME_LIFT */

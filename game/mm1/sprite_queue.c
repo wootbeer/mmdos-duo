@@ -16,16 +16,26 @@
 /* the driver draws sprite queue entry off */
 static void vid_draw_sprite(uint16_t off)
 {
+#if GAME_LIFT
     bx = off;
     call_asm(V16(drv_sprite));
+#else
+    DRV(drv_sprite, sprite(mm1_sprite_at(off)));
+#endif
 }
 
 /* the driver shows the frame drawn: the page to draw the next one into (bx) */
 static uint16_t vid_show(void)
 {
+#if GAME_LIFT
     ax = SEG_DATA0; ds = ax;                        /* as the original has them */
     call_asm(V16(drv_show));
     return bx;
+#else
+    uint16_t page;
+    DRV_GET(drv_show, page, show());
+    return page;
+#endif
 }
 
 /* ---- the queue ---- */
@@ -48,11 +58,14 @@ static const ShSpriteQueue mm1_queue = {
    is register code: ds, es, si, di are kept around it, as the original pushes them */
 void mm1_sprites_draw(void)
 {
+#if GAME_LIFT
     uint16_t sds = ds, ses = es, ssi = si, sdi = di;
+#endif
     sh_sprites_flush(&mm1_queue, vid_draw_sprite);
-    ds = sds; es = ses; si = ssi; di = sdi;
+    REGS(ds = sds; es = ses; si = ssi; di = sdi);
 }
 
+#if GAME_LIFT
 // @lift 3486 near plain=mm1_sprites_draw
 /* bx = the end of list B, as the original's loop leaves it (zf from its last compare) */
 void draw_queued_sprites(void)
@@ -62,6 +75,7 @@ void draw_queued_sprites(void)
     for (bx = SPRQ_B; bx < end; bx += SPRQ_SIZE) ;
     set_cf(0); set_zf(bx == end);
 }
+#endif /* GAME_LIFT */
 
 /* queue object o's sprite (o in segment seg, frame its frame there) with mode: QUEUE_ONE the
    single slot, QUEUE_BACK list A, else list B. Clipped to the screen; queued if it is on it and
@@ -73,79 +87,7 @@ Mm1Queued mm1_sprite_queue(uint16_t seg, const Mm1Obj *o, uint16_t frame, uint8_
     return sh_sprite_queue(&mm1_queue, f, o->facing, o->x, o->y, mode);
 }
 
-/* the arithmetic flags of a word cmp/sub or add, as the x86 sets them: some callers keep
-   queue_sprite's flags with pushf, so they are all set as the original leaves them */
-static void qs_flag(uint16_t f, int on) { if (on) cpu.flags |= f; else cpu.flags &= ~f; }
-static void qs_szp(uint16_t r, uint16_t sign)
-{
-    uint8_t p = (uint8_t)r;
-    p ^= p >> 4; p ^= p >> 2; p ^= p >> 1;
-    qs_flag(F_ZF, (r & (sign | (sign - 1))) == 0);
-    qs_flag(F_SF, r & sign);
-    qs_flag(F_PF, !(p & 1));
-}
-static void qs_cmp(uint16_t a, uint16_t b)
-{
-    uint16_t r = a - b;
-    qs_flag(F_CF, b > a);
-    qs_flag(F_OF, (a ^ b) & (a ^ r) & 0x8000);
-    qs_flag(F_AF, (a ^ b ^ r) & 0x10);
-    qs_szp(r, 0x8000);
-}
-static void qs_add(uint16_t a, uint16_t b)
-{
-    uint16_t r = a + b;
-    qs_flag(F_CF, r < a);
-    qs_flag(F_OF, ~(a ^ b) & (a ^ r) & 0x8000);
-    qs_flag(F_AF, (a ^ b ^ r) & 0x10);
-    qs_szp(r, 0x8000);
-}
-static void qs_inc8(uint8_t a)                      /* inc byte: cf kept */
-{
-    uint8_t r = a + 1;
-    qs_flag(F_OF, r == 0x80);
-    qs_flag(F_AF, (r & 0x0F) == 0);
-    qs_szp(r, 0x80);
-}
-
-/* the registers and flags queue_sprite leaves, from how it went: ax..dx are its working
-   values where it stopped; cf set if it was queued */
-void mm1_queue_regs(const Mm1Queued *r)
-{
-    bx = r->width; cx = r->left; dx = r->top;
-    switch (r->got) {
-    case QS_FULL:
-        al = r->mode; ah = r->facing;
-        qs_cmp(r->slot, r->limit);
-        break;
-    case QS_RIGHT:
-        ax = (uint16_t)(r->sx + 0x14F);
-        qs_cmp(cx, ax);
-        break;
-    case QS_LEFT:
-        ax = r->sx; cx = (uint16_t)(r->left + r->width);
-        qs_cmp(cx, ax);
-        break;
-    case QS_BELOW:
-        ax = (uint16_t)(r->sy + 0xCF); bx = r->tall;
-        qs_cmp(dx, ax);
-        break;
-    case QS_ABOVE:
-        ax = r->sy; bx = r->tall; dx = (uint16_t)(r->top + r->tall);
-        qs_cmp(dx, ax);
-        break;
-    default:
-        ax = r->over;
-        bx = (uint16_t)(r->line << 1);
-        dx = r->skip;
-        if (r->mode & QUEUE_ONE) qs_inc8(r->top_was);
-        else qs_add(r->slot, SPRQ_SIZE);
-        set_cf(1);
-        return;
-    }
-    set_cf(0);
-}
-
+#if GAME_LIFT
 // @lift 34DB far plain=mm1_sprite_queue
 /* si = the object (ds), di = its frame, al = the mode: cf set if it was queued. ax..dx changed */
 void queue_sprite(void)
@@ -153,6 +95,7 @@ void queue_sprite(void)
     Mm1Queued r = mm1_sprite_queue(ds, mm1_obj(ds, si), di, al);
     mm1_queue_regs(&r);
 }
+#endif /* GAME_LIFT */
 
 /* ---- the frame ---- */
 
@@ -164,6 +107,7 @@ void mm1_frame_end(void)
     if (mm1_frame_hook) mm1_frame_hook();           /* the state digest (game/digest.h) */
 }
 
+#if GAME_LIFT
 // @lift 3601 near plain=mm1_frame_end
 /* ax = the page shown now. ds, si, di kept */
 void finish_frame(void)
@@ -173,25 +117,21 @@ void finish_frame(void)
     ax = mm1_screen()->shown.mem;
     ds = sds; si = ssi; di = sdi;
 }
+#endif /* GAME_LIFT */
 
 /* ---- the start of a stage ---- */
-
-/* the overlay's start position: the column and row (ax, bx) */
-static void stage_start(uint16_t *col, uint16_t *row)
-{
-    ds = SEG_DATA0;
-    es = SEG_STAGE_BUF;
-    cx = SEG_STAGE_BUF;
-    call_far(M16(SEG_CODE0, STAGE_START + 2), V16(STAGE_START), 0);
-    *col = ax; *row = bx;
-}
 
 /* the driver draws the stage at the camera; ax, bx = the player (as the original has them) */
 static void vid_redraw(uint16_t x, uint16_t y)
 {
+#if GAME_LIFT
     ax = x; bx = y;
     cx = SEG_CODE0; es = cx;
     call_asm(V16(drv_redraw));
+#else
+    (void)x; (void)y;
+    DRV(drv_redraw, redraw());
+#endif
 }
 
 /* put the player at the stage's start (the overlay says where) and the camera on him, and draw
@@ -203,7 +143,7 @@ void mm1_player_to_start(int refill)
     weapon = 0;
     explode_timer = 0;
     uint16_t col, row;
-    stage_start(&col, &row);
+    mm1_stage_start(refill, &col, &row);            /* the overlay's (overlay_common.c) */
     v->shown.col = v->back.col = col;
     v->shown.row = v->back.row = row;
     v->shown.map_at = v->back.map_at = (uint16_t)(col + map_row_start(row) + MAP_AT);
@@ -222,6 +162,7 @@ void mm1_player_to_start(int refill)
     vid_redraw(p->x, p->y);
 }
 
+#if GAME_LIFT
 // @lift 3679 near plain=mm1_player_to_start
 /* al != 0: the weapons refilled. Leaves ds = data segment, es = code segment (and what the
    driver leaves) */
@@ -229,10 +170,10 @@ void place_player_at_start(void)
 {
     mm1_player_to_start(al != 0);
 }
+#endif /* GAME_LIFT */
 
 /* ---- sound ---- */
 
-#define sound_list(n)   V16(0x0246 + 2 * (n))      /* sound n: its speaker divisors */
 
 /* start sound effect n on the PC speaker, if the sound is on and there is such a sound
    (up to SND_LAST). 1 if it started */
@@ -241,15 +182,7 @@ int mm1_sound_start(uint16_t n)
     return sh_sound_start(&mm1_sound, n);
 }
 
-/* the registers play_sound leaves for sound n: ax = n, or if it started, ah = the high byte
-   of its divisors' address and al = port 61h; zf = the sound is off */
-void mm1_sound_regs(uint16_t n)
-{
-    ax = n;
-    set_cf(0); set_zf(!sound_on);
-    if (sound_on && n <= SND_LAST) ax = (uint16_t)((sound_list(n) & 0xFF00) | inb(0x61));
-}
-
+#if GAME_LIFT
 // @lift 3747 far plain=mm1_sound_start
 /* ax = the sound. bx kept */
 void play_sound(void)
@@ -258,3 +191,4 @@ void play_sound(void)
     mm1_sound_start(n);
     mm1_sound_regs(n);
 }
+#endif /* GAME_LIFT */

@@ -44,8 +44,9 @@ static int open_stage_file(const char *ext)
 {
     set_extension(ext);
     file_name_seg = stage_file_seg; file_name_off = stage_file_off;
-    if (!mm1_dos_open(stage_file_seg, stage_file_off)) return 0;
-    file_handle = ax;
+    uint16_t handle;
+    if (!mm1_dos_open(stage_file_seg, stage_file_off, &handle)) return 0;
+    file_handle = handle;
     return 1;
 }
 
@@ -53,9 +54,15 @@ static int open_stage_file(const char *ext)
    where the next one goes. The other registers are what unpacking left */
 static uint16_t vid_load_tile(uint16_t slot, uint16_t at)
 {
+#if GAME_LIFT
     di = at;
     call_asm(V16(slot));
     return di;
+#else
+    if (slot == drv_load_tile) DRV_GET(drv_load_tile, at, load_tile(at));
+    else DRV_GET(drv_load_mask, at, load_mask(at));
+    return at;
+#endif
 }
 
 /* load a .BLK file (seg:name): 256 tiles of 80h and 256 masks of 20h packed bytes, each handed
@@ -64,8 +71,9 @@ int mm1_load_blocks(uint16_t seg, uint16_t name)
 {
     static const struct { uint16_t size, slot; } parts[2] = { { BLK_TILE, drv_load_tile }, { BLK_MASK, drv_load_mask } };
     file_name_seg = seg; file_name_off = name;
-    if (!mm1_dos_open(seg, name)) return exit_code = 'O';
-    file_handle = ax;
+    uint16_t handle;
+    if (!mm1_dos_open(seg, name, &handle)) return exit_code = 'O';
+    file_handle = handle;
     int ok;
     for (int p = 0; p < 2; p++) {
         uint16_t at = 0;
@@ -85,6 +93,7 @@ failed:                                             /* not reached by the tests 
     return 'R';
 }
 
+#if GAME_LIFT
 // @lift 3274 near plain=mm1_load_blocks
 /* ds:dx = the file name. cf on error */
 void load_block_file(void)
@@ -93,6 +102,7 @@ void load_block_file(void)
     if (error == 'O') { bx = file_handle; return; } /* cf from DOS */
     set_cf(error != 0);
 }
+#endif /* GAME_LIFT */
 
 /* load the stage whose file name is at name (the code segment; dot: the dot in it): the .BIN
    overlay to 2FB0, the .FRM graphics, the .SCN map (and the row table for it) and the .BLK
@@ -136,6 +146,7 @@ read_failed:                                        /* not reached by the tests 
     return 'R';
 }
 
+#if GAME_LIFT
 // @lift 3303 near plain=mm1_load_stage_files
 /* bx = the name, cx = the dot. cf on error */
 void load_stage_files(void)
@@ -143,6 +154,7 @@ void load_stage_files(void)
     int error = mm1_load_stage_files(bx, cx);
     set_cf(error != 0);
 }
+#endif /* GAME_LIFT */
 
 /* the stages' file names (code segment): the name and its dot */
 static const struct { uint16_t name, dot; } stage_names[] = {
@@ -177,12 +189,13 @@ int mm1_load_stage(void)
     h->sound = (Mm1FarPtr){ 0x3747, SEG_CODE0 };
     input_bits = 0; last_scancode = 0; screen_state = 0;
     auto_scroll = 0; door_tile = 0;
-    ax = 1;                                         /* as the original has it: the overlay's start sees it */
+    REGS(ax = 1);                                   /* as the original has it: the overlay's start sees it */
     mm1_player_to_start(1);
     mm1_player()->energy = 0x20;
     return 0;
 }
 
+#if GAME_LIFT
 // @lift 4BD9 near plain=mm1_load_stage
 /* cf on error */
 void load_stage(void)
@@ -190,3 +203,4 @@ void load_stage(void)
     int error = mm1_load_stage();
     set_cf(error != 0);
 }
+#endif /* GAME_LIFT */

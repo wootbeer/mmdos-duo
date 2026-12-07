@@ -7,8 +7,8 @@
  * update_shots and update_explosion (the main loop) and collide_with_player (the overlays) are
  * reached by register code, so their wrappers are exact: they set the registers the original
  * leaves from how the work went (the results of the routines it calls: mm1_queue_regs and the
- * like), step by step where the original's last steps are a loop. The stage overlay (can a
- * weapon break a block) and the video driver (draw a map tile) are still register code. */
+ * like), step by step where the original's last steps are a loop: the rig's (GAME_LIFT). The
+ * stage overlay (can a weapon break a block: overlay_common.c) is register code. */
 #include "stage_play.h"
 
 /* the shots' frames */
@@ -29,27 +29,22 @@ enum {
 #define TOUCH_THROUGH   0x40            /* a Volt shot goes through it */
 #define TOUCH_SHOTS     0x80            /* shots can hit it */
 
-/* ---- register code this file calls ---- */
-
-/* the overlay: can the weapon break the blocks of the column at map index i (the column col,
-   row row; above the top one is tile `above`)? cf. si = the shot, as the original has it */
-static int stage_can_break(const Mm1Obj *s, uint16_t col, uint16_t row, uint16_t i, uint8_t above)
-{
-    si = mm1_obj_off(SEG_CODE0, s);
-    ax = weapon; bx = above; cx = col; dx = row; di = i;
-    call_far(M16(SEG_CODE0, STAGE_BREAK + 2), V16(STAGE_BREAK), 0);
-    return get_cf();
-}
+/* ---- the video driver ---- */
 
 /* the driver draws map tile t (map index i, of kind k) at column col, row row. The original
    keeps cx, dx, di, si, ds, es around it */
 static void vid_map_tile(uint8_t t, uint8_t k, uint16_t col, uint16_t row, uint16_t i)
 {
+#if GAME_LIFT
     cx = col; dx = row; di = i;
     uint16_t scx = cx, sdx = dx, sdi = di, ssi = si, sds = ds, ses = es;
     al = k; ah = t; di = col; bx = row;
     call_far(M16(SEG_CODE0, drv_map_tile + 2), V16(drv_map_tile), 0);
     es = ses; ds = sds; si = ssi; di = sdi; dx = sdx; cx = scx;
+#else
+    (void)k; (void)i;
+    DRV(drv_map_tile, map_tile(t, col, row));
+#endif
 }
 
 /* ---- an explosion ---- */
@@ -69,6 +64,7 @@ void mm1_explosion_start(uint16_t x, uint16_t y)
     sh_sound_at(SND_EXPLODE, x);
 }
 
+#if GAME_LIFT
 // @lift 40FC near plain=mm1_explosion_start
 /* at object si (ds): ax as play_sound leaves it */
 void start_explosion(void)
@@ -76,6 +72,7 @@ void start_explosion(void)
     mm1_explosion_start(M16(ds, si), M16(ds, si + 2));
     mm1_sound_regs(SND_EXPLODE);
 }
+#endif /* GAME_LIFT */
 
 /* ---- blocks ---- */
 
@@ -99,7 +96,7 @@ Mm1BlockHit mm1_shot_hits_block(Mm1Obj *s, uint16_t x, uint16_t y)
         } while (t->kind[above] & TILE_BREAKABLE);
         h.index += map_width; h.row++;
         h.how = BH_REFUSED;
-        if (stage_can_break(s, h.col, h.row, h.index, above)) {
+        if (mm1_stage_can_break(s, h.col, h.row, h.index, above)) {
             h.how = BH_BROKE;
             mm1_explosion_start(s->x, s->y);
             for (;;) {                              /* down the column */
@@ -117,6 +114,7 @@ Mm1BlockHit mm1_shot_hits_block(Mm1Obj *s, uint16_t x, uint16_t y)
     return h;
 }
 
+#if GAME_LIFT
 /* the registers shot_hits_block leaves (with the register code it ran): cx, dx = the column
    and row, di = the map index, bx = the tile; after breaking blocks, al = that tile's kind.
    zf = the shot is gone */
@@ -137,6 +135,7 @@ void shot_hits_block(void)
     Mm1BlockHit h = mm1_shot_hits_block(s, di, bx);
     block_regs(&h, s);
 }
+#endif /* GAME_LIFT */
 
 /* ---- firing ---- */
 
@@ -234,6 +233,7 @@ Mm1Fire mm1_weapon_fire(int k)
     return f;
 }
 
+#if GAME_LIFT
 /* ax as fire_weapon has it from the start: the weapon less 1 (the buster), 2 (Sonic) or 3 */
 static uint16_t fire_ax(void)
 {
@@ -272,6 +272,7 @@ void fire_weapon(void)
     fire_regs(&f);
     si = ssi; di = sdi;                             /* (setting the bomb off keeps them) */
 }
+#endif /* GAME_LIFT */
 
 /* fire was pressed: fire into the first free shot slot (not while knocked back) */
 Mm1Fire mm1_fire_button(void)
@@ -288,6 +289,7 @@ Mm1Fire mm1_fire_button(void)
     return f;
 }
 
+#if GAME_LIFT
 // @lift 40C1 near plain=mm1_fire_button
 /* ds kept; si = the player and di = the slot when it looked for one */
 void check_fire(void)
@@ -306,6 +308,7 @@ void check_fire(void)
     }
     ds = sds;
 }
+#endif /* GAME_LIFT */
 
 /* ---- the shots ---- */
 
@@ -477,6 +480,7 @@ void mm1_shots_frame(void)
     }
 }
 
+#if GAME_LIFT
 /* the flags a shot's end leaves (and_ flags: zf when they are all clear) */
 static void shot_end_flags(const Mm1Obj *s) { set_cf(0); set_zf(s->flags == 0); }
 
@@ -543,6 +547,7 @@ void update_shots(void)
     block_regs(&t.hit, s);
     if (t.end == SF_BLOWN) { mm1_sound_regs(SND_EXPLODE); shot_end_flags(s); }
 }
+#endif /* GAME_LIFT */
 
 /* ---- items, and what touches the player ---- */
 
@@ -571,6 +576,7 @@ void mm1_item_take(uint8_t n)
     sh_sound_at(SND_ITEM, mm1_player()->x);
 }
 
+#if GAME_LIFT
 // @lift 441A near plain=mm1_item_take
 /* al = the item: ax as play_sound leaves it, di kept */
 void collect_item(void)
@@ -578,6 +584,7 @@ void collect_item(void)
     mm1_item_take(al);
     mm1_sound_regs(SND_ITEM);
 }
+#endif /* GAME_LIFT */
 
 /* an object's box: its frame's box at its place (the object and its frame in the code segment) */
 static Mm1Box obj_box(const Mm1Obj *o)
@@ -586,8 +593,6 @@ static Mm1Box obj_box(const Mm1Obj *o)
     return (Mm1Box){ (uint16_t)(o->x + f->left), (uint16_t)(o->x + f->right),
                      (uint16_t)(o->y + f->top), (uint16_t)(o->y + f->bottom) };
 }
-/* the registers the original's box code leaves */
-static void box_regs(Mm1Box b, const Mm1Obj *o) { ax = b.left; bx = b.right; cx = b.top; dx = b.bottom; di = o->frame; }
 
 /* does box b overlap the one given to collide_with_player? */
 static int box_touches(Mm1Box b)
@@ -595,8 +600,6 @@ static int box_touches(Mm1Box b)
     return !(b.left > touch_right || b.right < touch_left || b.top > touch_bottom || b.bottom < touch_top);
 }
 
-/* how the player's part went */
-enum { TOUCH_NONE, TOUCH_MISSED, TOUCH_TAKEN, TOUCH_HURT, TOUCH_SHIELDED };
 
 /* collide_with_player's arguments go to its variables */
 static void touch_args(uint8_t damage, uint8_t kind, Mm1Box b)
@@ -624,15 +627,6 @@ static int player_touch(void)
     return TOUCH_HURT;
 }
 
-/* the registers after the player's part (bx = the code segment unless his box was worked out) */
-static void player_touch_regs(int how)
-{
-    if (how == TOUCH_NONE) return;
-    box_regs(obj_box(mm1_player()), mm1_player());
-    if (how == TOUCH_TAKEN) mm1_sound_regs(SND_ITEM);
-    if (how == TOUCH_HURT) { mm1_sound_regs(SND_HURT); al = touch_damage; }
-}
-
 /* shot or explosion piece k (0-7) against the box, if shots can hit it: it hits (and ends,
    unless it is the Volt shield and the thing lets it through) */
 static int shot_touch(int k)
@@ -656,59 +650,34 @@ Mm1Touch mm1_collide(uint8_t damage, uint8_t kind, Mm1Box b)
 {
     Mm1Touch t = { 0 };
     t.damage = damage; t.kind = kind; t.box = b;
+    t.last_shot = -1;
     touch_args(damage, kind, b);
     t.player = (uint8_t)player_touch();
     if (t.player == TOUCH_TAKEN) { t.result = 1; return t; }
     if (!(kind & TOUCH_SHOTS)) return t;
     t.shots = 1;
     touch_damage = 0;
-    for (int k = 0; k < SHOT_COUNT + BLAST_PIECES; k++) shot_touch(k);
+    for (int k = 0; k < SHOT_COUNT + BLAST_PIECES; k++) {
+        int r = shot_touch(k);
+        if (r != TOUCH_NONE) { t.last_shot = (int8_t)k; t.last_hit = r == TOUCH_HURT; }
+    }
     t.result = touch_damage;
     return t;
 }
 
-/* the registers collide_with_player leaves when shots could not hit (cl = the result) */
-static void touch_regs(const Mm1Touch *t)
-{
-    al = t->damage; ah = t->kind;                   /* its arguments, as they came */
-    cx = t->box.left; dx = t->box.right; di = t->box.bottom;
-    es = SEG_DATA0; bx = SEG_CODE0;
-    player_touch_regs(t->player);
-    si = PLAYER;
-    cl = t->result;
-    if (t->player != TOUCH_TAKEN) { set_cf(0); set_zf(1); }
-}
-
+#if GAME_LIFT
 // @lift 44B5 far plain=mm1_collide
 /* al = damage, ah = kind, the box: x cx-dx, y si-di. Returns cl, and ah = the weapon if shots
-   could hit it; es = data segment, si = the player or past the explosion's pieces */
+   could hit it; es = data segment, si = the player or past the explosion's pieces (the
+   registers: mm1_collide_regs, leftovers.c) */
 void collide_with_player(void)
 {
     uint16_t sds = ds;
-    Mm1Box b = { cx, dx, si, di };
-    uint8_t kind = ah;
-    touch_args(al, kind, b);
-    es = SEG_DATA0; bx = SEG_CODE0; ds = bx;
-    si = PLAYER;
-    int how = player_touch();
-    player_touch_regs(how);
-    if (how == TOUCH_TAKEN) { cl = 1; ds = sds; return; }
-    cl = 0;
-    if (!(kind & TOUCH_SHOTS)) { set_cf(0); set_zf(1); ds = sds; return; }
-    touch_damage = 0;
-    for (int k = 0; k < SHOT_COUNT + BLAST_PIECES; k++) {
-        si = (uint16_t)(SHOT0 + k * OBJ_SIZE);
-        Mm1Obj *s = mm1_shot(k);
-        int r = shot_touch(k);
-        if (r == TOUCH_NONE) continue;
-        box_regs(obj_box(s), s);
-        if (r == TOUCH_HURT) mm1_sound_regs(SND_HIT_ENEMY);
-    }
-    set_cf(0); set_zf(0);
-    cl = touch_damage;
-    ah = (uint8_t)weapon;
+    Mm1Touch t = mm1_collide(al, ah, (Mm1Box){ cx, dx, si, di });
+    mm1_collide_regs(&t);
     ds = sds;
 }
+#endif /* GAME_LIFT */
 
 /* ---- the explosion ---- */
 
@@ -740,6 +709,7 @@ Mm1Touch mm1_explosion_frame(void)
     return t;
 }
 
+#if GAME_LIFT
 // @lift 45F6 near plain=mm1_explosion_frame
 /* ds = code segment; the registers of collide_with_player, zf = it is over */
 void update_explosion(void)
@@ -752,6 +722,7 @@ void update_explosion(void)
         set_cf(0); set_zf(mm1_blast(BLAST_PIECES - 1)->flags == 0);
         return;
     }
-    touch_regs(&t);
+    mm1_collide_regs(&t);
     set_zf(explode_timer == 0);
 }
+#endif /* GAME_LIFT */

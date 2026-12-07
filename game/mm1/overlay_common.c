@@ -7,6 +7,7 @@
  * overlay's addresses as parameters and leave the registers the original leaves, which reach
  * the entries' returns. The doors' and the screen transitions' routines answer the game in the
  * registers (overlay.h). */
+#define GAME_MACHINE                    /* register code in both builds (overlay.h) */
 #include "overlay.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,22 +25,118 @@ void ovl_loaded(void)
     lift_overlay(ovl_name);
 }
 
-/* run the loaded overlay's routine at off: what call word [var] and jmp bx do with the routine
-   pointers the overlays keep in variables and tables. Every such routine is in C */
-void ovl_call(uint16_t off)
+/* the loaded overlay's routines, by their offset (each overlay's table, at its end) */
+static const OvlRoutine *ovl_routines(void)
+{
+    static const struct { const char *name; const OvlRoutine *r; } all[] = {
+        { "SECUR", ovl_secur_routines }, { "SONIC", ovl_sonic_routines }, { "VOLT", ovl_volt_routines },
+        { "DYNA", ovl_dyna_routines }, { "WILEY", ovl_wily_routines },
+    };
+    for (unsigned i = 0; i < sizeof all / sizeof all[0]; i++)
+        if (!strcmp(all[i].name, ovl_name)) return all[i].r;
+    fprintf(stderr, "overlay %s: no routines\n", ovl_name);
+    exit(3);
+}
+
+/* the loaded overlay's routine at off, and its record (for its time) */
+static void (*ovl_routine(uint16_t off, const Lifted **rec))(void)
 {
     static const Lifted *last;
-    if (last && last->off == off && !strcmp(last->overlay, ovl_name)) { lift_call(last); return; }
+    static void (*last_fn)(void);
+    if (last && last->off == off && !strcmp(last->overlay, ovl_name)) { *rec = last; return last_fn; }
     for (int i = 0; i < mm1_nlifted; i++) {
         const Lifted *l = &mm1_lifted[i];
         if (l->overlay && l->off == off && !strcmp(l->overlay, ovl_name)) {
-            last = l;
-            lift_call(l);
-            return;
+            for (const OvlRoutine *r = ovl_routines(); r->fn; r++)
+                if (r->off == off) {
+                    last = l; last_fn = r->fn;
+                    *rec = l;
+                    return r->fn;
+                }
         }
     }
     fprintf(stderr, "overlay %s: no C routine at %04X\n", ovl_name, off);
     exit(3);
+}
+
+/* run the loaded overlay's routine at off: what call word [var] and jmp bx do with the routine
+   pointers the overlays keep in variables and tables. Every such routine is in C */
+void ovl_call(uint16_t off)
+{
+    const Lifted *l;
+    void (*fn)(void) = ovl_routine(off, &l);
+    lift_call_by(l, fn);
+}
+
+/* ---- the overlay's entries, as the game calls them (stage_play.h) ----
+   The rig calls them far through the game's table (the verifier checks them there); the client
+   calls the routine directly, charged by its record */
+
+static void ovl_entry(uint16_t slot)
+{
+#if GAME_LIFT
+    call_far(M16(SEG_CODE0, slot + 2), V16(slot), 0);
+#else
+    const Lifted *l;
+    void (*fn)(void) = ovl_routine(V16(slot), &l);
+    CHARGED_BY(l, fn());
+#endif
+}
+
+/* al != 0: afresh (the rig's al is the caller's, the same). ds = data, es = cx = the overlay */
+void mm1_stage_start(int afresh, uint16_t *col, uint16_t *row)
+{
+#if !GAME_LIFT
+    ax = afresh != 0;
+#else
+    (void)afresh;
+#endif
+    ds = SEG_DATA0;
+    es = SEG_STAGE_BUF;
+    cx = SEG_STAGE_BUF;
+    ovl_entry(STAGE_START);
+    *col = ax; *row = bx;
+}
+
+/* ax = the weapon, bx = above, cx, dx = column and row, di = the map index, si = the shot:
+   cf if it breaks */
+int mm1_stage_can_break(const Mm1Obj *s, uint16_t col, uint16_t row, uint16_t i, uint8_t above)
+{
+    si = mm1_obj_off(SEG_CODE0, s);
+    ax = weapon; bx = above; cx = col; dx = row; di = i;
+    ovl_entry(STAGE_BREAK);
+    return get_cf();
+}
+
+/* al = the screen state, dx = the door: al, bx = the transition, cx:dx the thing blowing up */
+Mm1Touched mm1_stage_touch(uint8_t state, uint16_t door)
+{
+    al = state;
+    dx = door;
+    ovl_entry(STAGE_TOUCH);
+    return (Mm1Touched){ al, bx, cx, dx };
+}
+
+/* ax, bx = the camera's tile, cx, dx = its place next frame: al = the state, ah = the tile,
+   bx, cx = the scroll, di, dx = the tile's column and row */
+Mm1Transition mm1_stage_scroll(void)
+{
+    ax = cam_tile_x; bx = cam_tile_y; cx = cam_x_next; dx = cam_y_next;
+    ovl_entry(STAGE_SCROLL);
+    return (Mm1Transition){ al, ah, bx, cx, di, dx };
+}
+
+/* ds = data segment (through ax: ah stays its, as the original has it), al = the screen state,
+   bx, cx = the camera's tile: cf when the boss is beaten (ax, bx where) */
+int mm1_stage_enemies(uint16_t *x, uint16_t *y)
+{
+    ax = SEG_DATA0; ds = ax;
+    al = screen_state;
+    bx = cam_tile_x;
+    cx = cam_tile_y;
+    ovl_entry(STAGE_ENEMIES);
+    *x = ax; *y = bx;
+    return get_cf();
 }
 
 uint16_t rol16(uint16_t v, int n)
@@ -86,6 +183,17 @@ void ovl_sound_keep_ax(uint16_t n)
     ax = sax;
 }
 
+/* collide_with_player, al = damage, ah = kind, the box: x cx-dx, y si-di: cl = the shots that
+   hit, ah = the weapon if shots could hit it, and the rest as the original leaves them (they
+   reach the game: the boss's place when a stage ends) */
+static void collide_call(void)
+{
+    uint16_t sds = ds;
+    Mm1Touch t = mm1_collide(al, ah, (Mm1Box){ cx, dx, si, di });
+    mm1_collide_regs(&t);
+    ds = sds;
+}
+
 /* collide_with_player for object o in segment seg (the original reaches it and its frame
    through ds): al = its damage, ah = kind, the box from its frame */
 static OvlHit collide_in(uint16_t seg, Mm1Obj *o, uint8_t kind)
@@ -98,7 +206,7 @@ static OvlHit collide_in(uint16_t seg, Mm1Obj *o, uint8_t kind)
     dx = (uint16_t)(o->x + f->right);
     si = (uint16_t)(o->y + f->top);
     di = (uint16_t)(o->y + f->bottom);
-    collide_with_player();
+    collide_call();
     OvlHit h = { cl, ah };
     si = ssi; di = sdi;
     return h;
@@ -113,7 +221,11 @@ OvlHit ovl_collide_obj(Mm1Obj *o, uint8_t kind)
 void ovl_draw_bar(uint16_t column, uint8_t units, uint8_t colour)
 {
     di = column; ch = units; cl = colour;
+#if GAME_LIFT
     call_far(ovl_header()->draw_bar.seg, ovl_header()->draw_bar.off, 0);
+#else
+    DRV_ARG(drv_bar, column, bar(column, units, colour));
+#endif
 }
 
 OvlSaved ovl_enter(void)
@@ -300,7 +412,7 @@ static void flash_step(OvlFlash *v, uint16_t step)
         cx = 0; es = cx;
         cx = (uint16_t)(s->col << 4); dx = (uint16_t)(cx + 0x0F);
         si = (uint16_t)(s->row << 4); di = (uint16_t)(si + 0x0F);
-        collide_with_player();
+        collide_call();
     }
     si = step;
     ax = s->sound;
@@ -357,7 +469,11 @@ void ovl_no_transition(void)
 
 void ovl_draw_tile(void)
 {
+#if GAME_LIFT
     call_far(ovl_header()->draw_tile.seg, ovl_header()->draw_tile.off, 0);
+#else
+    DRV(drv_map_tile, map_tile(ah, di, bx));
+#endif
 }
 
 void ovl_sound_8(void)

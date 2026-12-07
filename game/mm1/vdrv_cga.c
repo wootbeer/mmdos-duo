@@ -46,6 +46,7 @@ static void cga_row_load(void)
     load_ptr += ROW;
 }
 
+#if GAME_LIFT
 // @lift 2A46 near plain=cga_row_load
 /* di kept; dx, al what the original's rotates through the carry leave */
 void cga_load_row(void)
@@ -63,6 +64,7 @@ void cga_load_row(void)
     es = scr()->shown.mem; cx = 0;
     flags_add16(at, ROW);
 }
+#endif /* GAME_LIFT */
 
 /* a sprite just loaded at seg:load_ptr to the CGA format, in place: 5 bytes per 8 pixels become
    4 (inverted mask pairs, then planes 0 and 1 as pairs, high bytes first). load_ptr past it.
@@ -86,6 +88,7 @@ static void cga_sprite_prep(uint16_t seg)
     load_ptr = dst;
 }
 
+#if GAME_LIFT
 // @lift 2A92 near timed plain=cga_sprite_prep
 /* ds = the sprite's segment; si, di kept; bx, ax the last unit's mask and pixels */
 void cga_prep_sprite(void)
@@ -97,6 +100,7 @@ void cga_prep_sprite(void)
     cx = 0; dx = 0;
     set_cf(0); set_zf(load_ptr == 0);
 }
+#endif /* GAME_LIFT */
 
 /* a tile from file_buf (rows of planes 0 and 1, 2 bytes each) to the data segment at 190h + at */
 static uint16_t cga_tile_load(uint16_t at)
@@ -113,6 +117,7 @@ static uint16_t cga_tile_load(uint16_t at)
     return (uint16_t)(at + TILE_BYTES);
 }
 
+#if GAME_LIFT
 // @lift 2ADF near plain=cga_tile_load
 /* di = where; moves on 64. bx, dx, al: what the rotates through the carry leave */
 void cga_load_tile(void)
@@ -134,6 +139,7 @@ void cga_load_tile(void)
     es = DATA_SEG; cx = 0;
     flags_sub16((uint16_t)(di + cga_tiles), cga_tiles);
 }
+#endif /* GAME_LIFT */
 
 /* a tile's mask from file_buf to the data segment at 4190h + at, as bit pairs */
 static uint16_t cga_mask_load(uint16_t at)
@@ -146,6 +152,7 @@ static uint16_t cga_mask_load(uint16_t at)
     return (uint16_t)(at + TILE_BYTES);
 }
 
+#if GAME_LIFT
 // @lift 2B1E near plain=cga_mask_load
 /* di = where; moves on 64 */
 void cga_load_mask(void)
@@ -157,6 +164,7 @@ void cga_load_mask(void)
     cx = 0;
     flags_sub16((uint16_t)(di + cga_tile_masks), cga_tile_masks);
 }
+#endif /* GAME_LIFT */
 
 /* ---- tiles ---- */
 
@@ -178,6 +186,7 @@ static void cga_tile_draw(uint16_t buf, uint8_t tile, uint16_t at)
     vtap_tile(buf, at0, tile, masked);
 }
 
+#if GAME_LIFT
 /* what drawing a tile leaves in ax: its mask's last word, or (no masking) the tile * 64 */
 static uint16_t cga_draw_ax(uint8_t tile)
 {
@@ -205,6 +214,7 @@ void mm1_cga_draw_tile(void)
     cga_tile_draw(es, tile, at);
     cga_tile_regs(tile, at);
 }
+#endif /* GAME_LIFT */
 
 /* where map column col, row row is in the back buffer */
 static uint16_t cga_map_at(uint16_t col, uint16_t row)
@@ -219,6 +229,7 @@ static void cga_map_tile_draw(uint8_t tile, uint16_t col, uint16_t row)
     cga_tile_draw(scr()->back.mem, tile, cga_map_at(col, row));
 }
 
+#if GAME_LIFT
 // @lift 2B8A far plain=cga_map_tile_draw
 /* ah = the tile, di = map column, bx = row; cx kept (in dx too) */
 void cga_map_tile(void)
@@ -230,6 +241,7 @@ void cga_map_tile(void)
     bx = (uint16_t)((uint16_t)(row - scr()->back.row) << 5);
     cga_tile_regs(tile, at);
 }
+#endif /* GAME_LIFT */
 
 /* ---- scrolling ---- */
 
@@ -266,6 +278,7 @@ static void cga_scroll_by(int16_t right, int16_t down)
     }
 }
 
+#if GAME_LIFT
 // @lift 2BB2 near timed plain=cga_scroll_by
 /* bx = pixels right, cx = down; ds, es, si, di kept; bx as ega's; ax, dx what the last tile
    drawn left (else the data segment and the map's width) */
@@ -290,6 +303,7 @@ void mm1_cga_scroll(void)
     }
     cx = 0;
 }
+#endif /* GAME_LIFT */
 
 /* ---- energy bars ---- */
 
@@ -321,6 +335,7 @@ static void cga_bar_draw(uint16_t x, uint8_t filled, uint8_t colour)
     }
 }
 
+#if GAME_LIFT
 // @lift 2CEE far plain=cga_bar_draw
 /* di = x, ch = units filled; ds, es, si, di, dx kept */
 void cga_bar(void)
@@ -332,6 +347,7 @@ void cga_bar(void)
     bx = (ch & 0x80) ? 0 : 0x00FF;
     set_cf((uint16_t)(at - ROW - 31 * 2 * ROW + 1) < 2 * ROW + 1); set_zf(1);
 }
+#endif /* GAME_LIFT */
 
 /* ---- sprites ---- */
 
@@ -365,6 +381,7 @@ static void cga_sprite_blit(uint16_t seg, uint16_t src, uint16_t buf, uint16_t a
     } while (--n);
 }
 
+#if GAME_LIFT
 /* what the blit leaves, from where it started (es = buf); ah as it was, unless masked */
 static void cga_blit_regs(uint16_t seg, uint16_t src, uint16_t buf, uint16_t at, int masked)
 {
@@ -388,6 +405,7 @@ void cga_blit_sprite(void)
     cga_sprite_blit(ds, src, es, at);
     cga_blit_regs(ds, src, es, at, !(scr()->vflags & (VF_NO_MASKING | VF_OPAQUE)));
 }
+#endif /* GAME_LIFT */
 
 /* draw sprite queue entry q (see ega_sprite_draw) into the shown buffer.
    (The time: the original's instructions on each path) */
@@ -446,6 +464,7 @@ done:
     return r;
 }
 
+#if GAME_LIFT
 // @lift 2D46 near timed plain=cga_sprite_draw
 /* bx = the queue entry (code segment), kept. Leaves ds = di = data segment, zf if no flags
    are left; unmasked, ah is what came before the blit (the mirroring's last byte, or the
@@ -477,6 +496,7 @@ void cga_sprite(void)
     bx = sbx;
     set_cf(0); set_zf(scr()->vflags == 0);
 }
+#endif /* GAME_LIFT */
 
 /* ---- the screen ---- */
 
@@ -514,6 +534,7 @@ static uint16_t cga_page_show(void)
     return scr()->shown.mem;
 }
 
+#if GAME_LIFT
 /* the registers after copying 192 rows from src to the screen */
 static void cga_copy_regs(uint16_t src)
 {
@@ -533,6 +554,7 @@ void cga_show(void)
     cga_copy_regs(src);
     ax = DATA_SEG; ds = ax;
 }
+#endif /* GAME_LIFT */
 
 /* draw the animated tiles in view into the shown buffer */
 static void cga_anim_draw(void)
@@ -540,6 +562,7 @@ static void cga_anim_draw(void)
     vdrv_anim_view(scr()->shown.mem, 0, 4, TILE_ROWS - 4 * VIEW_COLS);
 }
 
+#if GAME_LIFT
 // @lift 2E99 near plain=cga_anim_draw
 /* ds, si, di kept; bl = the last tile in view; ax, dx what the last animated tiles left */
 void cga_anim_tiles(void)
@@ -555,6 +578,7 @@ void cga_anim_tiles(void)
     flags_add16(last, s->width);
     si = ssi; di = sdi; ds = sds;
 }
+#endif /* GAME_LIFT */
 
 /* where screen row line / 4 (rows two at a time: one bank), tile column col is on the screen */
 static uint16_t cga_screen_at(uint16_t line, uint16_t col)
@@ -574,6 +598,7 @@ static void cga_screen_tile_put(uint8_t tile, uint16_t line, uint16_t col)
     }
 }
 
+#if GAME_LIFT
 // @lift 2ED8 near plain=cga_screen_tile_put
 /* ah = the tile, bx = screen row (row_ofs index), cx = tile column; di is left after it */
 void cga_screen_tile(void)
@@ -585,6 +610,7 @@ void cga_screen_tile(void)
     di = (uint16_t)(at + 8 * SCREEN_ROW);
     flags_sub16((uint16_t)(at + 7 * SCREEN_ROW + CGA_BANK + 4), CGA_BANK - SCREEN_ROW + 4);
 }
+#endif /* GAME_LIFT */
 
 /* an energy bar straight onto the screen at screen row line / 2, column col: filled of 32 units */
 static void cga_screen_bar_put(uint16_t line, uint16_t col, uint8_t filled, uint8_t colour)
@@ -603,6 +629,7 @@ static void cga_screen_bar_put(uint16_t line, uint16_t col, uint8_t filled, uint
     }
 }
 
+#if GAME_LIFT
 // @lift 2F1D near plain=cga_screen_bar_put
 /* bx = screen row, cx = column, dh = units filled; di is left after it (dh less 32) */
 void cga_screen_bar(void)
@@ -613,6 +640,7 @@ void cga_screen_bar(void)
     di = (uint16_t)(at + CGA_BANK - SCREEN_ROW - 32 * SCREEN_ROW);
     flags_sub16((uint16_t)(di + SCREEN_ROW), SCREEN_ROW);
 }
+#endif /* GAME_LIFT */
 
 /* back to the first buffers, and draw the whole view into the shown one */
 static void cga_view_redraw(void)
@@ -625,6 +653,7 @@ static void cga_view_redraw(void)
         for (int c = 0; c < VIEW_COLS; c++) cga_tile_draw(s->shown.mem, D8((uint16_t)(map + c)), (uint16_t)(at + 4 * c));
 }
 
+#if GAME_LIFT
 // @lift 2F74 near plain=cga_view_redraw
 void cga_redraw(void)
 {
@@ -640,6 +669,7 @@ void cga_redraw(void)
     cx = 0;
     flags_add16(last, s->width);
 }
+#endif /* GAME_LIFT */
 
 /* clear the shown buffer to colour 1 and make it buf_seg(0) */
 static void cga_screen_clear(void)
@@ -652,6 +682,7 @@ static void cga_screen_clear(void)
     for (uint16_t at = 0; at < PAGE_SIZE; at++) SET8(s->shown.mem, at, 0x55);
 }
 
+#if GAME_LIFT
 // @lift 2FB0 near plain=cga_screen_clear
 void cga_clear(void)
 {
@@ -659,6 +690,7 @@ void cga_clear(void)
     es = buf_seg(0); ax = 0x5555; di = PAGE_SIZE; cx = 0;
     set_cf(0); set_zf(1);
 }
+#endif /* GAME_LIFT */
 
 /* copy the first buffer to the screen as it is (no scroll offset) */
 static void cga_page_present(void)
@@ -666,6 +698,7 @@ static void cga_page_present(void)
     cga_copy_screen(buf_seg(0), 0, 0);
 }
 
+#if GAME_LIFT
 // @lift 2FD4 near plain=cga_page_present
 /* ds, si, di kept */
 void cga_present(void)
@@ -676,6 +709,7 @@ void cga_present(void)
     ax = VSEG_CGA;
     si = ssi; di = sdi;
 }
+#endif /* GAME_LIFT */
 
 /* free the two buffers */
 static int cga_buffers_free(void)
@@ -684,12 +718,14 @@ static int cga_buffers_free(void)
     return 1;
 }
 
+#if GAME_LIFT
 // @lift 300B near plain=cga_buffers_free
 /* cf on error; the registers as DOS leaves them */
 void cga_free(void)
 {
     cga_buffers_free();
 }
+#endif /* GAME_LIFT */
 
 /* the mirror table: each byte's 4 pixels (bit pairs) in the other order */
 static void cga_flip_table(void)
@@ -710,7 +746,7 @@ static const uint16_t cga_entries[VDRV_ENTRIES] = {
 static int cga_mode_init(void)
 {
     Mm1Screen *s = scr();
-    ax = 0x0004; dos_int(0x10);
+    sh_bios_mode(0x04);
     for (int i = 0; i < 2; i++) {
         uint16_t seg;
         if (!vdrv_dos_alloc(0x888, &seg)) return 0;
@@ -732,6 +768,7 @@ static int cga_mode_init(void)
     return 1;
 }
 
+#if GAME_LIFT
 // @lift 3020 near plain=cga_mode_init
 /* cf on error (no memory) */
 void cga_init(void)
@@ -741,10 +778,11 @@ void cga_init(void)
     ax = 0x300B; bx = 0x100; cx = 0; dl = 0;
     set_cf(0); set_zf(1);                           /* zf from the last inc dl */
 }
+#endif /* GAME_LIFT */
 
 const Mm1VideoDriver mm1_vdrv_cga = {
     "CGA", cga_entries, cga_mode_init, cga_buffers_free, cga_row_load, cga_sprite_prep,
     cga_tile_load, cga_mask_load, cga_map_tile_draw, cga_scroll_by, cga_bar_draw, cga_sprite_draw,
     cga_page_show, cga_anim_draw, cga_screen_tile_put, cga_screen_bar_put, cga_view_redraw,
-    cga_screen_clear, cga_page_present,
+    cga_screen_clear, cga_page_present, cga_tile_draw,
 };

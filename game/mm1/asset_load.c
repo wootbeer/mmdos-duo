@@ -52,6 +52,7 @@ static Unpacked unpack(uint16_t seg, uint16_t at, uint16_t n)
     return u;
 }
 
+#if GAME_LIFT
 /* the registers read_packed leaves: ds = es = the segment, si where it stopped, ax the end,
    cx and dx from the last read or run, bx the handle; cf on a read error, else zf = it
    stopped at the end */
@@ -64,16 +65,18 @@ static void unpacked_regs(uint16_t seg, const Unpacked *u)
     if (u->ok) flags_sub16(u->at, u->end);
     set_cf(!u->ok);
 }
+#endif /* GAME_LIFT */
 
 /* unpack n bytes of the open file to seg:at, leaving the registers as read_packed does (the
    driver's loaders run after it and see them). 1 if read */
 int mm1_read_packed(uint16_t seg, uint16_t at, uint16_t n)
 {
     Unpacked u = unpack(seg, at, n);
-    unpacked_regs(seg, &u);
+    REGS(unpacked_regs(seg, &u));
     return u.ok;
 }
 
+#if GAME_LIFT
 // @lift 1898 near timed plain=mm1_read_packed
 /* unpack ax bytes from the file to es:si: cf on a read error; si past the end, ax = the end,
    ds = es */
@@ -81,13 +84,19 @@ void read_packed(void)
 {
     mm1_read_packed(es, si, ax);
 }
+#endif /* GAME_LIFT */
 
 /* the driver puts the picture row in file_buf onto the screen at load_ptr (row: the rows
    left, in di as the original has it) */
 static void vid_load_row(uint16_t row)
 {
+#if GAME_LIFT
     di = row;
     call_asm(V16(drv_load_row));
+#else
+    (void)row;
+    DRV(drv_load_row, load_row());
+#endif
 }
 
 /* load a picture (192 rows) from the file named at seg:name onto the screen, a row at a time
@@ -96,7 +105,8 @@ static void vid_load_row(uint16_t row)
 int mm1_load_picture(uint16_t seg, uint16_t name)
 {
     file_name_seg = seg; file_name_off = name;
-    if (!mm1_dos_open(seg, name)) return load_error = 'O';
+    uint16_t handle;                                /* not kept */
+    if (!mm1_dos_open(seg, name, &handle)) return load_error = 'O';
     load_ptr = 0;
     for (uint16_t row = PICTURE_ROWS; row; row--) {
         if (!mm1_read_packed(game_dseg, file_buf, PICTURE_ROW)) {
@@ -110,6 +120,7 @@ int mm1_load_picture(uint16_t seg, uint16_t name)
     return 0;
 }
 
+#if GAME_LIFT
 // @lift 3107 near plain=mm1_load_picture
 /* ds:dx = the file name. cf on error; di = 0 */
 void load_picture(void)
@@ -119,13 +130,20 @@ void load_picture(void)
     if (!error) { di = 0; set_zf(1); }
     set_cf(error != 0);
 }
+#endif /* GAME_LIFT */
 
-/* the driver turns the sprite just read at load_ptr into its format. The registers are the
-   original's: what unpacking left, es:di = the frame, si = the sprites left */
-static void vid_prep_sprite(uint16_t fseg, uint16_t frame, uint16_t left)
+/* the driver turns the sprite just read at seg:load_ptr into its format. The rig's registers are
+   the original's: what unpacking left (ds = seg), es:di = the frame, si = the sprites left */
+static void vid_prep_sprite(uint16_t seg, uint16_t fseg, uint16_t frame, uint16_t left)
 {
+#if GAME_LIFT
+    (void)seg;                                      /* ds, as unpacking left it */
     es = fseg; di = frame; si = left;
     call_asm(V16(drv_prep_sprite));
+#else
+    (void)fseg; (void)frame; (void)left;
+    DRV(drv_prep_sprite, prep_sprite(seg));
+#endif
 }
 
 /* load the sprite file named at seg:name to segment to (room bytes free there), filling in the
@@ -139,8 +157,9 @@ Mm1Loaded mm1_load_sprites(uint16_t seg, uint16_t name, uint16_t fseg, uint16_t 
     file_name_seg = seg; file_name_off = name;
     load_seg = to; load_limit = room;
     load_ptr = 0;
-    if (!mm1_dos_open(seg, name)) { r.error = load_error = 'O'; return r; }
-    file_handle = ax;
+    uint16_t handle;
+    if (!mm1_dos_open(seg, name, &handle)) { r.error = load_error = 'O'; return r; }
+    file_handle = handle;
     if (!mm1_dos_read(file_handle, game_dseg, file_buf, 2)) goto read_error;
     uint16_t left = V16(file_buf);                  /* the number of sprites */
     uint16_t width_at = (uint16_t)(frames + offsetof(Mm1Frame, width));   /* the original's di */
@@ -159,7 +178,7 @@ Mm1Loaded mm1_load_sprites(uint16_t seg, uint16_t name, uint16_t fseg, uint16_t 
         d->mirrored = 0;
         load_units = units;
         if (!mm1_read_packed(to, load_ptr, d->size)) goto read_error;
-        vid_prep_sprite(fseg, width_at, left);
+        vid_prep_sprite(to, fseg, width_at, left);
         width_at += FRAME_SIZE;
     } while (--left);
     r.frames_end = (uint16_t)(width_at - offsetof(Mm1Frame, width));
@@ -173,6 +192,7 @@ read_error:                                         /* not reached by the tests 
     return r;
 }
 
+#if GAME_LIFT
 // @lift 3165 near plain=mm1_load_sprites
 /* ds:dx = the file name, ax = the segment, cx = the room, es:di = the frames. cf on error;
    si = 0, di = the width field of the frame after the last */
@@ -187,3 +207,4 @@ void load_sprites(void)
     }
     set_cf(r.error != 0);
 }
+#endif /* GAME_LIFT */

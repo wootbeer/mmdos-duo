@@ -1,34 +1,16 @@
 /* files.h - Mega Man (MM1): the file loaders as plain C (asset_load.c: packed data, pictures,
  * sprite files; stage_files.c: a stage's files), for the screens and the main loop. DOS is
- * register code: the dos_* helpers set its inputs as the original does before each int 21h.
+ * the machine's: the dos_* helpers call it as the original does (game/shared/machine.c).
  * Names are ours. */
 #ifndef MM1_FILES_H
 #define MM1_FILES_H
 #include "mm1.h"
 
-/* DOS: open the file named at seg:name for reading (ax = its handle); 1 if it opened */
-static inline int mm1_dos_open(uint16_t seg, uint16_t name)
-{
-    ds = seg; dx = name;
-    ax = 0x3D00;
-    dos_int(0x21);
-    return !get_cf();
-}
-/* read n bytes of the file to seg:to; 1 if read */
-static inline int mm1_dos_read(uint16_t handle, uint16_t seg, uint16_t to, uint16_t n)
-{
-    bx = handle; cx = n;
-    ds = seg; dx = to;
-    ax = 0x3F00;
-    dos_int(0x21);
-    return !get_cf();
-}
-static inline void mm1_dos_close(uint16_t handle)
-{
-    bx = handle;
-    ax = 0x3E00;
-    dos_int(0x21);
-}
+/* DOS (game/shared/machine.c): open the file named at seg:name for reading (its handle to
+   *handle); 1 if it opened. Read n bytes of the file to seg:to; 1 if read. Close it */
+static inline int mm1_dos_open(uint16_t seg, uint16_t name, uint16_t *handle) { return sh_dos_open(seg, name, handle); }
+static inline int mm1_dos_read(uint16_t handle, uint16_t seg, uint16_t to, uint16_t n) { return sh_dos_read(handle, seg, to, n); }
+static inline void mm1_dos_close(uint16_t handle) { sh_dos_close(handle); }
 
 /* what loading a sprite file did */
 typedef struct {

@@ -34,6 +34,7 @@ uint16_t mm1_map_index(uint16_t x, uint16_t y)
     return sh_map_index(TILE_RULES, x, y);
 }
 
+#if GAME_LIFT
 // @lift 376C near plain=mm1_map_index
 /* bx = x, di = y: bx = the tile there, di = its row * 2 */
 void tile_under(void)
@@ -43,6 +44,7 @@ void tile_under(void)
     bx = map_cell(i);
     set_cf(0); set_zf(1);                           /* xor bh, bh */
 }
+#endif /* GAME_LIFT */
 
 /* the object's x speed carries on from frame to frame. This frame's move (move_dx) adds to it,
    up to 8. Without one, or against it, it falls toward 0 by the friction of the ground under it
@@ -57,6 +59,7 @@ static int mm1_obj_friction(Mm1Obj *o, uint8_t attr, uint8_t *slowed)
     return push;
 }
 
+#if GAME_LIFT
 // @lift 378A near plain=mm1_obj_friction
 /* si = the object (ds), ah = the ground's attributes, move_dx = the wanted move: cx = the new
    speed, dl = 1 if it pushed with a move */
@@ -67,6 +70,7 @@ void mm1_apply_friction(void)
     dl = (uint8_t)mm1_obj_friction(o, ah, &slowed);
     cx = (uint16_t)o->vx;
 }
+#endif /* GAME_LIFT */
 
 /* a conveyor belt (ATTR_CONVEYOR, its push in bits 4-6) adds to move_dx, which stays within 8.
    Not reached by the tests */
@@ -75,23 +79,17 @@ static void mm1_obj_conveyor(uint8_t attr)
     sh_conveyor(TILE_RULES, attr);
 }
 
+#if GAME_LIFT
 // @lift 3807 near plain=mm1_obj_conveyor
 /* ah = the ground's attributes */
 void apply_conveyor(void)
 {
     mm1_obj_conveyor(ah);
 }
+#endif /* GAME_LIFT */
 
 /* a shared scan as MM1 names it */
 static Mm1Scan mm1_scan(ShScan s) { return (Mm1Scan){ s.bits, s.damage, s.last, s.end }; }
-
-/* the registers a scan leaves (down a column: cf from the last step's add) */
-static void scan_regs(Mm1Scan s, int column)
-{
-    dl = s.flags; dh = s.damage; bx = s.last; di = s.end; cx = 0;
-    al = mm1_tiles()->flags[s.last];
-    set_cf(column && s.end < map_width); set_zf(s.end == 0);
-}
 
 /* the tiles down the column at x, from the row of top to that of bottom - 1 */
 Mm1Scan mm1_scan_down(uint16_t x, uint16_t top, uint16_t bottom)
@@ -99,13 +97,15 @@ Mm1Scan mm1_scan_down(uint16_t x, uint16_t top, uint16_t bottom)
     return mm1_scan(sh_scan_down(TILE_RULES, x, top, bottom));
 }
 
+#if GAME_LIFT
 // @lift 383A near plain=mm1_scan_down
 /* di = x, bx = top, cx = bottom: dl = the tiles' flags, dh = the worst damage, bx = the last
    tile, al = its flags, di = the map index after it */
 void scan_tiles_down_column(void)
 {
-    scan_regs(mm1_scan_down(di, bx, cx), 1);
+    mm1_scan_regs(mm1_scan_down(di, bx, cx), 1);
 }
+#endif /* GAME_LIFT */
 
 /* the tiles along the row of y, from the column of left to that of right */
 Mm1Scan mm1_scan_across(uint16_t y, uint16_t left, uint16_t right)
@@ -113,12 +113,14 @@ Mm1Scan mm1_scan_across(uint16_t y, uint16_t left, uint16_t right)
     return mm1_scan(sh_scan_across(TILE_RULES, y, left, right));
 }
 
+#if GAME_LIFT
 // @lift 3953 near plain=mm1_scan_across
 /* bx = y, di = left, cx = right: as scan_tiles_down_column */
 void scan_tiles_along_row(void)
 {
-    scan_regs(mm1_scan_across(bx, di, cx), 0);
+    mm1_scan_regs(mm1_scan_across(bx, di, cx), 0);
 }
+#endif /* GAME_LIFT */
 
 /* move the object (in segment seg: its frame is there too) sideways by step: friction and
    conveyors first, as its phys bits say, not on a ladder. Then stop at a wall, at the tile's edge */
@@ -151,26 +153,7 @@ Mm1Move mm1_obj_move_x(uint16_t seg, Mm1Obj *o, int16_t step)
     return r;
 }
 
-/* the registers move_object_x leaves for move m of an object with these phys bits: see below */
-void mm1_move_x_regs(const Mm1Move *m, uint8_t phys)
-{
-    al = phys;
-    if (!m->ladder) {
-        ah = m->attr;
-        if (m->slowed) al &= ~PHYS_CONVEYORS;       /* its friction code clears it */
-    }
-    if (!m->dir) {
-        dx = 0; di = m->frame; bx = m->box; cx = 0;
-        set_cf(0); set_zf(1);
-        return;
-    }
-    scan_regs(m->scan, 1);
-    cx = (uint16_t)m->move;
-    dl = m->hit;
-    if (!m->stopped) { di = m->edge; set_cf(0); set_zf(1); }
-    else { di = (uint16_t)m->move; set_cf(m->dir < 0 && m->move != 0); set_zf(m->move == 0); }
-}
-
+#if GAME_LIFT
 // @lift 388A far plain=mm1_obj_move_x
 /* si = the object (ds), cx = the move: cx = the move made, dl = the wall bit that stopped it,
    dh = the damage of the tiles touched. As the original: al = the last tile's flags (or the
@@ -182,6 +165,7 @@ void move_object_x(void)
     Mm1Move r = mm1_obj_move_x(ds, o, (int16_t)cx);
     mm1_move_x_regs(&r, o->phys);
 }
+#endif /* GAME_LIFT */
 
 /* gravity: the object's y speed grows by pull and this frame's move_dy, at most 15 either
    way; move_dy gets it too */
@@ -190,6 +174,7 @@ static void mm1_obj_gravity(Mm1Obj *o, int8_t pull)
     o->vy = sh_gravity(TILE_RULES, o->vy, pull);
 }
 
+#if GAME_LIFT
 // @lift 3929 near plain=mm1_obj_gravity
 /* si = the object (ds), ah = the pull: bx = the new y speed, dx = ax */
 void apply_gravity(void)
@@ -201,6 +186,7 @@ void apply_gravity(void)
     set_cf((uint16_t)v < 15); set_zf(v == 15);      /* the clamp's last compare */
     dx = ax; bx = (uint16_t)o->vy;
 }
+#endif /* GAME_LIFT */
 
 /* move the object (in segment seg) up or down by step, across being its move across (for the
    box): gravity first (by pull), as its phys bits say, not on a ladder. Then land on a floor
@@ -256,27 +242,7 @@ Mm1Move mm1_obj_move_y(uint16_t seg, Mm1Obj *o, int16_t across, int16_t step, in
     return r;
 }
 
-/* the registers move_object_y leaves for move m of an object with these phys bits (ah, the
-   pull, kept unless it stopped): see below */
-void mm1_move_y_regs(const Mm1Move *m, uint8_t phys)
-{
-    al = phys;
-    if (!m->dir) {
-        dx = 0; bx = m->frame; cx = 0; di = m->box;
-        set_cf(0); set_zf(1);
-        return;
-    }
-    scan_regs(m->scan, 0);
-    cx = (uint16_t)m->move;
-    bx = m->edge;
-    if (m->stopped) {
-        ax = (uint16_t)m->move;
-        if (m->dir > 0) bx = (uint16_t)((m->edge + m->want) & 0xF);
-    }
-    dl = m->hit;
-    set_cf(0); set_zf(dl == 0);
-}
-
+#if GAME_LIFT
 // @lift 39A1 far plain=mm1_obj_move_y
 /* si = the object (ds), bx = its move across, cx = the move, ah = the pull: cx = the move made,
    dl = the floor bits (4, 2) or the ceiling bit (8) of the tiles met, dh = their damage. As the
@@ -289,3 +255,4 @@ void move_object_y(void)
     Mm1Move r = mm1_obj_move_y(ds, o, (int16_t)bx, (int16_t)cx, (int8_t)ah);
     mm1_move_y_regs(&r, o->phys);
 }
+#endif /* GAME_LIFT */

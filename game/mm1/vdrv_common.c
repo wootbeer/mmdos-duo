@@ -25,6 +25,20 @@ const Mm1VideoDriver *mm1_video_driver(void)
     return NULL;
 }
 
+/* the init of driver `which` (MM1_EGA, MM1_CGA, MM1_TANDY): 1 if it is set up */
+int mm1_video_init(int which)
+{
+    static const Mm1VideoDriver *const all[] = { &mm1_vdrv_ega, &mm1_vdrv_cga, &mm1_vdrv_tandy };
+    return all[which]->init();
+}
+
+/* the routine the game's table has at slot (the far ones with their segment after) */
+const Lifted *mm1_drv_routine(uint16_t slot)
+{
+    int far = slot == drv_map_tile || slot == drv_bar;
+    return lift_at(far ? V16(slot + 2) : lift_code(), V16(slot));
+}
+
 /* is an animated map tile (kind: its Mm1Tiles.kind) drawn this frame, and as which tile?
    TILE_ANIM_ALT: every 4^(kind & 3) frames, alternating between two tiles (with TILE_ANIM_CYCLE:
    cycling through four, the fourth shown as the second), started kind >> 2 frames on.
@@ -59,6 +73,7 @@ VdrvAnim vdrv_anim_tile(uint8_t tile, uint8_t kind)
     return a;
 }
 
+#if GAME_LIFT
 // @lift 1901 near plain=vdrv_anim_tile
 /* bl = the tile, al = its kind, di = where (ds = data segment): draws it through the driver's
    table if its time has come. di, si, cx are kept; the skip leaves ah = what is left of the
@@ -81,13 +96,19 @@ void draw_anim_tile(void)
     }
     di = sdi; si = ssi; cx = scx;
 }
+#endif /* GAME_LIFT */
 
 /* the driver's draw tile, through the game's table, as draw_anim_tile calls it: tile at
    seg:at, cx = count (the driver keeps it) */
 static void vid_draw_tile(uint16_t seg, uint16_t at, uint8_t tile, uint16_t count)
 {
+#if GAME_LIFT
     ds = DATA_SEG; es = seg; di = at; ah = tile; cx = count;
     call_asm(V16(drv_draw_tile));
+#else
+    (void)count;
+    DRV(drv_draw_tile, draw_tile(seg, tile, at));
+#endif
 }
 
 /* the count draw_anim_tile has in cx when it draws: an alternating tile's kind >> 2, else the
@@ -118,6 +139,7 @@ void vdrv_anim_view(uint16_t seg, uint16_t at, uint16_t step, uint16_t row_skip)
     }
 }
 
+#if GAME_LIFT
 /* ax and dx as the original's animated tile loop leaves them (the CGA and Tandy drivers; the
    EGA one sets them after): al the last tile's kind, or what drawing it left; ah what the
    last animated tile left; dx what the last draw left: the count in cx (dx_count, CGA) or
@@ -141,4 +163,5 @@ void vdrv_anim_regs(uint16_t ax0, uint16_t dx0, uint16_t (*draw_ax)(uint8_t tile
         }
     ax = rax; dx = rdx;
 }
+#endif /* GAME_LIFT */
 

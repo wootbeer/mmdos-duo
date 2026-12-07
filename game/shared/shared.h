@@ -15,6 +15,9 @@
 #ifndef SHARED_H
 #define SHARED_H
 #include <stddef.h>
+#ifndef GAME_PLAIN
+#define GAME_PLAIN                      /* plain C: no registers in the client (game/x86.h) */
+#endif
 #include "../x86.h"
 
 /* a place in the game's memory: segment game_dseg + para, offset off */

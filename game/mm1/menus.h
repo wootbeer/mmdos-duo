@@ -6,10 +6,10 @@
  * the original with interrupts off and the key never comes): they are nocheck, and checked by
  * running them (rig -c) and comparing the screens with the original's. Their work is plain C;
  * the converted routines they call that the verifier only sees from here (the player's frame,
- * the shots, the loaders, the joystick, the setup screen's text) are still called through
- * their address (call_asm/call_far), so that under -v each of those calls is checked; so are
- * the video driver's, through the game's table. The routines that are checked elsewhere
- * anyway, or nocheck themselves, are called as plain C (CHARGED: with their time). */
+ * the shots, the loaders, the joystick, the setup screen's text) the rig calls through their
+ * address (call_asm/call_far), so that under -v each of those calls is checked; so are the
+ * video driver's, through the game's table. The client calls them all as plain C (VIA, DRV:
+ * charged with their time), as the rig does the routines checked elsewhere anyway. */
 #ifndef MM1_MENUS_H
 #define MM1_MENUS_H
 #include "stage_play.h"
@@ -96,54 +96,68 @@ static inline const Mm1Placed *mm1_placed(uint16_t off) { return (const Mm1Place
 #define SELECT_FRAMES       0x0B80          /* SELECT.FRM's frames */
 #define GFX_ROOM            0xFF00          /* room in the graphics buffer (1FC0) */
 
-/* ---- register code the screens call ---- */
+/* ---- the video driver, through the game's table (drv_* in mm1.h) ---- */
 
-/* the video driver, through the game's table (drv_* in mm1.h) */
 static inline void mm1_vid_screen_tile(uint8_t tile, uint16_t line, uint16_t col)
 {
+#if GAME_LIFT
     ah = tile; bx = line; cx = col;
     call_asm(V16(drv_screen_tile));
+#else
+    DRV(drv_screen_tile, screen_tile(tile, line, col));
+#endif
 }
 static inline void mm1_vid_screen_bar(uint16_t line, uint16_t col, uint8_t filled, uint8_t colour)
 {
+#if GAME_LIFT
     bx = line; cx = col; dh = filled; dl = colour;
     call_asm(V16(drv_screen_bar));
+#else
+    DRV(drv_screen_bar, screen_bar(line, col, filled, colour));
+#endif
 }
 static inline void mm1_vid_clear(uint16_t how)
 {
+#if GAME_LIFT
     cx = how;
     call_asm(V16(drv_clear));
+#else
+    (void)how;
+    DRV(drv_clear, clear());
+#endif
 }
-static inline void mm1_vid_present(void) { call_asm(V16(drv_present)); }
+static inline void mm1_vid_present(void)
+{
+#if GAME_LIFT
+    call_asm(V16(drv_present));
+#else
+    DRV(drv_present, present());
+#endif
+}
 static inline void mm1_vid_scroll(uint16_t x, uint16_t y)
 {
+#if GAME_LIFT
     bx = x; cx = y;
     call_asm(V16(drv_scroll));
+#else
+    DRV(drv_scroll, scroll((int16_t)x, (int16_t)y));
+#endif
 }
-/* the stage overlay's enemies and boss, at the camera: 1 if the boss is beaten (at ax, bx).
-   ah stays the data segment's, as the original has it */
-static inline int mm1_stage_enemies(void)
-{
-    ax = SEG_DATA0; ds = ax;
-    al = screen_state;
-    bx = cam_tile_x;
-    cx = cam_tile_y;
-    call_far(M16(SEG_CODE0, STAGE_ENEMIES + 2), V16(STAGE_ENEMIES), 0);
-    return get_cf();
-}
-/* a checked routine with no inputs, by its address: its cf */
+#if GAME_LIFT
+/* a checked routine with no inputs, by its address: its cf (the rig) */
 static inline int mm1_call_cf(uint16_t a)
 {
     call_asm(a);
     return get_cf();
 }
+#endif
 
 /* ---- plain C ---- */
 
 /* menus.c */
 int mm1_setup_run(void);                /* the vid_flags chosen, or -1 on Esc */
 int mm1_stage_choose(void);             /* 0, or 1 on F10 or a load error */
-void mm1_wait_for_space(void);
+int mm1_wait_for_space(void);           /* the joystick's buttons last read (al), or -1 */
 void mm1_cpu_delay(uint32_t instructions);
 void mm1_queue_sprite_at(uint16_t frame, uint16_t x, uint16_t y);
 /* load_sprites and load_picture through their address (checked): 1 if loaded */
@@ -157,6 +171,11 @@ int mm1_boss_frame(void);
 uint16_t mm1_weapon_choose(void);
 /* setup_text.c */
 void mm1_setup_menu_draw(void);
+
+/* main_loop.c: the program, from the setup screen to the driver's memory freed; machine.c
+   enters it and leaves to DOS */
+#define EXIT_PLAYER         'X'             /* exit_code: the player stopped, nothing to show */
+void mm1_run(void);
 
 /* the routines */
 void mm1_setup_screen(void);

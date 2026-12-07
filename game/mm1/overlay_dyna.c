@@ -10,6 +10,7 @@
  * flags the original leaves. The game reaches the entry points (start_position, can_break,
  * touch, enemies, and the events and no_transition as the screen transition), the events' ends
  * through EVENT_END and the restarts through RESTART; the rest only this file's C calls. */
+#define GAME_MACHINE                    /* register code in both builds (overlay.h) */
 #include "overlay.h"
 
 /* the overlay's objects */
@@ -1125,3 +1126,24 @@ void dyna_start_position(void)
     bx = 7;
     flags_zc(1, 0);
 }
+
+/* ---- the routines by their offset (ovl_call, the entries: overlay_common.c) ---- */
+const OvlRoutine ovl_dyna_routines[] = {
+    { 0x0B31, dyna_rand }, { 0x0B43, dyna_can_break }, { 0x0B45, dyna_touch },
+    { 0x0B7C, dyna_no_transition }, { 0x0B7F, dyna_nothing }, { 0x0B80, dyna_first_event },
+    { 0x0C1B, dyna_end_carrier }, { 0x0C22, dyna_rocks_event }, { 0x0D25, dyna_nothing_rocks },
+    { 0x0D26, dyna_flash_event }, { 0x0D9A, dyna_end_flash }, { 0x0DBA, dyna_vents_event },
+    { 0x0EC8, dyna_end_vents }, { 0x0F11, dyna_drips_event }, { 0x10E8, dyna_end_drips },
+    { 0x1131, dyna_carrier_event }, { 0x11AA, dyna_end_carrier_b }, { 0x11B1, dyna_hazards_event },
+    { 0x1386, dyna_end_hazards }, { 0x13BD, dyna_walkers_event }, { 0x14D5, dyna_end_walkers },
+    { 0x14F4, dyna_gate }, { 0x15C9, dyna_gate_nothing }, { 0x15CA, dyna_boss_gate },
+    { 0x16FD, dyna_end_boss }, { 0x170A, dyna_bomb_landed }, { 0x171A, dyna_flash_tiles },
+    { 0x17E6, dyna_drop_item }, { 0x1846, dyna_collide }, { 0x186C, dyna_walkers },
+    { 0x1911, dyna_carrier }, { 0x1B61, dyna_flames }, { 0x1BBE, dyna_cranes },
+    { 0x1C89, dyna_pistons }, { 0x1CF5, dyna_drips }, { 0x1D91, dyna_vents },
+    { 0x1EEA, dyna_rocks }, { 0x1F6F, dyna_jets }, { 0x1FDB, dyna_boss },
+    { 0x213F, dyna_update_items }, { 0x21DB, dyna_enemies }, { 0x2211, dyna_restart_start },
+    { 0x2229, dyna_restart_rocks }, { 0x2241, dyna_restart_hazards }, { 0x2259, dyna_restart_gate },
+    { 0x226C, dyna_start_position },
+    { 0, 0 },
+};

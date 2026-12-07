@@ -1,6 +1,7 @@
 /* vtap.c - the scene tap's hook (vtap.h) and the decoders both games' drivers share: the
  * sprite formats as the loaders leave them, before a driver converts them in place. They only
  * read the game's memory (never through the video devices) and run only when the hook is set. */
+#define GAME_PLAIN                      /* plain C: no registers in the client (game/x86.h) */
 #include "vtap.h"
 #include "../x86.h"
 #include <stdlib.h>

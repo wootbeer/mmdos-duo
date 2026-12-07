@@ -84,14 +84,16 @@ void (*lift_enter_hook)(const Lifted *l);
 
 uint16_t lift_enter_arg;
 
-void lift_call(const Lifted *l)
+void lift_call_by(const Lifted *l, void (*fn)(void))
 {
     lift_enter_arg = cpu.r[DI];
     if (lift_enter_hook) lift_enter_hook(l);
     charge(l->pre);
-    l->fn();
+    fn();
     charge(l->post);
 }
+
+void lift_call(const Lifted *l) { lift_call_by(l, l->fn); }
 
 /* CHARGED (x86.h): a plain call in place of call_asm, charged as the hook would charge it */
 void lift_charge(const Lifted *l, int after)

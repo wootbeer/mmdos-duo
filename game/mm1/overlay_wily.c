@@ -10,6 +10,7 @@
  * flags the original leaves. The game reaches the entry points (start_position, can_break,
  * touch, enemies, and the events and no_transition as the screen transition); the events' ends
  * and the restarts are reached through EVENT_END and RESTART; the rest only this file's C calls. */
+#define GAME_MACHINE                    /* register code in both builds (overlay.h) */
 #include "overlay.h"
 
 /* the overlay's objects */
@@ -1418,3 +1419,28 @@ void wily_start_position(void)
     ax = p.col;
     bx = p.row;
 }
+
+/* ---- the routines by their offset (ovl_call, the entries: overlay_common.c) ---- */
+const OvlRoutine ovl_wily_routines[] = {
+    { 0x0B62, wily_rand }, { 0x0B74, wily_can_break }, { 0x0B76, wily_touch },
+    { 0x0BAD, wily_no_transition }, { 0x0BB0, wily_nothing }, { 0x0BB1, wily_first_gate },
+    { 0x0C89, wily_hopper_a }, { 0x0CE3, wily_hopper_b }, { 0x0D3D, wily_hopper_c },
+    { 0x0D97, wily_hopper_d }, { 0x0DF1, wily_sniper_first }, { 0x0E4F, wily_end_first },
+    { 0x0E80, wily_sonic_gate }, { 0x0FFA, wily_sonic_exit }, { 0x10C1, wily_end_sonic },
+    { 0x10DB, wily_swingers_event }, { 0x11C8, wily_sniper_down }, { 0x122A, wily_dropper_a },
+    { 0x126A, wily_dropper_b }, { 0x12AA, wily_dropper_c }, { 0x12EA, wily_end_middle },
+    { 0x1327, wily_volt_gate }, { 0x14C8, wily_volt_exit }, { 0x15A7, wily_end_volt },
+    { 0x15C1, wily_carrier_event }, { 0x163A, wily_sniper_low }, { 0x1695, wily_vents_event },
+    { 0x1758, wily_end_carrier }, { 0x178F, wily_dyna_gate }, { 0x1904, wily_dyna_exit },
+    { 0x19CB, wily_end_dyna }, { 0x19E5, wily_bomb_landed }, { 0x19F5, wily_turret_event },
+    { 0x1AF3, wily_guns_a }, { 0x1B49, wily_guns_b }, { 0x1B9F, wily_guns_c },
+    { 0x1BF5, wily_end_guns }, { 0x1C14, wily_last_gate }, { 0x1CEE, wily_machine_gate },
+    { 0x1E19, wily_end_wily }, { 0x1E32, wily_drop_item }, { 0x1E92, wily_collide },
+    { 0x1EB8, wily_hoppers }, { 0x1FB2, wily_sonicman }, { 0x21F4, wily_swingers },
+    { 0x22BF, wily_droppers }, { 0x235B, wily_voltman }, { 0x2671, wily_carrier },
+    { 0x28C1, wily_vents }, { 0x2A1A, wily_dynaman }, { 0x2B9E, wily_sniper },
+    { 0x2CB5, wily_turret }, { 0x2DD0, wily_shots }, { 0x2E1C, wily_explosion },
+    { 0x2EB7, wily_machine }, { 0x3040, wily_update_items }, { 0x30DC, wily_enemies },
+    { 0x3121, wily_restart_start }, { 0x3134, wily_restart_wily }, { 0x3140, wily_start_position },
+    { 0, 0 },
+};

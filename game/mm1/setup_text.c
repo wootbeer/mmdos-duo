@@ -3,7 +3,7 @@
  *
  * Plain C (docs/CONVERTING.md): the plain functions do the work; the @lift functions are the
  * routines for register code (the setup screen calls draw_setup_menu by its address). The
- * BIOS is register code: the bios_* helpers set its inputs as the original does. */
+ * BIOS and DOS are the machine's (game/shared/machine.c: their inputs as the original sets them). */
 #include "menus.h"
 #include "input_timer.h"
 
@@ -20,24 +20,6 @@ GAME_VIEW_BEGIN
 typedef struct GAME_VIEW { uint8_t col, row, len; } Mm1Text;
 GAME_VIEW_END
 
-/* ---- the BIOS ---- */
-
-static void bios_cursor(uint8_t row, uint8_t col)
-{
-    bh = 0; dh = row; dl = col;
-    ah = 2;
-    dos_int(0x10);
-}
-
-/* character c in attribute attr, once, at the cursor */
-static void bios_char(uint8_t c, uint8_t attr)
-{
-    bh = 0; bl = attr; cx = 1;
-    al = c;
-    ah = 9;
-    dos_int(0x10);
-}
-
 /* ---- the setup screen ---- */
 
 /* print the text at `text` (Mm1Text) in attribute attr, a character at a time; returns the
@@ -50,8 +32,8 @@ static uint16_t menu_text_print(uint16_t text, uint8_t attr)
     text_left = t->len;
     uint16_t at = (uint16_t)(text + 3);
     do {
-        bios_cursor(text_row, text_col);
-        bios_char(V8(at), attr);
+        sh_bios_cursor(text_row, text_col);
+        sh_bios_char(V8(at), attr);
         at++;
         text_col++;
     } while (--text_left);
@@ -64,6 +46,7 @@ uint16_t mm1_menu_print(uint16_t ptr)
     return menu_text_print(V16(ptr), text_attr);
 }
 
+#if GAME_LIFT
 // @lift 4F18 near plain=mm1_menu_print
 /* bx = the pointer: bx steps to the next one, si to after the text; cx, dx kept */
 void print_menu_item(void)
@@ -73,6 +56,7 @@ void print_menu_item(void)
     bx = next; cx = scx; dx = sdx;
     set_zf(1);
 }
+#endif /* GAME_LIFT */
 
 /* draw the six lines of the setup screen: each line's title (lit on the cursor's line) and
    its choices (the one chosen lit), then the cursor home. Returns the offset after the last
@@ -93,7 +77,7 @@ static uint16_t setup_menu_draw(void)
             at += 2;
         }
     }
-    bios_cursor(0, 0);
+    sh_bios_cursor(0, 0);
     return end;
 }
 
@@ -102,6 +86,7 @@ void mm1_setup_menu_draw(void)
     setup_menu_draw();
 }
 
+#if GAME_LIFT
 // @lift 4F6B near plain=mm1_setup_menu_draw
 /* bx kept; si after the last text, cx the loops' ends (ch the lines, cl the last line's
    choices), dx = 0; cf clear, zf set */
@@ -120,6 +105,7 @@ void draw_setup_menu(void)
     bx = sbx;
     set_cf(0); set_zf(1);
 }
+#endif /* GAME_LIFT */
 
 /* ---- the password screen ---- */
 
@@ -134,22 +120,6 @@ void draw_setup_menu(void)
 #define PASS_LEFT       0x74            /* where the letters typed go */
 #define PASS_RIGHT      0xCC
 #define PASS_LINE       0x8C
-
-/* a key from the BIOS (its ASCII) */
-static uint8_t bios_key(void)
-{
-    ah = 0;
-    dos_int(0x16);
-    return al;
-}
-
-/* the time's seconds (DOS) */
-static uint8_t dos_seconds(void)
-{
-    ah = 0x2C;
-    dos_int(0x21);
-    return dh;
-}
 
 /* queue frame at the password screen's object and draw it */
 static void pass_show(Mm1Obj *o, uint16_t frame, int draw)
@@ -167,7 +137,7 @@ int mm1_password_run(void)
     CHARGED(load_sprites, frm = mm1_load_sprites(SEG_CODE0, FILE_PASS_FRM, SEG_CODE0, PASS_FRAMES, SEG_GFX_BUF, GFX_ROOM));
     if (frm.error) return 0;
     CHARGED(keyboard_restore, mm1_keyboard_restore());     /* the BIOS's keyboard handler back */
-    pass_word = dos_seconds() % 12;
+    pass_word = sh_dos_seconds() % 12;
     for (int i = 0; i < PASS_LETTERS; i++) pass_typed(i) = 0;
     mm1_vid_clear(0);
     Mm1Obj *o = mm1_cobj(MENU_SPRITE);
@@ -177,7 +147,7 @@ int mm1_password_run(void)
     pass_show(o, (uint16_t)(PASS_WORDS + FRAME_SIZE * pass_word), 1);   /* the word's picture */
     o->x = PASS_LEFT; o->y = PASS_LINE;
     for (;;) {
-        uint8_t k = bios_key(), letter;
+        uint8_t k = sh_bios_key(), letter;
         int step = 8;
         if (k == ' ') letter = 0;
         else if (k == '-') letter = 1;
@@ -210,6 +180,7 @@ int mm1_password_run(void)
     }
 }
 
+#if GAME_LIFT
 // @lift 5110 near plain=mm1_password_run
 /* cf set if the word was not typed right. Never called: no code reaches it, so not reached by
    the tests either */
@@ -217,3 +188,4 @@ void password_screen(void)
 {
     set_cf(!mm1_password_run());
 }
+#endif /* GAME_LIFT */

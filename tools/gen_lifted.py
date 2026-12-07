@@ -17,6 +17,8 @@ program's entry, a far jump's target) adds entry: // @lift 5F1A iret entry
 A routine of the machine's interface that the client calls directly as it is (register code by
 nature: DOS and BIOS calls, interrupt vectors; in a GAME_MACHINE file) adds machine:
 // @lift 5FBA near machine
+Every wrapper in a GAME_MACHINE file outside #if GAME_LIFT is one (MM1's overlays: register code in
+both builds, called through their own tables).
 The time each other routine charges when it runs as C comes from game/<game>/costs.txt (tools/gen_costs.py).
 
 Each routine gets a record in the table (its address, name, overlay, how it returns, its time) and
@@ -42,7 +44,9 @@ def main():
     for path in sorted(glob.glob(os.path.join(d, '*.c'))):
         if os.path.basename(path) == 'lifted.c':
             continue
-        lines = open(path).read().split('\n')
+        text = open(path).read()
+        machine_file = '#define GAME_MACHINE' in text
+        lines = text.split('\n')
         cond = []                               # the #if blocks around the line: True a GAME_LIFT one
         for i, l in enumerate(lines):
             pp = re.match(r'\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)', l)
@@ -61,6 +65,8 @@ def main():
                     raise SystemExit('%s:%d: bad @lift marker' % (path, i + 1))
                 continue
             opts = m.group(4).split()
+            if machine_file and 'entry' not in opts and 'machine' not in opts:
+                opts.append('machine')
             ovl = ''.join(o[8:] for o in opts if o.startswith('overlay='))
             for k in range(i + 1, min(i + 10, len(lines))):
                 f = re.match(r'\s*void\s+(\w+)\s*\(\s*void\s*\)', lines[k])

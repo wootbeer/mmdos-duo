@@ -6,6 +6,7 @@
  * through the ovl_* helpers, and what the original leaves in the registers (which reaches the
  * enemies entry's return) is left too: by the helpers, and where the original's own code leaves
  * something that can get there, by a line marked "(as the original ...)". */
+#define GAME_MACHINE                    /* register code in both builds (overlay.h) */
 #include "overlay.h"
 
 #define SND_BOMB        5               /* the carrier's bomb bursts */

@@ -12,6 +12,7 @@
 #ifndef MM1_VDRV_H
 #define MM1_VDRV_H
 #include "object.h"
+#include "vdrv_ops.h"
 #include "../shared/screen.h"
 
 /* the data segment, at the load segment */
@@ -103,9 +104,11 @@ static inline void vid_copy(uint16_t sseg, uint16_t src, uint16_t dseg, uint16_t
 {
     for (; n; n--) SET8(dseg, dst++, M8(sseg, src++));
 }
+#if GAME_REGS
 /* flags as an add or sub would leave them */
 static inline void flags_add16(uint16_t a, uint16_t b) { set_cf((uint32_t)a + b > 0xFFFF); set_zf((uint16_t)(a + b) == 0); }
 static inline void flags_sub16(uint16_t a, uint16_t b) { set_cf(a < b); set_zf(a == b); }
+#endif
 /* rcl by one through the carry c (0/1) */
 static inline uint8_t rcl8(uint8_t v, int *c) { int o = v >> 7; v = (uint8_t)(v << 1 | *c); *c = o; return v; }
 static inline uint16_t rcl16(uint16_t v, int *c) { int o = v >> 15; v = (uint16_t)(v << 1 | *c); *c = o; return v; }
@@ -141,41 +144,11 @@ static inline void vdrv_scroll_track(int16_t right, int16_t down, uint16_t col_b
 }
 static inline int scroll_track_insns(uint8_t dirs) { return sh_scroll_insns(dirs); }
 void vdrv_install(const uint16_t *entries);
-/* what drawing a sprite did, for the wrappers */
-typedef struct {
-    uint8_t drawn;              /* 0: cut off at the left edge */
-    uint8_t mirrored;           /* the data was mirrored first */
-    uint8_t masked;             /* drawn behind the tiles (not VF_NO_MASKING or VF_OPAQUE) */
-    uint16_t src, at;           /* drawn: the data and the page offset the blit started from */
-    uint16_t cut;               /* not drawn: the bytes off the left edge */
-    uint16_t over;              /* drawn: its right end past the screen's (cols + column - row bytes) */
-} VdrvSprite;
 /* DOS memory: 0 if refused, 0 if there is not that much */
 static inline int vdrv_dos_free(uint16_t seg) { return !sh_dos_free(seg); }
 static inline int vdrv_dos_alloc(uint16_t paras, uint16_t *seg) { return sh_dos_alloc(paras, seg); }
 
-/* --- a driver --- */
-typedef struct Mm1VideoDriver {
-    const char *name;
-    const uint16_t *entries;    /* its routines' offsets, for the game's table (vdrv_slots order) */
-    int (*init)(void);          /* the video mode, buffers, tables; 0: no memory */
-    int (*free)(void);          /* 0: DOS refused */
-    void (*load_row)(void);     /* a picture row from file_buf to row load_ptr; load_ptr to the next */
-    void (*prep_sprite)(uint16_t seg);  /* the sprite just loaded at seg:load_ptr to the driver's format */
-    uint16_t (*load_tile)(uint16_t at); /* a tile from file_buf; returns where the next one goes */
-    uint16_t (*load_mask)(uint16_t at); /* its mask, the same */
-    void (*map_tile)(uint8_t tile, uint16_t col, uint16_t row);     /* into the back page */
-    void (*scroll)(int16_t right, int16_t down);                    /* the back page from the shown one */
-    void (*bar)(uint16_t x, uint8_t filled, uint8_t colour);        /* an energy bar on the page shown */
-    VdrvSprite (*sprite)(const Mm1Sprite *s);                       /* a sprite queue entry */
-    uint16_t (*show)(void);     /* show the frame; returns the page (EGA) or buffer the next one is drawn in */
-    void (*anim_tiles)(void);   /* the animated tiles in view */
-    void (*screen_tile)(uint8_t tile, uint16_t line, uint16_t col); /* straight onto the screen */
-    void (*screen_bar)(uint16_t line, uint16_t col, uint8_t filled, uint8_t colour);
-    void (*redraw)(void);       /* the whole view, into the first page */
-    void (*clear)(void);
-    void (*present)(void);      /* the first page to the screen as it is */
-} Mm1VideoDriver;
+/* --- a driver: vdrv_ops.h --- */
 extern const Mm1VideoDriver mm1_vdrv_ega, mm1_vdrv_cga, mm1_vdrv_tandy;
 /* the driver the game's table has now (NULL before an init) */
 const Mm1VideoDriver *mm1_video_driver(void);
