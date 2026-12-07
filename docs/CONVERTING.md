@@ -308,6 +308,50 @@ The plain function's registers are whatever the register code it called left (se
   as gen_costs.py weighs each by the original's count; to be sure, rerun gen_costs.py and see
   that costs.txt does not change).
 
+### One source, two builds (P4.c)
+
+The same `game/` source builds twice. The rig's build (`GAME_LIFT`, `rig/Makefile`) has the `@lift`
+wrappers, the calls through the machine (`call_asm`, `call_far`, the driver's and the overlay's tables)
+and the register leftovers, all of which its verifier checks call by call. The client's build has
+none of that: plain functions call plain functions. A game's header says `#define GAME_PLAIN`
+(`mm1.h`, `mm3.h`; `shared/shared.h` for the shared code): in the client the register names do not
+exist there (`game/x86.h`), so a use outside `#if GAME_LIFT` is a compile error. The files of the
+machine's interface say `#define GAME_MACHINE` before their first include and keep the registers in
+both builds: interrupt handlers, the program's entry and its exits, DOS and BIOS calls
+(`game/shared/machine.c`), and MM1's overlays (see [MM1's overlays](#mm1s-overlays)).
+
+- A wrapper goes in `#if GAME_LIFT ... #endif` with its marker. Its record stays in both tables (the
+  client charges by it); its function is only the rig's. `tools/gen_lifted.py` refuses a wrapper
+  outside `#if GAME_LIFT` in a `GAME_PLAIN` game unless it is an `entry` (the machine enters it by
+  its address: the interrupt handlers, the program's start, a far jump's target) or a `machine`
+  routine (register code by nature, which the client calls directly); every wrapper of a
+  `GAME_MACHINE` file outside `#if GAME_LIFT` counts as `machine`. The client's table has functions
+  only for the entries.
+- A leftover only the verifier reads: `REGS(dx = 0)` (the rig's statement, nothing in the client).
+  Helpers that only set registers (`*_regs`) go in `#if GAME_LIFT`.
+- A call the rig makes through the machine (for the verifier to check it there) and the client
+  as plain C, charged the same: `VIA(call_asm(A_UPDATE_SHOTS), update_shots, mm1_shots_frame());`.
+  Where the rig calls the wrapper directly (to leave the registers) and the client the plain
+  function: `m = VIA_REGS(obj_move_x_regs, obj_move_x)(o, step);`. Where the routine is found by
+  its address (a table): `CHARGED_BY(lift_at(seg, off), call)`.
+- The video driver: `DRV(slot, op)` calls the driver's operation (`Mm3VideoDriver`,
+  `Mm1VideoDriver`) charged as the routine the game's table has at the slot; `DRV_ARG` also gives
+  the engine's view of the game what the original has in di (`lift_enter_arg`: a frame, a column);
+  `DRV_GET` keeps the result. The rig's side stays `call_asm(V16(drv_...))` with the registers.
+- Where plain code read a register another routine left, that is a result: return it
+  (`spr_queue`'s cx is `queued_cx(q)`; MM1's title leaves the page shown, or the joystick's
+  buttons, in al for the first `played`: `mm1_wait_for_space()` returns them). Where the original's
+  leftovers reach the game's memory through register code that stays (MM1's overlays: the boss's
+  place at a stage's end is what `collide_with_player` left in bx), the client computes them as the
+  rig does, from the plain result (`mm1_collide_regs`, `leftovers.c`).
+- Dispatch by address becomes a table of functions: MM3's object handlers (`mm3_*_handlers` in each
+  file, run by `mm3_handler_run` inside `CHARGED_BY`), MM1's overlay routines (`ovl_*_routines` at
+  the end of each overlay, for `ovl_call` and the entries).
+- Check: the client builds with no warning; `python3 tools/c_calls.py GAME --client` lists the same
+  as without (a table or a driver named outside the charged call adds every routine it reaches:
+  look the function up inside the call, as `mm1_video_init(which)` does); the rig's verifier
+  still reports 0 differ; the client's shots, WAVs and state traces equal the previous client's.
+
 ### Data
 
 - Structs laid out byte for byte as the game keeps them, over the emulated memory: declare them
@@ -518,6 +562,22 @@ wrapper afterwards:
   `OVL_PLAYER`..., `flags_*`) stay in `overlay.h` for the overlays not converted yet. Don't change
   the shared routines' signatures while others are converting; add what only one overlay needs to
   its own file.
+
+**In the client (P4.c)** the overlays stay register code: their files are `GAME_MACHINE`, so their
+wrappers and helpers keep the registers in both builds (an entry's registers are what the last
+enemy left, and some reach the game's memory: the boss's place when the intro or Wily's stage ends
+is the bx collide_with_player left). What changed is how they are reached. Each overlay file ends
+with its routines by offset (`ovl_secur_routines[]`...: regenerate the table when a routine is
+added); `ovl_call` and the game's entries find the loaded overlay's function there and run it
+directly, charged by its record (`lift_call_by`, `CHARGED_BY`), instead of through the client's
+table. The game calls the entries through plain functions in `overlay_common.c` (`stage_play.h`:
+`mm1_stage_start`, `mm1_stage_can_break`, `mm1_stage_touch`, `mm1_stage_scroll`,
+`mm1_stage_enemies`) that set the registers, call the entry (the rig: far through the game's
+table, as before) and return what the overlay answered (`Mm1Touched`, `Mm1Transition`). The game's
+routines the overlays call leave the original's registers in both builds (`leftovers.c`:
+`mm1_queue_regs`, `mm1_move_x_regs`, `mm1_collide_regs`...); the driver's bar and tile from an
+overlay are `DRV` calls in the client. Making the overlays' own code plain (results instead of
+registers, through every object routine and event) is what is left.
 
 **Per overlay** (see `overlay_secur.c`):
 

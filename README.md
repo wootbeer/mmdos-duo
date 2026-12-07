@@ -297,6 +297,11 @@ Converting to C
 
 Each routine is rewritten in C at its original address and checked against the original in the
 test rig, call by call (`tools/verify.sh mm3`). See [docs/CONVERTING.md](docs/CONVERTING.md).
+The same `game/` source builds twice: the rig's build keeps the `@lift` wrappers and the 8086
+registers its verifier checks; the program's build is plain C calling plain C (functions, results,
+the video drivers as structs of functions), charged with the original's cost per routine, so it
+runs at the same pace. Only the machine's interface (interrupts, DOS and BIOS calls) and MM1's
+stage overlays are still register code in the program.
 
 | Game | Routines in C | Test scripts | Still assembly |
 |---|---|---|---|

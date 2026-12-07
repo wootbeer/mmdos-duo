@@ -195,10 +195,11 @@ Correctness
 | Enhancements are view-only | everything on: state trace equals the default run | from Phase 2 |
 | Pacing | each game frame on the same display frame as the reference | Original timing |
 
-Reference results come from the user's game files and stay local (hashes only). The call-by-call verifier
-stops applying when the engine tree drops the `@lift` wrappers and the register layer (Phase 4); from then
-on the state trace is the contract, and the rig plus `game/` at `c-reference` stay buildable as the
-reference.
+Reference results come from the user's game files and stay local (hashes only). The plan was for the
+call-by-call verifier to stop applying when an engine copy of the games dropped the `@lift` wrappers and
+the register layer (Phase 4). P4.c kept one tree instead: the client builds `game/` without the wrappers
+and registers, the rig builds the same files with them, so the verifier still checks every converted
+routine call by call and the state trace is checked on top.
 
 Phases
 ------
@@ -236,8 +237,9 @@ references match. *Risk:* pacing drift (port `pc_service` line for line, use the
 
 **Phase 4: per-frame stepping; the register layer goes (verifier's end).** P4.a MM3 screens as state
 machines. P4.b MM1 screens. P4.c drop wrappers and `*_regs`, `call_asm` → direct calls inside `CHARGED`
-(cost table by function), split by file across agents; engine game trees move to `engine/games/mm1|mm3`,
-`game/` stays as the verified reference. P4.d save states, rewind, instant restart. *Milestone:* state,
+(cost table by function), split by file; *done as one tree*: the client builds `game/` without the
+wrappers and the register layer, the rig builds the same files with them (no `engine/games/` copies;
+see "P4.c: one source, two builds"). P4.d save states, rewind, instant restart. *Milestone:* state,
 screen and speaker traces match `c-reference` on every script. *New:* save states, rewind, quick restart; a
 web build becomes possible.
 
@@ -817,9 +819,8 @@ vectors through the ROM stubs) stays because the verifier needs it.
 Phase 4: per-frame stepping and save states
 -------------------------------------------
 
-Done: P4.a and P4.b (stepping, for both games' screens), P4.d (save states, rewind, quick restart).
-Not done: P4.c (the register layer, `@lift` wrappers, `*_regs` and `call_asm` stay, so the verifier
-still checks the same `game/` source call by call; no `engine/games/` copies yet).
+Done: P4.a and P4.b (stepping, for both games' screens), P4.d (save states, rewind, quick restart),
+P4.c (the client's game code is plain C without the register layer; see the next section).
 
 ### Stepping: the game on its own stack
 
@@ -909,9 +910,59 @@ save, frame for frame (`engine/state.c`).
   Enhanced picture (smooth, widescreen) and Enhanced sound (4 channels, instruments, positional,
   reverb) on (45 saves), and inside the weapon menu and the pause (F9) of both games.
 
-Left: P4.c (the register layer, the wrappers, `call_asm`; the engine's game trees); a web build
+Left: a web build
 (the thread backend needs pthreads in WebAssembly, or a fiber backend on Asyncify); states smaller
 than the machine's 1 MB (a rewind ring of deltas is already small).
+
+### P4.c: one source, two builds
+
+The plan moved the games to `engine/games/mm1|mm3`, plain C without the register layer, and kept
+`game/` as the verified reference. That would have left two copies of ~26k lines of game code:
+every later fix twice, and the copy the client runs would be the one the verifier no longer checks.
+**P4.c kept one tree instead.** The same `game/` files build twice:
+
+- the **rig** (`GAME_LIFT`, `rig/Makefile`): the `@lift` wrappers, `call_asm`/`call_far`, the
+  register leftovers (`*_regs`) and the driver and overlay calls through the game's tables, exactly
+  as before, so `rig -v` still checks every converted routine call by call against the original;
+- the **client** (`platform/`, CMake, Android): none of that. A game's header says `GAME_PLAIN`, and
+  there the register names do not exist outside `#if GAME_LIFT` (a compile error), so plain C can
+  only call plain C. The client's table of converted routines (`lifted.c`) keeps every record (the
+  costs) but functions only for the entries the machine enters by address (MM1's keyboard and timer
+  interrupts and its start; MM3's four).
+
+Timing stays exact because every call the rig makes through the machine is, in the client, the plain
+function inside `CHARGED(routine, call)` or `CHARGED_BY(record, call)`: it charges the routine's
+`costs.txt` entry before and after, as the hook did, and services the PIC/PIT afterwards as
+`call_asm` did. `VIA(rig_call, routine, plain_call)` writes both sides in one place. The video
+drivers are `Mm1VideoDriver`/`Mm3VideoDriver` structs of plain functions, called with `DRV(slot, op)`
+charged by the routine the game's driver table has at that slot (EGA, CGA, Tandy: the same costs as
+the original's `call [drv_x]`). Register leftovers that plain code read became results: return values,
+out-params and small structs (`Mm1Touched`, `Mm1Transition`, `mm1_wait_for_space()`'s buttons, a DOS
+open's handle).
+
+What stays register code in the client, in files marked `GAME_MACHINE` (registers in both builds):
+the machine's interface (interrupt handlers, the programs' entry and exit, DOS and BIOS calls in
+`game/shared/machine.c`, MM3's disk errors and system routines) and MM1's five overlays. An overlay's
+220 routines are register code throughout (their entries get what the last enemy left in the
+registers, and some of it reaches memory). The client reaches them without the game's tables: each
+overlay file ends with its routines by offset, and `ovl_call` and the five entries run the loaded
+overlay's function directly, charged by its record. The game routines the overlays call keep the
+original's registers in both builds (`game/mm1/leftovers.c`). Converting the overlays' own code to
+plain C is what is left of the register layer.
+
+Checks (against a client built from `2a7019b`, the commit before P4.c): `--shot`, `--wav` and
+`--state` byte-identical on all 99 scripts in the default settings and with the Enhanced picture
+and sound; `--selfcheck` 0 mismatches (98305 enhanced frames of 246323); `--seq-check` 0
+mismatches on 99; Wide (`tools/wide.py check` against that client's traces) 0 of 12 differ; the
+save-state gate on 24 scripts of both games and all cards (72 saves) all match;
+`tools/reference.py check` 0 of 99 differ; `rig -v` with every call checked 0 differ on 22 MM1
+scripts (all four `mm1_ovl_*`, EGA, CGA, Tandy, VGA, death, boss, weapon menu, pause, ending,
+game over) and 18 MM3 scripts (CGA, Tandy, death, boss, weapons, pause and menus, Wily, ending);
+`RIG_ASM` 0 original instructions; `tools/c_calls.py` unchanged for both games, in the rig's build
+and in the client's (`--client`); `tools/check_views.py` and `tools/build.py` pass; no warnings in
+`make -C rig`, `make -C platform` and CMake; the Android APK builds; an ASan+UBSan client on 21
+scripts finds nothing (the MM3 RNG's signed multiply and an MM1 EGA left shift of a negative value
+fixed).
 
 Phase 5: widescreen Wide
 ------------------------
