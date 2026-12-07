@@ -13,7 +13,7 @@ enum { RET_NEAR, RET_FAR, RET_IRET };
    is used only while that overlay is loaded (see lift_overlay). NULL for the EXE's own code. */
 /* pre, post: the original's instructions to charge in -c before the C runs and after it (the
    routine's own work before and after its first wait, see tools/gen_costs.py) */
-typedef struct { uint16_t para, off; void (*fn)(void); const char *name; int ret; const char *overlay; int pre, post; } Lifted;
+typedef struct Lifted { uint16_t para, off; void (*fn)(void); const char *name; int ret; const char *overlay; int pre, post; } Lifted;
 
 extern const Lifted mm1_lifted[], mm3_lifted[];
 extern const int mm1_nlifted, mm3_nlifted;
@@ -30,4 +30,8 @@ const char *lift_overlay_now(void);     /* the overlay loaded now ("" none) */
 extern const GameVar lift_vars[];
 /* run a converted routine found by its address, as the rig would: with its time (ovl_call) */
 void lift_call(const Lifted *l);
+/* the routine at seg:off (NULL if none): its record, in either build; the function only where the
+   build has its wrapper (the rig: all; the client: the entries) */
+const Lifted *lift_at(uint16_t seg, uint16_t off);
+uint16_t lift_code(void);               /* the game's code segment */
 #endif

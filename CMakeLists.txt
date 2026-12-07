@@ -31,6 +31,8 @@ else()
 endif()
 
 add_executable(rig rig/main.c rig/cpu.c rig/verify.c ${MACHINE} ${GAME_SRC} ${LIFTED})
+# the rig builds the @lift wrappers and the register calls (game/x86.h), which its verifier checks
+target_compile_definitions(rig PRIVATE GAME_LIFT=1)
 if(NOT WIN32)
   target_link_libraries(rig m)
 endif()
