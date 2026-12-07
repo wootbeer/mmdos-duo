@@ -11,6 +11,7 @@
  * code. All the routines are reached through the game's table, so the wrappers are exact; this
  * driver leaves more of what came in (dx, ah) than the EGA one, and the wrappers keep it. */
 #include "vdrv.h"
+#include "../shared/cga.h"
 #include "../shared/vtap.h"
 
 #define ROW             0x54            /* bytes a row */
@@ -22,6 +23,13 @@
 #define VIEW_ROWS       13
 
 static Mm1Screen *scr(void) { return mm1_screen(); }
+static uint16_t cga_tiles_seg(void) { return DATA_SEG; }
+
+/* what the CGA drivers share (game/shared/cga.c), as this one has it */
+static const ShCga mm1_cga = {
+    .screen = { PARA_DATA0, SCREEN_AT }, .map = { PARA_DATA0, 0 }, .tiles_seg = cga_tiles_seg, .tiles = cga_tiles,
+    .rows = VID_ROWS, .page_size = PAGE_SIZE, .view_rows = VIEW_ROWS, .t_tile = 11,
+};
 
 /* 8 pixels of planes 0 and 1 as 2-bit pixels, the left ones high */
 static uint16_t cga_pixels(uint8_t p0, uint8_t p1)
@@ -172,18 +180,13 @@ void cga_load_mask(void)
    masks. (The time: the original's instructions, 8 or 4 a row and 11) */
 static void cga_tile_draw(uint16_t buf, uint8_t tile, uint16_t at)
 {
-    uint16_t src = (uint16_t)(tile * TILE_BYTES + cga_tiles);
-    int masked = !(scr()->vflags & VF_NO_MASKING);
-    uint16_t at0 = at;
-    spend(11 + 16 * (masked ? 8 : 4));
-    for (int r = 0; r < 16; r++, src += 4, at += ROW) {
-        if (masked) {
-            SET16(buf, (uint16_t)(at + PAGE_SIZE), D16((uint16_t)(src + 0x4000)));
-            SET16(buf, (uint16_t)(at + PAGE_SIZE + 2), D16((uint16_t)(src + 0x4002)));
-        }
-        for (int i = 0; i < 4; i++) SET8(buf, (uint16_t)(at + i), D8((uint16_t)(src + i)));
-    }
-    vtap_tile(buf, at0, tile, masked);
+    sh_cga_tile(&mm1_cga, tile, buf, at);
+}
+
+/* the same, as the shared code calls it */
+static void cga_tile_at(uint8_t tile, uint16_t buf, uint16_t at)
+{
+    cga_tile_draw(buf, tile, at);
 }
 
 #if GAME_LIFT
@@ -250,32 +253,7 @@ void cga_map_tile(void)
    original's instructions, counted on each path; the copies are rep movsb) */
 static void cga_scroll_by(int16_t right, int16_t down)
 {
-    Mm1Screen *s = scr();
-    s->edges = 0;
-    s->copy_from = 0;
-    s->copy_to = 0;
-    s->copy_count = PAGE_SIZE;
-    vdrv_scroll_track(right, down, 4, TILE_ROWS);
-    spend(51 + scroll_track_insns(s->edges) + s->copy_count);
-    vid_copy(s->shown.mem, s->copy_from, s->back.mem, s->copy_to, s->copy_count);
-    vtap_copy(s->shown.mem, s->back.mem, (s->edges & 1) ? 1 : (s->edges & 2) ? -1 : 0,
-              (s->edges & 4) ? 1 : (s->edges & 8) ? -1 : 0, !(s->vflags & VF_NO_MASKING));
-    if (!(s->vflags & VF_NO_MASKING)) {
-        spend(8 + s->copy_count);
-        vid_copy(s->shown.mem, (uint16_t)(s->copy_from + PAGE_SIZE), s->back.mem, (uint16_t)(s->copy_to + PAGE_SIZE), s->copy_count);
-    }
-    uint16_t map = s->back.map_at, at = 0;
-    if (s->edges & 0x0C) {                          /* a row: top or bottom */
-        spend(3 + VIEW_COLS * 5);
-        if (!(s->edges & 8)) { map += s->below; at += 12 * TILE_ROWS; spend(2); }
-        for (int c = 0; c < VIEW_COLS; c++) cga_tile_draw(s->back.mem, D8((uint16_t)(map + c)), (uint16_t)(at + 4 * c));
-    }
-    map = s->back.map_at; at = 0;
-    if (s->edges & 3) {                             /* a column: left or right */
-        spend(3 + VIEW_ROWS * 4);
-        if (!(s->edges & 2)) { map += VIEW_COLS - 1; at += 4 * (VIEW_COLS - 1); spend(2); }
-        for (int r = 0; r < VIEW_ROWS; r++, map += s->width) cga_tile_draw(s->back.mem, D8(map), (uint16_t)(at + r * TILE_ROWS));
-    }
+    sh_cga_scroll(&mm1_cga, right, down, cga_tile_at);
 }
 
 #if GAME_LIFT
@@ -307,32 +285,12 @@ void mm1_cga_scroll(void)
 
 /* ---- energy bars ---- */
 
-/* where an energy bar at x (8 pixels a unit) starts in the shown buffer */
-static uint16_t cga_bar_at(uint16_t x)
-{
-    const Mm1Screen *s = scr();
-    return (uint16_t)((x << 1) + vid_row(s->shown.fine_y) + ((s->shown.fine_x >> 2) & 3));
-}
-
-/* an energy bar at x in the shown buffer: filled of 32 units (colour 3: the colour is not used) */
+/* an energy bar at x (8 pixels a unit) in the shown buffer: filled of 32 units (colour 3: the
+   colour is not used) */
 static void cga_bar_draw(uint16_t x, uint8_t filled, uint8_t colour)
 {
     (void)colour;
-    uint16_t buf = scr()->shown.mem, at = cga_bar_at(x);
-    if (VTAP_ON) {
-        VtEvent e = { 0 };
-        e.op = VT_BAR; e.page = buf; e.x = at % ROW * 4; e.y = at / ROW; e.units = filled; e.colour = 3;
-        vtap(&e);
-    }
-    SET8(buf, at, 0);
-    SET8(buf, (uint16_t)(at + 1), 0);
-    at -= ROW;
-    for (int k = 0; k < 32; k++, at -= 2 * ROW) {
-        filled--;
-        uint8_t v = (filled & 0x80) ? 0 : 0xFF;
-        SET8(buf, at, v); SET8(buf, (uint16_t)(at - ROW), 0);
-        SET8(buf, (uint16_t)(at + 1), v); SET8(buf, (uint16_t)(at + 1 - ROW), 0);
-    }
+    sh_cga_bar(&mm1_cga, x, filled);
 }
 
 #if GAME_LIFT
@@ -340,7 +298,7 @@ static void cga_bar_draw(uint16_t x, uint8_t filled, uint8_t colour)
 /* di = x, ch = units filled; ds, es, si, di, dx kept */
 void cga_bar(void)
 {
-    uint16_t at = cga_bar_at(di);
+    uint16_t at = sh_cga_bar_at(&mm1_cga, di);
     cga_bar_draw(di, ch, cl);
     ax = (scr()->shown.fine_x >> 2) & 3;
     ch -= 32; cl = 0;
@@ -580,22 +538,10 @@ void cga_anim_tiles(void)
 }
 #endif /* GAME_LIFT */
 
-/* where screen row line / 4 (rows two at a time: one bank), tile column col is on the screen */
-static uint16_t cga_screen_at(uint16_t line, uint16_t col)
-{
-    uint16_t half = line >> 1;
-    return (uint16_t)(V16((uint16_t)(0x13C8 + half)) - (half << 1) + (col << 2));
-}
-
 /* tile straight onto the screen at screen row line / 2 (an even row), tile column col */
 static void cga_screen_tile_put(uint8_t tile, uint16_t line, uint16_t col)
 {
-    uint16_t at = cga_screen_at(line, col), src = (uint16_t)(tile * TILE_BYTES + cga_tiles);
-    vtap_foreign(VT_SCREEN);
-    for (int r = 0; r < 8; r++, src += 8, at += SCREEN_ROW) {     /* two rows: one in each bank */
-        for (int i = 0; i < 4; i++) SET8(VSEG_CGA, (uint16_t)(at + i), D8((uint16_t)(src + i)));
-        for (int i = 0; i < 4; i++) SET8(VSEG_CGA, (uint16_t)(at + CGA_BANK + i), D8((uint16_t)(src + 4 + i)));
-    }
+    sh_cga_tile_shown(&mm1_cga, tile, line, col);
 }
 
 #if GAME_LIFT
@@ -603,7 +549,7 @@ static void cga_screen_tile_put(uint8_t tile, uint16_t line, uint16_t col)
 /* ah = the tile, bx = screen row (row_ofs index), cx = tile column; di is left after it */
 void cga_screen_tile(void)
 {
-    uint16_t at = cga_screen_at(bx, cx);
+    uint16_t at = sh_cga_screen_at(&mm1_cga, bx, cx);
     uint8_t tile = ah;
     cga_screen_tile_put(tile, bx, cx);
     ax = (uint16_t)(tile * TILE_BYTES);
@@ -616,17 +562,7 @@ void cga_screen_tile(void)
 static void cga_screen_bar_put(uint16_t line, uint16_t col, uint8_t filled, uint8_t colour)
 {
     (void)colour;
-    uint16_t at = (uint16_t)(cga_screen_at(line, col) + 1);
-    vtap_foreign(VT_SCREEN);
-    SET8(VSEG_CGA, at, 0);
-    SET8(VSEG_CGA, (uint16_t)(at + 1), 0);
-    at += CGA_BANK - SCREEN_ROW;
-    for (int k = 0; k < 32; k++, at -= SCREEN_ROW) {
-        filled--;
-        uint8_t v = (filled & 0x80) ? 0 : 0xFF;
-        SET8(VSEG_CGA, at, v); SET8(VSEG_CGA, (uint16_t)(at + 1), v);
-        SET8(VSEG_CGA, (uint16_t)(at - CGA_BANK), 0); SET8(VSEG_CGA, (uint16_t)(at - CGA_BANK + 1), 0);
-    }
+    sh_cga_bar_shown((uint16_t)(sh_cga_screen_at(&mm1_cga, line, col) + 1), filled);
 }
 
 #if GAME_LIFT
@@ -634,7 +570,7 @@ static void cga_screen_bar_put(uint16_t line, uint16_t col, uint8_t filled, uint
 /* bx = screen row, cx = column, dh = units filled; di is left after it (dh less 32) */
 void cga_screen_bar(void)
 {
-    uint16_t at = (uint16_t)(cga_screen_at(bx, cx) + 1);
+    uint16_t at = (uint16_t)(sh_cga_screen_at(&mm1_cga, bx, cx) + 1);
     cga_screen_bar_put(bx, cx, dh, dl);
     dh -= 32;
     di = (uint16_t)(at + CGA_BANK - SCREEN_ROW - 32 * SCREEN_ROW);
@@ -648,9 +584,7 @@ static void cga_view_redraw(void)
     Mm1Screen *s = scr();
     s->shown.mem = buf_seg(0);
     s->back.mem = buf_seg(1);
-    uint16_t at = 0, map = s->shown.map_at;
-    for (int r = 0; r < VIEW_ROWS; r++, at += TILE_ROWS, map += s->width)
-        for (int c = 0; c < VIEW_COLS; c++) cga_tile_draw(s->shown.mem, D8((uint16_t)(map + c)), (uint16_t)(at + 4 * c));
+    sh_cga_view(&mm1_cga, s->shown.mem, s->shown.map_at, cga_tile_at);
 }
 
 #if GAME_LIFT

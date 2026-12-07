@@ -353,6 +353,7 @@ void cga_tile_put(uint8_t tile, uint16_t seg, uint16_t at);
 void cga_scroll_view(int16_t right, int16_t down);
 void cga_bar_put(uint16_t col, uint8_t units, uint8_t colour);
 uint16_t cga_tile_ax(uint8_t tile);
+extern const struct ShCga mm3_cga;     /* what it shares with MM1's (game/shared/cga.h) */
 int cga_mode_setup(void);               /* cga_setup.c */
 
 /* the routines other files call */
