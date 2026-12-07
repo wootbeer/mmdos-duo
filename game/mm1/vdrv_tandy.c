@@ -14,6 +14,7 @@
  * code. All the routines are reached through the game's table, so the wrappers are exact; this
  * driver leaves more of what came in than the EGA one, and the wrappers keep it. */
 #include "vdrv.h"
+#include "../shared/tandy.h"
 
 #define ROW             0xA8            /* bytes a row */
 #define TILE_ROWS       (16 * ROW)
@@ -25,6 +26,13 @@
 #define VIEW_ROWS       13
 
 static Mm1Screen *scr(void) { return mm1_screen(); }
+static uint16_t tandy_tiles_seg(void) { return buf_seg(0); }
+
+/* what the Tandy drivers share (game/shared/tandy.c), as this one has it */
+static const ShTandy mm1_tandy = {
+    .screen = { PARA_DATA0, SCREEN_AT }, .map = { PARA_DATA0, 0 }, .tiles_seg = tandy_tiles_seg, .rows = VID_ROWS,
+    .timed = 1, .t_tile = { 13 + 16 * 6, 16 + 16 * 16 },
+};
 
 /* 8 pixels of the 4 planes as 4-bit pixels (plane 3 the high bit), the left ones high */
 static uint32_t tandy_pixels(uint8_t p0, uint8_t p1, uint8_t p2, uint8_t p3)
@@ -189,13 +197,7 @@ void tandy_load_mask(void)
    mask. (The time: the original's instructions, 16 or 6 a row and 16 or 13) */
 static void tandy_tile_draw(uint16_t pic, uint16_t mask, uint8_t tile, uint16_t at)
 {
-    uint16_t tiles = buf_seg(0), src = (uint16_t)(tile * TILE_BYTES);
-    int masked = !(scr()->vflags & VF_NO_MASKING);
-    spend(masked ? 16 + 16 * 16 : 13 + 16 * 6);
-    for (int r = 0; r < 16; r++, src += 8, at += ROW) {
-        if (masked) for (int k = 0; k < 8; k += 2) SET16(mask, (uint16_t)(at + k), M16(tiles, (uint16_t)(src + TILE_MASKS + k)));
-        for (int i = 0; i < 8; i++) SET8(pic, (uint16_t)(at + i), M8(tiles, (uint16_t)(src + i)));
-    }
+    sh_tandy_tile(&mm1_tandy, tile, pic, at, mask);
 }
 
 #if GAME_LIFT
@@ -233,6 +235,12 @@ static void tandy_tile_draw_shown(uint16_t pic, uint8_t tile, uint16_t at)
 {
     spend(1);
     tandy_tile_draw(pic, scr()->shown.mem_mask, tile, at);
+}
+
+/* the same, as the shared code calls it */
+static void tandy_tile_at(uint8_t tile, uint16_t pic, uint16_t at)
+{
+    tandy_tile_draw_shown(pic, tile, at);
 }
 
 #if GAME_LIFT
@@ -285,30 +293,7 @@ void tandy_map_tile(void)
    buffer). (The time: the original's instructions, counted on each path; the copies are rep movsb) */
 static void tandy_scroll_by(int16_t right, int16_t down)
 {
-    Mm1Screen *s = scr();
-    s->edges = 0;
-    s->copy_from = 0;
-    s->copy_to = 0;
-    s->copy_count = PAGE_SIZE;
-    vdrv_scroll_track(right, down, 8, TILE_ROWS);
-    spend(50 + scroll_track_insns(s->edges) + s->copy_count);
-    vid_copy(s->shown.mem, s->copy_from, s->back.mem, s->copy_to, s->copy_count);
-    if (!(s->vflags & VF_NO_MASKING)) {
-        spend(8 + s->copy_count);
-        vid_copy(s->shown.mem_mask, s->copy_from, s->back.mem_mask, s->copy_to, s->copy_count);
-    }
-    uint16_t map = s->back.map_at, at = 0;
-    if (s->edges & 0x0C) {                          /* a row: top or bottom */
-        spend(3 + VIEW_COLS * 5);
-        if (!(s->edges & 8)) { map += s->below; at += 12 * TILE_ROWS; spend(2); }
-        for (int c = 0; c < VIEW_COLS; c++) tandy_tile_draw_shown(s->back.mem, D8((uint16_t)(map + c)), (uint16_t)(at + 8 * c));
-    }
-    map = s->back.map_at; at = 0;
-    if (s->edges & 3) {                             /* a column: left or right */
-        spend(3 + VIEW_ROWS * 4);
-        if (!(s->edges & 2)) { map += VIEW_COLS - 1; at += 8 * (VIEW_COLS - 1); spend(2); }
-        for (int r = 0; r < VIEW_ROWS; r++, map += s->width) tandy_tile_draw_shown(s->back.mem, D8(map), (uint16_t)(at + r * TILE_ROWS));
-    }
+    sh_tandy_scroll(&mm1_tandy, right, down, tandy_tile_at);
 }
 
 #if GAME_LIFT
@@ -340,26 +325,11 @@ void mm1_tandy_scroll(void)
 
 /* ---- energy bars ---- */
 
-/* where an energy bar at x (8 pixels a unit) starts in the shown buffer */
-static uint16_t tandy_bar_at(uint16_t x)
-{
-    const Mm1Screen *s = scr();
-    return (uint16_t)((x << 2) + vid_row(s->shown.fine_y) + ((s->shown.fine_x >> 1) & 6));
-}
-
 /* an energy bar at x in the shown buffer: filled of 32 units (the colour is not used) */
 static void tandy_bar_draw(uint16_t x, uint8_t filled, uint8_t colour)
 {
     (void)colour;
-    uint16_t buf = scr()->shown.mem, at = tandy_bar_at(x);
-    for (int k = 0; k < 4; k++) SET8(buf, (uint16_t)(at + k), 0);
-    at -= ROW;
-    for (int u = 0; u < 32; u++, at -= 2 * ROW) {
-        filled--;
-        uint8_t v = (filled & 0x80) ? 0 : 0xFF;
-        for (int k = 0; k < 4; k++) SET8(buf, (uint16_t)(at + k), v);
-        for (int k = 0; k < 4; k++) SET8(buf, (uint16_t)(at - ROW + k), 0);
-    }
+    sh_tandy_bar(&mm1_tandy, x, filled);
 }
 
 #if GAME_LIFT
@@ -367,7 +337,7 @@ static void tandy_bar_draw(uint16_t x, uint8_t filled, uint8_t colour)
 /* di = x, ch = units filled; ds, es, si, di, dx kept */
 void tandy_bar(void)
 {
-    uint16_t at = tandy_bar_at(di);
+    uint16_t at = sh_tandy_bar_at(&mm1_tandy, di);
     tandy_bar_draw(di, ch, cl);
     ax = (scr()->shown.fine_x >> 1) & 6;
     ch -= 32; cl = 0;
@@ -606,20 +576,10 @@ void tandy_anim_tiles(void)
 }
 #endif /* GAME_LIFT */
 
-/* where screen row line / 2 (a multiple of 4: one row in each bank), tile column col is on the screen */
-static uint16_t tandy_screen_at(uint16_t line, uint16_t col)
-{
-    uint16_t quarter = line >> 2;
-    return (uint16_t)(V16((uint16_t)(0x13C8 + quarter)) - (quarter << 2) + (col << 3));
-}
-
 /* tile straight onto the screen at screen row line / 2 (rows a multiple of 4), tile column col */
 static void tandy_screen_tile_put(uint8_t tile, uint16_t line, uint16_t col)
 {
-    uint16_t at = tandy_screen_at(line, col), tiles = buf_seg(0), src = (uint16_t)(tile * TILE_BYTES);
-    for (int r = 0; r < 4; r++, at += SCREEN_ROW)
-        for (int bank = 0; bank < 4; bank++, src += 8)
-            vid_copy(tiles, src, VSEG_CGA, (uint16_t)(at + bank * CGA_BANK), 8);
+    sh_tandy_tile_shown(&mm1_tandy, tile, line, col);
 }
 
 #if GAME_LIFT
@@ -627,7 +587,7 @@ static void tandy_screen_tile_put(uint8_t tile, uint16_t line, uint16_t col)
 /* ah = the tile, bx = screen row (row_ofs index), cx = tile column; di is left after it */
 void tandy_screen_tile(void)
 {
-    uint16_t at = tandy_screen_at(bx, cx);
+    uint16_t at = sh_tandy_screen_at(&mm1_tandy, bx, cx);
     uint8_t tile = ah;
     tandy_screen_tile_put(tile, bx, cx);
     ax = (uint16_t)(tile * TILE_BYTES);
@@ -636,38 +596,12 @@ void tandy_screen_tile(void)
 }
 #endif /* GAME_LIFT */
 
-/* a screen offset one bank up: the bank before, wrapping to the row above */
-static uint16_t tandy_bank_up(uint16_t at, uint16_t by)
-{
-    at -= by;
-    if (at & 0x8000) { at -= SCREEN_ROW; at &= 0x7FFF; }
-    return at;
-}
-
-/* where an energy bar at screen row line / 2 (even), column col starts on the screen */
-static uint16_t tandy_screen_bar_at(uint16_t line, uint16_t col)
-{
-    uint16_t quarter = line >> 2, off = (uint16_t)(quarter << 2);
-    uint16_t at = V16((uint16_t)(0x13C8 + (quarter & 0xFFFE)));
-    if (off & 4) { off &= 0xFFF8; at += 2 * CGA_BANK; }
-    return (uint16_t)(at - off + (col << 3) + 2);
-}
-
 /* an energy bar straight onto the screen at screen row line / 2 (even), column col: filled of
    32 units */
 static void tandy_screen_bar_put(uint16_t line, uint16_t col, uint8_t filled, uint8_t colour)
 {
     (void)colour;
-    uint16_t at = tandy_screen_bar_at(line, col);
-    for (int k = 0; k < 4; k++) SET8(VSEG_CGA, (uint16_t)(at + k), 0);
-    at = tandy_bank_up(at, CGA_BANK);
-    for (int u = 0; u < 32; u++) {
-        filled--;
-        uint8_t v = (filled & 0x80) ? 0 : 0xFF;
-        for (int k = 0; k < 4; k++) SET8(VSEG_CGA, (uint16_t)(at + k), v);
-        for (int k = 0; k < 4; k++) SET8(VSEG_CGA, (uint16_t)(at - CGA_BANK + k), 0);
-        at = tandy_bank_up(at, 2 * CGA_BANK);
-    }
+    sh_tandy_bar_shown(&mm1_tandy, line, col, filled);
 }
 
 #if GAME_LIFT
@@ -675,7 +609,7 @@ static void tandy_screen_bar_put(uint16_t line, uint16_t col, uint8_t filled, ui
 /* bx = screen row, cx = column, dh = units filled; di is left after it (dh less 32) */
 void tandy_screen_bar(void)
 {
-    uint16_t at = tandy_bank_up(tandy_screen_bar_at(bx, cx), CGA_BANK);
+    uint16_t at = sh_tandy_banks_up(sh_tandy_bar_shown_at(&mm1_tandy, bx, cx), CGA_BANK);
     tandy_screen_bar_put(bx, cx, dh, dl);
     dh -= 32;
     for (int u = 0; u < 32; u++) {
@@ -695,9 +629,7 @@ static void tandy_view_redraw(void)
     s->shown.mem_mask = buf_seg(3);
     s->back.mem = buf_seg(2);
     s->back.mem_mask = buf_seg(4);
-    uint16_t at = 0, map = s->shown.map_at;
-    for (int r = 0; r < VIEW_ROWS; r++, at += TILE_ROWS, map += s->width)
-        for (int c = 0; c < VIEW_COLS; c++) tandy_tile_draw_shown(s->shown.mem, D8((uint16_t)(map + c)), (uint16_t)(at + 8 * c));
+    sh_tandy_view(&mm1_tandy, s->shown.mem, s->shown.map_at, tandy_tile_at);
 }
 
 #if GAME_LIFT
