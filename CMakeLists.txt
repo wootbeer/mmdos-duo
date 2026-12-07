@@ -17,11 +17,12 @@ add_custom_command(
   COMMAND ${Python3_EXECUTABLE} tools/gen_lifted.py mm3
   DEPENDS ${GAME_SRC} tools/gen_lifted.py game/mm1/costs.txt game/mm3/costs.txt
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-# the PC both share; the rig adds the 8086 interpreter (cpu.c), the program runs only C (nocpu.c)
-set(CORE rig/machine.c rig/exepack.c rig/pc.c rig/lift.c engine/files.c)
-# the engine (no SDL): game modules, clock, memory, files, sound, music
-file(GLOB ENGINE_SRC CONFIGURE_DEPENDS engine/*.c engine/audio/*.c)
-list(REMOVE_ITEM ENGINE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/engine/files.c)
+# the engine (no SDL): its machine (cpu, clock, image, dos, ports, display, files, lift), which the
+# rig runs the games on too, with its 8086 interpreter and checker; the game modules, the scene,
+# the context, sound and music
+set(MACHINE engine/cpu.c engine/clock.c engine/image.c engine/exepack.c engine/dos.c engine/ports.c
+    engine/display/display.c engine/files.c engine/lift.c)
+file(GLOB ENGINE_SRC CONFIGURE_DEPENDS engine/*.c engine/display/*.c engine/audio/*.c)
 
 if(MSVC)
   add_compile_options(/W3 /wd4244 /wd4267 /D_CRT_SECURE_NO_WARNINGS)
@@ -29,7 +30,7 @@ else()
   add_compile_options(-Wall)
 endif()
 
-add_executable(rig rig/main.c rig/cpu.c ${CORE} ${GAME_SRC} ${LIFTED})
+add_executable(rig rig/main.c rig/cpu.c rig/verify.c ${MACHINE} ${GAME_SRC} ${LIFTED})
 if(NOT WIN32)
   target_link_libraries(rig m)
 endif()
@@ -43,7 +44,7 @@ if(NOT SDL2_FOUND)
 endif()
 if(TARGET SDL2::SDL2 OR TARGET PkgConfig::SDL2)
   set(PLATFORM platform/main.c platform/render.c platform/gl_api.c platform/sound.c platform/menu.c)
-  add_executable(mmdos-duo WIN32 ${PLATFORM} ${ENGINE_SRC} rig/nocpu.c ${CORE} ${GAME_SRC} ${LIFTED})
+  add_executable(mmdos-duo WIN32 ${PLATFORM} ${ENGINE_SRC} ${GAME_SRC} ${LIFTED})
   if(TARGET SDL2::SDL2)
     if(TARGET SDL2::SDL2main)
       target_link_libraries(mmdos-duo SDL2::SDL2main)

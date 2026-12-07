@@ -1,116 +1,38 @@
-/* lift.c - runs the converted C routines in place of the original code, or checks them.
+/* verify.c - the test rig's checks of the converted routines, on the engine's dispatch
+ * (engine/lift.c), which runs the C in place of the original.
  *
- * Mode C (-c): when the CPU reaches the start of a routine that has a C version, the C runs
- * instead and the routine's return is done for it.
  * Mode verify (-v): the machine is saved, the original routine runs to its return (no
  * interrupts meanwhile), the result is saved, the machine goes back, the C version runs, and
  * the two results are compared: registers, CF/ZF (all flags with -vf), memory, EGA, timer,
  * keyboard, DOS memory and files. Then the run carries on from the original's result.
+ * Also: coverage (RIG_COV), original instructions run (RIG_ASM), the original's time per
+ * routine (RIG_MEASURE), who writes each byte (RIG_WRITERS), the C's time (RIG_TIMECHECK).
  */
 #include "../game/x86.h"
-#include "pc.h"
+#include "../engine/lift.h"
+#include "../engine/image.h"
+#include "verify.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <setjmp.h>
 
-uint16_t game_dseg;
-static uint16_t code_seg;
-static const Lifted **by_lin;     /* routine at each linear address */
+#define code_seg lift_code_seg
+#define by_lin lift_by_lin
+#define mode lift_mode
+#define busy lift_busy
+#define verifying lift_verifying
+#define vcharged lift_vcharged
+#define SENTINEL LIFT_SENTINEL
 static const Lifted *table;
-static int ntable;
-static char overlay[16];          /* the overlay loaded now */
-
-void lift_overlay(const char *name)
-{
-    snprintf(overlay, sizeof overlay, "%s", name);
-    if (!by_lin) return;
-    /* the overlay's routines take the place of the last one's */
-    for (int i = 0; i < ntable; i++) if (table[i].fn && table[i].overlay) {
-        uint16_t seg = pc_load_seg + table[i].para;
-        const Lifted **slot = &by_lin[LIN(seg, table[i].off)];
-        if (!strcmp(table[i].overlay, overlay)) *slot = &table[i];
-        else if (*slot == &table[i]) *slot = NULL;
-    }
-}
-static int mode;                 /* 0 off, 1 C, 2 verify */
-static int busy;                 /* running original code for a check: no C */
-static int verifying;            /* running C for a check: no nested checks, no interrupts */
 static uint16_t flag_mask = F_CF | F_ZF;
 static int limit = 100;          /* checks per routine */
-static int checks[4096], fails[4096], skipped[4096];
+static int checks[LIFT_MAX], fails[LIFT_MAX], skipped[LIFT_MAX];
 #define IDX(l) ((int)((l) - table))
 static void *snap_a, *snap_b;
 
-#define SENTINEL 0xFFFF          /* return address no game code uses */
-
-static void do_return(int how)
-{
-    cpu.ip = pop16();
-    if (how >= RET_FAR) cpu.s[CS] = pop16();
-    if (how == RET_IRET) cpu.flags = (pop16() & 0x0FD5) | 0xF002;
-}
-
-static int jumped;                /* the routine left with jmp_far */
-static int hook(void);
-
-static void poll_interrupts(void);
-
-/* the original's time for a routine that runs as C (-c only: the verifier compares state, and
-   its runs keep the timing they always had). Charged in steps, taking interrupts as they come
-   due, as spend() does: a long routine sees every timer tick */
 static int timecheck;             /* RIG_TIMECHECK: -v also compares the time the C charges with the original's */
-static uint64_t vcharged;          /* what charge() would have charged while the C runs for a check */
-static uint64_t tc_calls[4096], tc_exact[4096];
-static double tc_orig[4096], tc_c[4096], tc_abs[4096];
-
-static void charge(int n)
-{
-    if (verifying && timecheck) vcharged += n;
-    if (mode != 1 || verifying || busy) return;
-    while (n > 0) {
-        int k = n < 512 ? n : 512;
-        cpu.icount += k;
-        n -= k;
-        poll_interrupts();
-    }
-}
-
-/* the engine's view of the game (engine/context.h): told of each converted routine as it is
-   entered, by call_asm or CHARGED; it only reads. NULL in the rig */
-void (*lift_enter_hook)(const Lifted *l);
-
-void lift_call(const Lifted *l)
-{
-    if (lift_enter_hook) lift_enter_hook(l);
-    charge(l->pre);
-    l->fn();
-    charge(l->post);
-}
-
-/* CHARGED (x86.h): a plain call in place of call_asm, charged as the hook would charge it */
-void lift_charge(void (*w)(void), int after)
-{
-    static const Lifted *last;
-    const Lifted *l = last && last->fn == w ? last : NULL;
-    for (int i = 0; !l && i < ntable; i++) if (table[i].fn == w) l = &table[i];
-    if (!l) { fprintf(stderr, "lift_charge: not a converted routine\n"); exit(4); }
-    last = l;
-    if (!after) { if (lift_enter_hook) lift_enter_hook(l); charge(l->pre); return; }
-    charge(l->post);
-    poll_interrupts();            /* what call_asm's service() does after the routine */
-}
-
-static void run_c(const Lifted *l)
-{
-    int outer = jumped;           /* a C routine can run inside another one's call_asm */
-    jumped = 0;
-    lift_call(l);
-    if (!jumped) do_return(l->ret & 0xFF);
-    jumped = outer;
-}
-
-void jmp_far(uint16_t seg, uint16_t off) { cpu.s[CS] = seg; cpu.ip = off; jumped = 1; }
+static uint64_t tc_calls[LIFT_MAX], tc_exact[LIFT_MAX];
+static double tc_orig[LIFT_MAX], tc_c[LIFT_MAX], tc_abs[LIFT_MAX];
 
 static void verify(const Lifted *l)
 {
@@ -118,50 +40,50 @@ static void verify(const Lifted *l)
     rip = M16(ss, rsp);
     rcs = l->ret == RET_NEAR ? cpu.s[CS] : M16(ss, rsp + 2);
     rsp += l->ret == RET_NEAR ? 2 : l->ret == RET_FAR ? 4 : 6;
-    pc_snap_take(snap_a);
+    eng_image_snap_take(snap_a);
     busy = 1;
-    uint64_t n = 0, ic0 = cpu.icount;
+    uint64_t n = 0, ic0 = eng_icount;
     while (!(cpu.s[CS] == rcs && cpu.ip == rip && sp == rsp)) {
-        pc_step();
+        eng_step();
         if (++n > 100000000) {
             /* the original waits for something that can't come with interrupts off (a key):
                this call can't be checked. Go back and run the C as in -c. */
             busy = 0;
-            pc_snap_put(snap_a);
+            eng_image_snap_put(snap_a);
             skipped[IDX(l)]++;
-            run_c(l);
+            lift_run_c(l);
             return;
         }
     }
     busy = 0;
-    uint64_t t_orig = cpu.icount - ic0;
-    pc_snap_take(snap_b);
-    pc_snap_put(snap_a);
+    uint64_t t_orig = eng_icount - ic0;
+    eng_image_snap_take(snap_b);
+    eng_image_snap_put(snap_a);
     verifying = 1;
     vcharged = 0;
-    run_c(l);
+    lift_run_c(l);
     n = 0;
     while (!(cpu.s[CS] == rcs && cpu.ip == rip && sp == rsp)) {     /* after a jmp_far: run to the same point */
-        if (!hook()) pc_step();
+        if (!lift_hook()) eng_step();
         if (++n > 200000000) { fprintf(stderr, "verify: C %s does not return\n", l->name); exit(4); }
     }
     verifying = 0;
     if (timecheck) {
-        uint64_t t_c = cpu.icount - ic0 + vcharged;
+        uint64_t t_c = eng_icount - ic0 + vcharged;
         int i = IDX(l);
         tc_calls[i]++; tc_orig[i] += (double)t_orig; tc_c[i] += (double)t_c;
         tc_abs[i] += t_c > t_orig ? (double)(t_c - t_orig) : (double)(t_orig - t_c);
         if (t_c == t_orig) tc_exact[i]++;
     }
     checks[IDX(l)]++;
-    if (pc_snap_diff(snap_b, 0, 0)) {
+    if (eng_image_snap_diff(snap_b, 0, 0)) {
         fails[IDX(l)]++;
         if (fails[IDX(l)] <= 3) {
             fprintf(stderr, "MISMATCH %s (%04X) call %d:\n", l->name, l->off, checks[IDX(l)]);
-            pc_snap_diff(snap_b, flag_mask, 12);
+            eng_image_snap_diff(snap_b, flag_mask, 12);
         }
     }
-    pc_snap_put(snap_b);
+    eng_image_snap_put(snap_b);
 }
 
 static uint8_t *cov;              /* RIG_COV=file: which code offsets ran */
@@ -187,7 +109,7 @@ static uint32_t *edge_key; static uint64_t *edge_n;     /* (caller+1) << 12 | ca
 #define EDGES (1 << 16)
 static void (*overlay_probe)(void);
 static uint16_t overlay_seg;
-void lift_measure_overlays(uint16_t para, void (*probe)(void)) { overlay_seg = pc_load_seg + para; overlay_probe = probe; }
+void verify_measure_overlays(uint16_t para, void (*probe)(void)) { overlay_seg = eng_load_seg + para; overlay_probe = probe; }
 
 static void m_edge(int from, int to)
 {
@@ -207,8 +129,8 @@ static void m_pop(int unret)
 
 static void measure(void)
 {
-    uint64_t d = cpu.icount - m_last_ic;
-    m_last_ic = cpu.icount;
+    uint64_t d = eng_icount - m_last_ic;
+    m_last_ic = eng_icount;
     if (mn && !m_last_f000) { MFrame *f = &mst[mn - 1]; if (f->waited) f->post += d; else f->pre += d; }
     m_last_f000 = cpu.s[CS] == 0xF000;
     if (m_last_f000) return;
@@ -223,14 +145,14 @@ static void measure(void)
     for (int i = 0; i < 8; i++) if (i != CX) h = (h ^ cpu.r[i]) * 16777619u;
     for (int i = 0; i < 4; i++) h = (h ^ cpu.s[i]) * 16777619u;
     h = (h ^ (cpu.flags & 0x0FD5)) * 16777619u;
-    if (mn && spin_h[lin] == h && cpu.icount - spin_ic[lin] <= 48 && spin_irq[lin] == pc_irqs_taken() && spin_wr[lin] == cpu_writes) {
+    if (mn && spin_h[lin] == h && eng_icount - spin_ic[lin] <= 48 && spin_irq[lin] == eng_clock_irqs() && spin_wr[lin] == cpu_writes) {
         MFrame *f = &mst[mn - 1];
-        uint64_t w = cpu.icount - spin_ic[lin];
+        uint64_t w = eng_icount - spin_ic[lin];
         uint64_t *from = f->waited ? &f->post : &f->pre;
         if (*from >= w) { *from -= w; f->wait += w; }
         f->waited = 1;
     }
-    spin_h[lin] = h; spin_ic[lin] = cpu.icount; spin_irq[lin] = pc_irqs_taken(); spin_wr[lin] = cpu_writes;
+    spin_h[lin] = h; spin_ic[lin] = eng_icount; spin_irq[lin] = eng_clock_irqs(); spin_wr[lin] = cpu_writes;
     const Lifted *l = by_lin[lin];
     if (!l) return;
     int ret = l->ret & 0xFF, size = ret == RET_NEAR ? 2 : ret == RET_FAR ? 4 : 6;
@@ -280,8 +202,8 @@ static void writers_report(const Lifted *t, int n)
     FILE *f = fopen(getenv("RIG_WRITERS"), "w");
     if (!f) { perror(getenv("RIG_WRITERS")); return; }
     fprintf(f, "# RIG_WRITERS: the last writer of each byte written, in runs\n");
-    fprintf(f, "# load %04X code %04X data %04X ss %04X sp %04X frames %llu\n", pc_load_seg, code_seg, game_dseg, ss, sp,
-            (unsigned long long)pc_frame());
+    fprintf(f, "# load %04X code %04X data %04X ss %04X sp %04X frames %llu\n", eng_load_seg, code_seg, game_dseg, ss, sp,
+            (unsigned long long)eng_clock_frame());
     fprintf(f, "# linear rel(to load) bytes multi writer\n");
     for (uint32_t a = 0; a < 0xA0000;) {
         if (!wr_who[a]) { a++; continue; }
@@ -292,130 +214,43 @@ static void writers_report(const Lifted *t, int n)
         char name[96];
         snprintf(name, sizeof name, "%s%s%s%s", w & WR_DOS ? "dos:" : "", idx < 0 ? "-" : t[idx].name,
                  idx >= 0 && t[idx].overlay ? "@" : "", idx >= 0 && t[idx].overlay ? t[idx].overlay : "");
-        long rel = (long)a - ((long)pc_load_seg << 4);
+        long rel = (long)a - ((long)eng_load_seg << 4);
         fprintf(f, "W %05X %c%05lX %u %d %s\n", a, rel < 0 ? '-' : '+', rel < 0 ? -rel : rel, b - a, wr_multi[a], name);
         a = b;
     }
     fclose(f);
 }
 
-static int hook(void)
+/* the checker's part of each step (engine/lift.c, lift_hook) */
+static int step_probe(void)
 {
     if (cov && cpu.s[CS] == code_seg) cov[cpu.ip] = 1;
-    if (mstat && !mode) { measure(); return 0; }
-    if (!mode || busy) return 0;
-    const Lifted *l = by_lin[LIN(cpu.s[CS], cpu.ip)];
-    if (!l) {
-        if (asm_ran && !verifying && cpu.s[CS] != 0xF000 && !(cpu.s[CS] == code_seg && cpu.ip == SENTINEL)) {
-            asm_ran[LIN(cpu.s[CS], cpu.ip)]++;
-            asm_total++;
-        }
-        return 0;
-    }
-    if (mode == 2 && !verifying && !(l->ret & LIFT_NOCHECK) && checks[IDX(l)] < limit) verify(l);
-    else run_c(l);
-    return 1;
+    if (mstat && !mode) { measure(); return 1; }
+    return 0;
 }
 
-static jmp_buf *exit_to;          /* where to go when the program exits to DOS inside C */
-void lift_on_exit(jmp_buf *j) { exit_to = j; }
-
-/* timer, keyboard and frame end, as between two instructions of the original */
-static void service(void)
+static void original(void)
 {
-    if (verifying || busy) return;
-    pc_service();
-    if (pc_exited() && exit_to) longjmp(*exit_to, 2);
-}
-
-/* take any interrupt that is due now and run its handler to the end, as the original would
-   between two instructions. C code gets here through spend() and idle(). */
-static void poll_interrupts(void)
-{
-    if (verifying || busy) return;
-    uint16_t s0 = sp, ip0 = cpu.ip, cs0 = cpu.s[CS];
-    cpu.s[CS] = code_seg; cpu.ip = SENTINEL;
-    service();
-    while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
-        if (!hook()) pc_step();
-        service();
-    }
-    cpu.ip = ip0; cpu.s[CS] = cs0;
-}
-
-void spend(int n)
-{
-    cpu.icount += n;
-    poll_interrupts();
-}
-
-void idle(void)
-{
-    if (verifying || busy) { cpu.icount += 8; return; }
-    uint64_t n0 = pc_irqs_taken();
-    while (pc_irqs_taken() == n0) {
-        cpu.icount += 8;
-        poll_interrupts();
+    if (asm_ran && !verifying && cpu.s[CS] != 0xF000 && !(cpu.s[CS] == code_seg && cpu.ip == SENTINEL)) {
+        asm_ran[LIN(cpu.s[CS], cpu.ip)]++;
+        asm_total++;
     }
 }
 
-void call_asm(uint16_t off)
+static int check(const Lifted *l)
 {
-    uint16_t s0 = sp, ip0 = cpu.ip;
-    push16(SENTINEL);
-    cpu.ip = off;
-    cpu.s[CS] = code_seg;
-    while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
-        if (!hook()) pc_step();
-        service();
-    }
-    cpu.ip = ip0;
+    if (mode == 2 && !verifying && !(l->ret & LIFT_NOCHECK) && checks[IDX(l)] < limit) { verify(l); return 1; }
+    return 0;
 }
 
-void call_far(uint16_t seg, uint16_t off, int pushf)
-{
-    uint16_t s0 = sp, ip0 = cpu.ip, cs0 = cpu.s[CS];
-    if (pushf) push16(cpu.flags);
-    push16(code_seg); push16(SENTINEL);
-    cpu.ip = off; cpu.s[CS] = seg;
-    while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
-        if (!hook()) pc_step();
-        service();
-    }
-    cpu.ip = ip0; cpu.s[CS] = cs0;
-}
+static const LiftChecker checker = { step_probe, original, check };
 
-void dos_int(int n)
+void verify_init(int strict_flags, int lim)
 {
-    uint16_t s0 = sp, f = cpu.flags, ip0 = cpu.ip, cs0 = cpu.s[CS];
-    push16(f); push16(code_seg); push16(SENTINEL);
-    cpu.flags &= ~(F_IF | F_TF);
-    cpu.ip = M16(0, n * 4); cpu.s[CS] = M16(0, n * 4 + 2);
-    while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
-        if (!hook()) pc_step();
-        service();
-    }
-    cpu.ip = ip0; cpu.s[CS] = cs0;
-}
-
-void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, int m, int strict_flags, int lim)
-{
-    code_seg = pc_load_seg + code_para;
-    game_dseg = pc_load_seg + data_para;
-    if (!by_lin) by_lin = calloc(1 << 20, sizeof *by_lin);
-    else memset(by_lin, 0, (1 << 20) * sizeof *by_lin);
-    table = t;
-    if (n > 4096) { fprintf(stderr, "too many routines\n"); exit(1); }
-    ntable = n;
-    for (int i = 0; i < n; i++) if (t[i].fn && !t[i].overlay) {
-        uint16_t seg = t[i].para == LIFT_CODE ? code_seg : pc_load_seg + t[i].para;
-        by_lin[LIN(seg, t[i].off)] = &t[i];
-    }
-    overlay[0] = 0;
-    mode = m;
+    table = lift_table;
     if (strict_flags) flag_mask = F_CF | F_ZF | F_SF | F_OF | F_PF;
     if (lim) limit = lim;
-    if (!snap_a) { snap_a = pc_snap_new(); snap_b = pc_snap_new(); }
+    if (!snap_a) { snap_a = eng_image_snap_new(); snap_b = eng_image_snap_new(); }
     memset(checks, 0, sizeof checks); memset(fails, 0, sizeof fails); memset(skipped, 0, sizeof skipped);
     if (getenv("RIG_COV") && !cov) cov = calloc(1, 65536);
     if (getenv("RIG_ASM") && !asm_ran) asm_ran = calloc(1 << 20, sizeof *asm_ran);
@@ -425,16 +260,17 @@ void lift_init(const Lifted *t, int n, uint16_t code_para, uint16_t data_para, i
         spin_h = calloc(1 << 20, sizeof *spin_h); spin_ic = calloc(1 << 20, sizeof *spin_ic); spin_irq = calloc(1 << 20, sizeof *spin_irq);
         spin_wr = calloc(1 << 20, sizeof *spin_wr);
         edge_key = calloc(EDGES, sizeof *edge_key); edge_n = calloc(EDGES, sizeof *edge_n);
-        m_last_ic = cpu.icount;
+        m_last_ic = eng_icount;
         if (getenv("RIG_WRITERS")) {
             wr_who = calloc(1 << 20, sizeof *wr_who); wr_multi = calloc(1 << 20, 1);
             cpu_write_hook = on_write;
         }
     }
-    pc_hook = mode || cov || mstat ? hook : NULL;
+    lift_checker = &checker;
+    eng_clock_step_hook = mode || cov || mstat ? lift_hook : NULL;
 }
 
-void lift_report(const Lifted *t, int n)
+void verify_report(const Lifted *t, int n)
 {
     if (cov) {
         /* merge with what an earlier run wrote, so several scripts add up */

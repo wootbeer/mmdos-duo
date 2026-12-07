@@ -101,12 +101,14 @@ tools/verify.sh mm3          # every tests/mm3_*.txt with -v; must end with "0 d
   - A mismatch lists the registers, flags and memory that differ.
   - The first 100 calls of each routine are checked per run (`-n N` to change).
 - `rig/rig ... -c` runs the C for real. Use it to see the game still plays, with screenshots from `-s dir -e N`.
-  It runs no original instruction (`RIG_ASM=1` counts them): the EXE is unpacked in C (`rig/exepack.c`;
+  It runs no original instruction (`RIG_ASM=1` counts them): the EXE is unpacked in C (`engine/exepack.c`;
   `RIG_STUB=1` runs LINK's stub instead, `RIG_UNPACK_CHECK=1` compares the two), and BIOS and DOS calls go
-  to the rig's C services directly.
-- The client links the same PC (`rig/machine.c`, `pc.c`, `lift.c`, `exepack.c`) but `rig/nocpu.c` in place of
-  the interpreter `rig/cpu.c`: a `call_asm`, `call_far`, `jmp_far` or interrupt vector that reaches code with
-  no C version stops it with the address. Every such target must be converted (or routed to C).
+  to the engine's C services directly (`engine/dos.c`).
+- The rig and the client share the engine's machine (`engine/cpu.c`, `clock.c`, `image.c`, `exepack.c`,
+  `dos.c`, `ports.c`, `display/display.c`, `files.c`, `lift.c`); the rig adds its interpreter `rig/cpu.c`
+  (as `eng_interpreter`) and its checker `rig/verify.c`. The client has no interpreter: a `call_asm`,
+  `call_far`, `jmp_far` or interrupt vector that reaches code with no C version stops it with the address.
+  Every such target must be converted (or routed to C).
 - `python3 tools/inventory.py mm3 cov.bin` lists the routines and whether the tests reach them.
   - `cov.bin` comes from running the rig with `RIG_COV=cov.bin`. Runs add to it.
 
@@ -191,7 +193,7 @@ void move_x(void)
 
 ### What the verifier compares
 
-At the routine's return (`pc_snap_diff` in `rig/pc.c`), the original's machine against the C's:
+At the routine's return (`eng_image_snap_diff` in `engine/image.c`), the original's machine against the C's:
 
 - all eight registers `ax cx dx bx sp bp si di`, the four segment registers and `ip`;
 - the flags CF and ZF (with `-vf`: CF, ZF, SF, OF and PF; never IF, DF, AF or TF);

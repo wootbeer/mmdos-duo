@@ -1,11 +1,12 @@
 /* engine.c - loading and running a game, its display frames and its speaker (engine.h) */
 #include "engine.h"
-#include "../rig/pc.h"
+#include "ports.h"
+#include "display/display.h"
 #include "../game/shared/sound.h"
 #include <stdio.h>
 #include <string.h>
 
-/* rig/lift.c: called as each converted routine is entered (NULL in the rig) */
+/* engine/lift.c: called as each converted routine is entered (NULL in the rig) */
 extern void (*lift_enter_hook)(const Lifted *l);
 
 static const GameModule *eng_cur;
@@ -116,9 +117,9 @@ static int eng_load_exe(const GameModule *g, const char *dir)
 {
     char exe[1100];
     if (!eng_file_find(dir, g->exe, exe, sizeof exe)) snprintf(exe, sizeof exe, "%s/%s", dir, g->exe);
-    pc_init(dir);
-    if (pc_load(exe) || pc_unpack() < 0) { fprintf(stderr, "cannot load %s\n", exe); return 0; }
-    lift_init(g->lifted, *g->nlifted, g->code_para, g->data_para, 1, 0, 0);
+    eng_image_init(dir);
+    if (eng_image_load(exe) || eng_image_unpack() < 0) { fprintf(stderr, "cannot load %s\n", exe); return 0; }
+    lift_init(g->lifted, *g->nlifted, g->code_para, g->data_para, 1);
     return 1;
 }
 
@@ -141,7 +142,7 @@ int eng_start(const GameModule *g, const char *dir, const EngineHost *host)
     if (g->frame_hook) *g->frame_hook = eng_game_frame;
     lift_enter_hook = eng_routine;
     sh_sound_tap = eng_sound_tap;
-    pc_speaker = eng_speaker;
+    eng_clock_speaker = eng_speaker;
     eng_clock_on_frame(eng_display_frame);
     eng_audio_reset(eng_clock_us());
     eng_scene_reset(g->video);
@@ -169,8 +170,8 @@ int eng_run(void)
 
 void eng_leave(void) { longjmp(eng_jb, 1); }
 
-void eng_key(uint8_t scancode) { key_event(scancode); }
-void eng_joystick(int x, int y, int b1, int b2) { pc_joystick(x, y, b1, b2); }
+void eng_key(uint8_t scancode) { eng_input_key(scancode); }
+void eng_joystick(int x, int y, int b1, int b2) { eng_input_joystick(x, y, b1, b2); }
 
 int eng_log_context(const char *path)
 {

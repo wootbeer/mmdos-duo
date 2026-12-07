@@ -36,11 +36,12 @@ Playing: mmdos-duo
 
 `mmdos-duo` is one SDL2 program for both games: pick one from the list, and it runs as it did on
 DOS, setup screen and all, with PC speaker sound, keyboard and gamepad. It is all C: every routine
-of both games, on the test rig's PC (memory, video, timer, keyboard, DOS files) without its 8086
-interpreter. The EXE is unpacked in C at load (`rig/exepack.c`); if original code were ever reached,
-the program stops and prints its address (`rig/nocpu.c`). It is in two parts: the engine
-(`engine/`, plain C11 without SDL: the two game modules, clock, memory, files, the sound and its
-mixer, custom music) and the platform layer (`platform/`, SDL2: window, picture, sound device,
+of both games, on the engine's machine (the virtual clock, memory, video cards, ports, BIOS and
+DOS services, all C, `engine/`), which the test rig runs the originals on too with its 8086
+interpreter. The program has no interpreter and links nothing from `rig/`: the EXE is unpacked in
+C at load (`engine/exepack.c`); if original code were ever reached, the program stops and prints
+its address (`eng_step`, `engine/dos.c`). It is in two parts: the engine (`engine/`, plain C11
+without SDL: the machine, the two game modules, the sound and its mixer, custom music) and the platform layer (`platform/`, SDL2: window, picture, sound device,
 input, settings, ini; Android too). See [docs/ENGINE.md](docs/ENGINE.md).
 
 ```
@@ -231,7 +232,7 @@ test rig, call by call (`tools/verify.sh mm3`). See [docs/CONVERTING.md](docs/CO
 | Mega Man 3 | 214 of 214 | 66, all matching | none |
 
 No original game code runs in either game: `RIG_ASM=1 rig/rig ... -c` shows 0 instructions (the
-EXE is unpacked in C, `rig/exepack.c`, checked against LINK's stub with `RIG_UNPACK_CHECK=1`), and
+EXE is unpacked in C, `engine/exepack.c`, checked against LINK's stub with `RIG_UNPACK_CHECK=1`), and
 the program is built without the 8086 interpreter. The main loops and menus wait with `idle()`
 and are checked by comparing the screens of `rig -c` runs with the original's. MM1's stage overlays
 are converted per overlay (`// @lift 2FB0:xxxx far overlay=SONIC`), swapped in when a stage loads. (`tools/inventory.py mm3` counts 212:
