@@ -139,6 +139,20 @@ them, a screen at a time. In the settings (Enhanced video...) or in `[video]`:
   the map's edges the sides stay black. Sprites the game leaves out because they are off the
   original view are drawn there too. Only the view is wider: the game plays as on its
   320-pixel screen.
+- Widescreen "Wide" (`widescreen = 2`, "Wide (changes play)"): **this one changes play**, so it
+  is labelled so and off by default. The play area is the whole widescreen picture (53 pixels
+  more each side at 4:3, 17 with square pixels): enemies and things count as on the screen out
+  to its edges, the shots of the player and of the enemies fly on to them before they vanish,
+  enemies that come again once they are behind the player (MM1's Volt flier, the carrier) wait
+  until they are past the wider edge, and the sides are drawn undimmed. It needs the Enhanced
+  renderer (with the Original picture the play stays the original's: "Wide (needs
+  Enhanced)"). Where it falls back to Dimmed sides: boss rooms (from the boss's coming until the
+  stage ends: their arenas are a screen wide, and MM3's bosses time their attacks by the view),
+  and any stage whose tests are not all converted (none at present; the menu then says "Wide
+  (dimmed here)"). The sprite lists keep their original sizes. Save states hold the mode: a
+  state taken in the other mode loads, and plays on in the mode set now (a message says so).
+- HUD (`hud = default` or `edge`): with widescreen, the energy bars at their 4:3 place or out at
+  the picture's edge. Only the picture changes.
 - Colors (`card_colors = ega`): a game run with the CGA driver shown in EGA's colours (the
   tiles and sprites are loaded in 16 colours whatever the card).
 - Interpolation (`interpolate = 1`): on a display faster than 60 Hz (with vsync), pictures are
@@ -269,7 +283,12 @@ its frame), `--rewind 0|1` overrides the ini, `--seq-check file` runs the sound 
 self-check, `--selfcheck` the Enhanced renderer's (`--selfcheck-dump prefix`;
 `--selfcheck-hd` checks the upscaling renderer's 1:1 path the same way). `--subframes n` draws
 n - 1 interpolated pictures each frame without waiting for the display (Interpolation on), and
-`--shot-sub k` makes the shot the k-th of them.
+`--shot-sub k` makes the shot the k-th of them. `--pokes` makes the scripts' `poke`/`pokew` lines
+too (as the rig does them; logged with the input, so states replay them), `--fast` does not wait
+for each frame's time. `tools/wide.py record|check|gate|crash` runs the Widescreen "Wide" scripts
+of `tests/wide/` (copies of stage scripts) and keeps the client's own traces for them in
+`ref/wide/` (Wide changes play, so the rig has none), checks save states with Wide on, and runs
+every test script with Wide on to see that none fails.
 `MMDOS_DUMP_SHADERS=dir` writes every shader as OpenGL ES sees it, and `tools/check_shaders.sh`
 checks them with glslangValidator.
 

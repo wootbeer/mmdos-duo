@@ -156,6 +156,27 @@ The checks for a new safe point: the defaults unchanged (`--shot`, `--wav`, `--s
 verifier unchanged, and a save at a frame inside it loaded (`--save-at F file`, `--load file`)
 giving the same trace, picture and sound from F on as the run that was not interrupted.
 
+### Tests of the view's edges (Widescreen "Wide")
+
+Widescreen "Wide" (docs/ENGINE.md, Phase 5) widens the play area, so every test that decides by the
+view's left or right edge takes a hook: the view's extension each side, 0 for the original. The
+engine sets `game_view_extra` (`game/shared/view.h`; 0 in the rig); each game passes it on through
+its own function (`mm3_view_extra`, `mm1_view_extra`, in `game/<game>/wide.c`), which gives 0
+where Wide falls back (a stage whose tests are not all hooked, a boss room). The pattern:
+
+- The constant of the original's edge gets the extension added (or subtracted) where it is used:
+  `0x140` → `0x140 + mm1_view_extra()`; the shared sprite queue takes it through
+  `ShSpriteQueue.view_extra`. With 0 the expression is the original's, to the bit: keep the
+  original's arithmetic (unsigned, its wrap) and put the extension in that same expression, or
+  branch on it being 0 when the wider test needs other arithmetic (the queue's signed compare).
+- Only the plain function changes; the wrapper and the registers it leaves stay. The hook is not
+  a converted routine, so `tools/c_calls.py` and the timing do not see it; the verifier runs with
+  0, so it checks the same calls as before.
+- Add the test to the table in docs/ENGINE.md ("Phase 5: widescreen Wide": file, function, what it
+  decides) and, when a stage's last test is hooked, set its flag in the game's `wide.c` table.
+- A test that is not the view's (an enemy's reach, an AI distance) is listed too, as not hooked,
+  with why.
+
 The verifier can't check a routine that waits for a key: it runs the original with interrupts
 off, so the key never comes. Mark those `nocheck`, keep as much of their work as possible in
 separate routines that it can check, and check the rest by running with `-c` and looking at the

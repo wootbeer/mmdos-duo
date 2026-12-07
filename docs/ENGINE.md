@@ -254,10 +254,10 @@ asset tables, each with a serializer to the original layout. Widescreen has thre
   culled and are judged on screen against the wider view: the camera's view width in each game's
   activation and cull tests (MM3's object spawn window from the map and its "on screen" checks; MM1's
   per-overlay spawn and despawn edges, which are coded per stage), the sprite queue's clip, and the
-  edges where shots vanish. Each such test gets a per-game hook that takes the view width (320 in every
-  other mode), found and converted one by one; until a stage's tests are all hooked, Wide falls back to
-  Dimmed sides in that stage. Checks: with Wide off the state trace is unchanged; with Wide on, a set of
-  wide scripts gets reference traces of its own.
+  edges where shots vanish. Each such test gets a per-game hook that takes the view's extension (0 in
+  every other mode), found and converted one by one; until a stage's tests are all hooked, Wide falls
+  back to Dimmed sides in that stage. Checks: with Wide off the state trace is unchanged; with Wide on, a
+  set of wide scripts gets reference traces of its own. *Done*: see "Phase 5: widescreen Wide" below.
 
 HUD: Default (bars at their 4:3 place) or Edge. Both modes reuse the same rendering; only Wide touches
 game logic.
@@ -309,8 +309,8 @@ Enhancements at a glance (all off by default, all view-only)
 | Locked 60/70 Hz pacing | 3 | after the P0.d data |
 | Save states, rewind, quick restart | 4 (done) | see "Phase 4" |
 | Widescreen: Dimmed sides (scenery + culled sprites, original enemy range) | 2, 5 | view-only |
-| Widescreen: Wide (enemy range widened to the wider view) | 5 | changes play; labelled, off by default |
-| HUD placement | 5 | |
+| Widescreen: Wide (enemy range widened to the wider view) | 5 (done) | changes play; labelled, off by default |
+| HUD placement (Default, Edge) | 5 (done) | view only |
 
 Phase 0: tools, references, measurements
 ---------------------------------------
@@ -912,6 +912,133 @@ save, frame for frame (`engine/state.c`).
 Left: P4.c (the register layer, the wrappers, `call_asm`; the engine's game trees); a web build
 (the thread backend needs pthreads in WebAssembly, or a fiber backend on Asyncify); states smaller
 than the machine's 1 MB (a rewind ring of deltas is already small).
+
+Phase 5: widescreen Wide
+------------------------
+
+Widescreen has three settings (`widescreen = 0, 1, 2`; the settings' Enhanced video page): Off,
+Dimmed sides (view only, Phase 2) and **Wide** ("Wide (changes play)"), which makes the play area
+as wide as the picture: 53 pixels more each side at 4:3, 17 with square pixels (the sides the
+picture adds for 16:9). Wide needs the Enhanced renderer; with the Original picture the play stays
+the original's. HUD: Default (the energy bars at their 4:3 place) or Edge (at the picture's edge
+on their side), view only (`hud`, `EngSceneView.hud_edge`).
+
+### The hook
+
+- `game_view_extra` (`game/shared/view.h`): the pixels the view reaches beyond the original's on
+  each side; 0 is the original, and in the rig, which never sets it. The engine takes the
+  platform's value (`eng_set_view_extra`) at the game's next safe point (`engine/state.c`
+  `safe_point`), so it changes only between frames of play and a snapshot holds the value its
+  frame plays with.
+- Each game's tests take it through its own function, `mm3_view_extra()` and `mm1_view_extra()`
+  (`game/<game>/wide.c`): `game_view_extra`, or 0 where Wide falls back (the stage's flag in the
+  table there is 0, or a boss room). Every test computes exactly the original's result with 0:
+  the @lift wrappers and the verifier see no difference, `tools/c_calls.py` neither (the hook
+  functions are not converted routines and charge no time).
+- The renderer asks the game what its tests take now (`EngVideoOps.view_extra`, read only): with
+  Wide and a value over 0 the sides are drawn undimmed; where Wide falls back they are dimmed as
+  Dimmed sides.
+
+### What decides by the view
+
+**MM3 runs every present object every frame**, wherever it is (`objects_frame`): there is no spawn
+window, nothing wakes by the view (all objects are made when the level loads, `objects_from_kinds`
+and `placed_from_file`, and each handler sets itself up the first frame). What the view decides
+is "on the screen", and that is the sprite queue's answer (`spr_queue`'s cf). **MM1's enemies come
+when the player touches a door tile** (the overlays' events, which place them at places of the
+map), not by the view; what the view decides is again the queue's answer, plus three distances from
+the player that are the screen's half. So the tests are:
+
+| Test | Decides | Hooked |
+|---|---|---|
+| `game/shared/sprites.c` `sh_sprite_queue` (both games): the left and right clip | on the screen (queued) or not, for every sprite: the answer below | yes (`ShSpriteQueue.view_extra`): wider each side; a sprite in the wider view only is "queued" for the game but takes no entry (the driver draws the original's page), and the Enhanced picture draws it from the tap (`VT_CULLED`, with its mask) |
+| MM3 `player_weapons.c` `shot_frame` | the player's shot gone off the screen | yes (the queue) |
+| MM3 `enemy_shots.c` `straight_frame`, `mine_frame`, `homing_frame`, `ricochet_frame`, `bouncer_frame`, `lob_frame` | the enemies' shots gone off the screen | yes (the queue) |
+| MM3 `enemies.c` `falling_block_frame`, `bouncing_block_frame` | a block's thud heard only on the screen | yes (the queue) |
+| MM3 `stage_flow.c` `dying_frame` | the player's burst runs until it is off the screen | yes (the queue) |
+| MM3 `robot_masters.c` `outside_view` | a boss winds up an attack far enough off the view's middle | no: bosses only; boss rooms fall back |
+| MM3 `stage_flow.c` `camera_centre`, the scroll (`player_move.c`) | the camera follows the player | not a test of the edges: the camera is the original's |
+| MM3 `platform_contact.c` `objects_frame`, `level_files.c` `objects_from_kinds`, `placed_from_file` | which objects run | not by the view: every present object, every frame |
+| MM1 `weapons.c` `buster_frame`, `sonic_frame` | the player's shots gone off the screen | yes (the queue) |
+| MM1 `weapons.c` `far_from_player` | a Sonic shot off the screen gone if over 140h across from the player | yes: 140h + the extension |
+| MM1 `overlay_enemies.c` `ovl_vents` (DYNA, WILEY) | the vents' shots gone off the screen; a vent's throw heard on it | yes (the queue) |
+| MM1 `overlay_enemies.c` `carrier_flies` (DYNA, WILEY) | the carrier gone A0h past the player (the screen's half) | yes: A0h + the extension |
+| MM1 `overlay_enemies.c` `voltman_shots` (VOLT, WILEY) | Voltman's shots gone off the screen | yes (the queue); in boss rooms, which fall back |
+| MM1 `overlay_sonic.c` `sonic_spawners_frame` | the spawners' things gone off the screen, their sound when they show | yes (the queue) |
+| MM1 `overlay_volt.c` `volt_flier_moves`, `volt_flier_again` | the flier comes again when A0h behind the player, placed 140h ahead | yes: both + the extension (it comes in from beyond the wider view) |
+| MM1 `overlay_volt.c` `volt_walkers_frame`, `volt_sparks_frame` | a hum, a spark's sound only on the screen | yes (the queue) |
+| MM1 `overlay_volt.c` `volt_bolts_fly` | the runner's bolts gone off the screen | yes (the queue) |
+| MM1 `overlay_dyna.c` `dyna_drips_frame`, `dyna_rocks_frame` | a drip's splash, a rock's landing heard on the screen | yes (the queue) |
+| MM1 `overlay_wily.c` `wily_shots_frame` | the guns' shots gone off the screen | yes (the queue) |
+| MM1 `overlay_common.c` `flash_step` | a tile that comes and goes is drawn into the page (and hurts the player there) only on the screen | no: it draws into the driver's page, which is the original's width; the map is changed anyway and the Enhanced picture draws the sides from the map, and the player is never in the wider part |
+| MM1 `overlay_enemies.c` `ovl_carrier` (comes again var[1] across: 280h, -1E0h), the overlays' events (enemies placed at map places when a door tile is touched) | where enemies come in | not tests of the view: far beyond any view, or fixed places of the map (with Wide some come in inside the wider view, as they would on a wider screen) |
+| MM1 `overlay_secur.c`, `overlay_sonic.c`, `overlay_volt.c`, `overlay_wily.c`: distances from the player in the enemies' moves (the guard's run and jump, the chasers, the runner's throw, the gun's aim) | how an enemy moves | not tests of the view |
+| MM1 the overlays' boss-room walks (`dyna_boss_room`, `volt_boss_room`, `secur_gate_step`, `wily_walk_*`, `wily_exit_walk`) | the camera at a gate | the camera's, not an edge test |
+
+By game and stage: MM3 all seven stages (the six robot masters' and Wily's) hooked; MM1 all five
+overlays (SECUR, SONIC, VOLT, DYNA, WILEY) hooked. **No stage falls back** for want of a hook.
+**Boss rooms fall back** to the original range (Dimmed sides): MM3 from the boss in its slot
+(the boss door puts it there) or the boss room's state (beaten, sparkled, the way out); MM1 while
+a boss object of the overlay is active (Sonicman, Voltman, Dynaman, and in WILEY the three again
+and Wily's machine) or the boss is beaten. Their arenas are a screen wide and MM3's bosses time
+their attacks by the view; past the arena the sides show the map (or black past its edges), as
+Dimmed sides.
+
+### What the original assumes about 320 pixels
+
+- The sprite lists (MM1 32 + 32, MM3 48 + 48 entries) keep their sizes: a sprite in the wider
+  view only takes no entry, so no list holds more than it did; a full list still makes the queue
+  say "full" first, as before. No native list, so nothing to serialize.
+- Object slots: unchanged. MM3 runs all its objects anyway; MM1's enemies come by events. Shots
+  that now live longer keep their slots longer (the player's, an enemy's own shot slots): a shot
+  waits a little longer for a free slot, as it would on a wider screen.
+- The camera: unchanged, the original's (its limits at the map's edges, MM3's screen-high
+  scrolls, MM1's screen changes at gates). Past the map's edges the sides stay black; enemies
+  beyond them do not exist.
+- The drivers draw the original's page (336 pixels): nothing beyond it is drawn into video
+  memory, so the Original picture and the self-check are untouched.
+
+### Save states
+
+`game_view_extra` is in the snapshot's C state (`eng_vars`; `STATE_VERSION` 2: older files are
+refused as "made by another build"). A state of the other mode is converted, not refused: the
+snapshot comes back with the value it was taken with, and the game takes the mode set now at its
+next safe point (the next frame, in play), as if the setting had been changed then; the platform
+says so ("taken with Wide: plays on as set now"). Rewind does the same across a change.
+
+### Tests
+
+- `--pokes` makes the scripts' pokes in the client as the rig does (logged with the input:
+  `ENG_IN_POKE8`, `ENG_IN_POKE16`, so a state's replay makes them too), so MM1's overlay scripts
+  reach their stages; `--fast` does not wait for each frame's time. Both off by default.
+- `tests/wide/`: copies of stage scripts (MM3's six stages and `mm3_p2_enemies`; `mm1_ega` for
+  SECUR and the four `mm1_ovl_*`), inputs only. `tools/wide.py record` runs them with Wide on
+  (renderer enhanced, `widescreen = 2`, `--pokes`) and keeps the client's own traces in
+  `ref/wide/` (local: they come from your game files); `check` compares; `gate` is Phase 4's
+  save-state check with Wide on; `crash` runs all the test scripts with Wide on (each must reach
+  its last frame with nothing on stderr but SDL's notes and the DOS layer's "cannot open", which
+  `mm3_loop_fatal` asks for).
+
+### Checks
+
+On the 99 test scripts, against a client built from the commit before Phase 5 (8c89c22):
+
+- Wide off (no ini): `--shot`, `--wav` and `--state` byte-identical on all 99. The same with the
+  Enhanced renderer, sound and Dimmed sides (`renderer = enhanced`, `widescreen = 1`, smooth,
+  enhanced sound): 99 of 99.
+- `--selfcheck`: 0 mismatches, 98305 of 246323 frames from the Enhanced picture (the same counts
+  as before). `--seq-check`: 21201 events the same, 0 mismatches.
+- Dimmed sides with every view option (`hud = edge`, EGA card colours, interpolation, upscale 2,
+  `--subframes 3`, all of the enhanced sound): the state trace is the default run's on 99 of 99.
+- `tools/reference.py check`: 0 of 99 differ. The rig's verifier (every call) on 15 scripts
+  (the four `mm1_ovl_*`, `mm1_ega`, `mm1_cga`, `mm1_tandy`, `mm1_p2_death`, `mm3_stage1`,
+  `mm3_stage3`, `mm3_stage5`, `mm3_cga`, `mm3_tandy`, `mm3_p2_boss_rain`, `mm3_p4_weapon3`):
+  0 differ on each. `tools/c_calls.py` output unchanged; `tools/check_views.py` and
+  `tools/build.py` pass.
+- Builds: `make -C rig`, `make -C platform`, CMake and the Android APK with no C warnings.
+- Wide on: `tools/wide.py check` 0 of 12 differ (against its own recording); `gate` 0 of 12
+  differ (36 saves and loads); `crash` 0 of 99 failed. Under AddressSanitizer the wide scripts
+  run clean of memory errors (UBSan notes two old arithmetic spots, the same with Wide off).
 
 Main risks
 ----------
