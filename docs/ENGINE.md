@@ -70,7 +70,7 @@ What is left of the PC:
 | Keyboard, port 201h | `engine/ports.c` | Keys delivered by the clock |
 | Speaker | port 61h + PIT 2 → `eng_clock_speaker` → `engine/audio` | |
 | BIOS/DOS | `engine/dos.c`: files (`engine/files.c`), memory blocks (`engine/image.c`), video mode, text | Small |
-| Control flow | the game owns the loop; host called from `spend()`/`idle()` | No per-frame step, so no save states |
+| Control flow | the game owns the loop, on its own stack (`engine/fiber.c`); `eng_frame` runs one display frame | Save states start again at safe points (Phase 4) |
 | Time | `costs.txt` + `spend()`, 60 Hz retrace | The original's pacing |
 
 Target architecture
@@ -100,7 +100,7 @@ typedef struct GameModule {
     const char *id;                         /* "mm1", "mm3" */
     int  (*load)(Engine *e, const char *dir);
     void (*run)(void);                      /* Phases 1-3: the game's main, never returns */
-    int  (*step)(const EngInput *in);       /* Phase 4 on: one display frame; 0 = left */
+    void (*main)(void);                     /* Phase 4: its C main, started again at a safe point */
     void (*digest)(EngTrace *t);            /* canonical game state, at each game frame end */
     const EngVideoOps *video;               /* its driver's operations, for the scene tap */
     const uint16_t *sound_table;            /* where its sound lists are */
@@ -174,10 +174,12 @@ from main-memory buffers copied to interleaved banks; MM1's Tandy mode 9; the se
 
 ### Control flow
 
-Phases 1-3 keep today's model (the game runs its own main; the clock calls the host at each display frame
-end). Phase 4 turns the waits into per-frame state machines so `step()` returns every frame (setup, titles,
-stage select, weapon menu, pause, death, boss end, ending, disk prompt, quit): needed for save states,
-rewind and web ports.
+Phases 1-3 kept the original's model (the game runs its own main; the clock calls the host at each
+display frame end). The plan was to turn the waits into per-frame state machines so a `step()` returns
+every frame. Phase 4 does it with the game on a stack of its own instead (`engine/fiber.c`): `eng_frame()`
+runs the game until its next display frame ends and returns, wherever the game is (setup, titles, stage
+select, weapon menu, pause, death, boss end, ending, disk prompt, quit), and the converted C keeps its
+loops. Save states start the C again at a few safe points; see "Phase 4" below.
 
 Correctness
 -----------
@@ -305,7 +307,7 @@ Enhancements at a glance (all off by default, all view-only)
 | Sharper sprites (per layer upscaling, replacement packs) | 2 (done) | Scale2x/3x or nearest per layer, 2-4x on the CPU; PNG packs by image hash, and a dump |
 | More channels, instruments, envelopes, positional stereo | 2 (done) | the game's single voice stays in its state; see "Phase 2: sound" |
 | Locked 60/70 Hz pacing | 3 | after the P0.d data |
-| Save states, rewind | 4 | |
+| Save states, rewind, quick restart | 4 (done) | see "Phase 4" |
 | Widescreen: Dimmed sides (scenery + culled sprites, original enemy range) | 2, 5 | view-only |
 | Widescreen: Wide (enemy range widened to the wider view) | 5 | changes play; labelled, off by default |
 | HUD placement | 5 | |
@@ -811,6 +813,105 @@ builds (Gradle, three ABIs).
 Left for Phase 4: the game still owns its loop (`run`) and the clock calls the host from inside it,
 so there is no `step()`, no save states; the register layer (`*_regs`, `call_asm`, interrupt
 vectors through the ROM stubs) stays because the verifier needs it.
+
+Phase 4: per-frame stepping and save states
+-------------------------------------------
+
+Done: P4.a and P4.b (stepping, for both games' screens), P4.d (save states, rewind, quick restart).
+Not done: P4.c (the register layer, `@lift` wrappers, `*_regs` and `call_asm` stay, so the verifier
+still checks the same `game/` source call by call; no `engine/games/` copies yet).
+
+### Stepping: the game on its own stack
+
+The two ways the plan allowed: (a) every wait in the games turned into a state machine that
+returns each frame, or (b) the game's C on a stack of its own that hands control back at each
+frame. **(b) was chosen**, with a little of (a) where save states need it:
+
+- The waits are everywhere and deep: `idle()` and `spend()` loops in the setup, the titles, the
+  stage select, the weapon menu, the pause, the death, the boss's end, the ending, MM1's overlays
+  and the loaders; a display frame can end inside any of them (and inside a timed routine). As
+  state machines, every one of them and every caller up to the main would have to be split at
+  each wait, a large rewrite of code the verifier checks call by call, before P4.c removes the
+  verifier's reason to keep it as it is. With (b) not a line of the game's logic changes, the rig
+  runs the same source, and every screen steps.
+- `engine/fiber.c` has two backends: Windows fibers (MSVC and MinGW), and elsewhere (Linux, macOS,
+  Android, a web build with pthreads) a second thread with a strict hand-off (mutex and condition
+  variable: only one side ever runs, so they share the engine with no locking). The cost is two
+  thread switches per display frame, unmeasurable next to a frame's work. A 16 MB stack (the
+  converted C nests deeply).
+- `eng_frame()`: resumes the game; the clock's frame callback (`eng_display_frame`) yields at
+  the end of each display frame. A DOS exit `longjmp`s to the run's base on its own stack
+  (`lift_on_exit`); `eng_stop()` unwinds a run that is waiting (it is resumed with an abort flag
+  and `longjmp`s out). The platform's loop is `while (eng_frame()) { show, sound, input }`; the
+  `EngineHost` callback is gone.
+
+What a snapshot needs to start again is where (b) needs (a): a C call chain cannot be copied, so
+a run is started again only where its chain is known, at **safe points** (`game/resume.h`): the
+play loop's frame, the weapon menu, the pause (MM3: also the paused wait) and the stage select, in
+both games. The game's main is called with `game_resume.point` set and each function on the chain
+jumps (`goto`) to where it was; locals that live across frames became file statics in the game's
+`saved` list (MM1's `played`); `CHARGED_AT` lets a resume enter a `CHARGED` call without charging
+it twice. In the rig nothing listens and nothing changes (`tools/c_calls.py` gives the same output).
+
+### Save states
+
+A state is the game between two display frames, exactly: the run after a load is the run after the
+save, frame for frame (`engine/state.c`).
+
+- At the first safe point of each display frame the engine copies the machine (`EngMachine`: the
+  1 MB, registers, clock, PIT/PIC, video card, DOS blocks...), the engine's and the games' C
+  state (`GameVar` lists: the clock's, `lift`'s overlay, the engine's, MM3's LZW and CGA statics,
+  MM1's main and overlay name, the context hooks) and the open files (name, mode, position), and
+  logs the input given from then on (key and joystick, with their display frame). At the EXE's
+  entry too.
+- A state = that snapshot + the input since + the display frame + what is only seen and heard:
+  the audio state (speaker, effects, sequencer, voices, mixer, music position) and the Enhanced
+  scene (pages, sprites, tiles, the tap's variables), serialized.
+- Loading: drop the run (unwound, no code of it runs), put the snapshot back, start the game's
+  main at the safe point, run it to the saved display frame with the logged input and the view
+  taps off (no sound, no scene, no music, no logs; the state trace counts its frames without
+  writing), then put the sound and the scene back. In play that replays less than a frame; on a
+  screen with no safe point (setup, titles, death, the ending) it is the time since the last one.
+- File: a header (magic `MMDUOST\x1a`, version, game id, the EXE's size and FNV-1a hash,
+  `sizeof(EngMachine)`, the frame, the raw and packed sizes), then the state run-length packed
+  (170-520 KB). Another game, another EXE or another build's machine layout is refused, with a
+  message. Slots: `saves/<game>-<slot>.state` next to the ini.
+- Quick restart: the games call `game_event(GAME_EV_STAGE)` when a stage starts; the state at the
+  next safe point (its first frame) is kept, F3 loads it.
+- Rewind: a state every 6 display frames into a ring (default 30 seconds, 361 states); the newest is
+  kept whole, the older ones as the run-length packed XOR against the next newer one. 18-41 MB for
+  30 seconds; about 1 ms per state taken (a load is the same work plus at most a frame's replay).
+  Backspace held goes back a state every other frame.
+- Controls: F5 save, F7 load, F6/F8 slot, F3 restart, Backspace rewind; gamepad right stick click
+  save, left stick click load, left shoulder rewind (only when those buttons are not bound to a
+  control); the settings menu's Save states page (also for touch). After a load the keys the game
+  holds but the player no longer does are let go.
+- Tests: `--save-at F file`, `--load file`, and script lines `<frame> host save|load|restart|back`.
+
+### Checks
+
+- Defaults unchanged: `--shot`, `--wav` and `--state` byte-identical to a client built from
+  `1084c58` on all 99 scripts; `--selfcheck` the same (98305 Enhanced of 246323, 0 mismatches),
+  `--seq-check` the same (21201 events, 0 mismatches); `tools/reference.py check` 0 of 99
+  differ; the rig's `-v -n 10000000` 0 differ on 15 scripts (`mm1_ovl_dyna`, `mm1_ovl_wily`,
+  `mm1_cga`, `mm1_tandy`, `mm1_p2_death`, `mm1_loop_weapon_menu`, `mm1_loop_exit`,
+  `mm3_p2_boss_rain`, `mm3_cga`, `mm3_tandy`, `mm3_p1_death`, `mm3_loop_weapons`,
+  `mm3_p4_weapon3`, `mm3_stage1`, `mm3_p1_menus`); `tools/c_calls.py` unchanged;
+  `tools/check_views.py` and `tools/build.py` pass; no warnings in `make -C rig`, `make -C
+  platform` and CMake; the Android APK builds.
+- The save-state gate: on all 99 scripts, a state saved at three display frames (35%, 70% and 93%
+  of the run: on the setup, title and select screens, in stages, in boss fights, in MM1's overlays,
+  in CGA and Tandy) and loaded gives the same state trace from that frame on, the same last
+  picture and the same sound (the WAV's tail) as the run that was not interrupted; saving changes
+  nothing in the run it is taken from. 297 saves: all match, but for the two scripts that leave
+  the game on its setup screen (Esc) before 35% of the run (no game to save; checked instead at
+  frames 20-60, before they leave). The same on 15 scripts of both games and all cards with the
+  Enhanced picture (smooth, widescreen) and Enhanced sound (4 channels, instruments, positional,
+  reverb) on (45 saves), and inside the weapon menu and the pause (F9) of both games.
+
+Left: P4.c (the register layer, the wrappers, `call_asm`; the engine's game trees); a web build
+(the thread backend needs pthreads in WebAssembly, or a fiber backend on Asyncify); states smaller
+than the machine's 1 MB (a rewind ring of deltas is already small).
 
 Main risks
 ----------

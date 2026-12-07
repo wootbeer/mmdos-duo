@@ -121,14 +121,40 @@ Waiting, and routines that never return
 ---------------------------------------
 
 The rig and the client do their per-frame work in a callback the machine calls at every frame
-end (`pc_on_frame`), wherever the program is. So a converted routine may run for as long as the
-original did: the setup screen, the stage select, even the whole main loop.
+end (`eng_clock_on_frame`), wherever the program is; in the client the game runs on a stack of
+its own (`engine/fiber.c`) and that callback hands control back to the platform until the next
+frame. So a converted routine may run for as long as the original did: the setup screen, the
+stage select, even the whole main loop.
 
 - A busy-wait on something an interrupt changes (a key, a timer tick) becomes `while (...) idle();`.
   `idle()` lets time pass until an interrupt has been taken and its handler has run.
 - `spend(n)` lets time pass and takes any interrupt that comes due, as the original would between
   two instructions.
 - Exiting to DOS from C unwinds to the host with `longjmp` (`lift_on_exit`).
+
+### Safe points (save states)
+
+A save state has to start the game's C again, and the C keeps its loops, so a run can only start
+again where its call chain is known: at a **safe point** (`game/resume.h`). Each game has a few,
+in the loops a player spends time in: the play loop's frame, the weapon menu, the pause and the
+stage select (`MM3_AT_*` in `game/mm3/main_loop.h`, `MM1_AT_*` in `game/mm1/menus.h`).
+
+- In the loop, `game_safe_point(MM3_AT_PLAY);` where nothing lives in C locals. It costs nothing
+  and changes nothing (the rig has no listener; the client copies the machine there).
+- Each function on the chain from the game's main to that loop starts with
+  `if (game_resume.point == X) goto label;`, the label just before the loop (or the call that
+  leads to it); the function holding the loop clears the point with `game_resume_at(X)` at the
+  label. The main (`mm3_main`, `mm1_main`) is called with `game_resume.point` set to start again.
+- A local that lives across the safe point becomes a file static and goes into the game's
+  `saved` list (`GameVar`, e.g. `mm1_main_vars`: MM1's `played`), so the snapshot holds it.
+- A call inside `CHARGED` that a run can start again in is written `CHARGED_AT(label, wrapper,
+  call)`: the label is inside, after the charge, so a resume does not charge it twice.
+- `game_event(GAME_EV_STAGE)` where a stage starts (the quick restart's state is taken at the next
+  safe point).
+
+The checks for a new safe point: the defaults unchanged (`--shot`, `--wav`, `--state`), the
+verifier unchanged, and a save at a frame inside it loaded (`--save-at F file`, `--load file`)
+giving the same trace, picture and sound from F on as the run that was not interrupted.
 
 The verifier can't check a routine that waits for a key: it runs the original with interrupts
 off, so the key never comes. Mark those `nocheck`, keep as much of their work as possible in
