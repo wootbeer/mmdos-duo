@@ -694,21 +694,22 @@ static void volt_player_regs(void)
 
 /* ---- the flier ---- */
 
-/* the flier is placed 140h right of the player at his height, if it is to keep coming */
+/* the flier is placed 140h right of the player at his height (Widescreen "Wide": and the view's
+   extension, so it comes in from beyond the wider view), if it is to keep coming */
 static void volt_flier_again(Mm1Obj *o)
 {
     if (!(o->flags & OBJ_AGAIN)) return;
     Mm1Obj *pl = ovl_player();
     o->flags |= OBJ_ACTIVE;
     o->energy = 4;
-    o->x = (uint16_t)(pl->x + 0x140);
+    o->x = (uint16_t)(pl->x + 0x140 + mm1_view_extra());
     o->y = pl->y;
     ax = o->y;                                      /* (as the original leaves it) */
 }
 
 /* the flier's frame: it flies left 4 a frame, its height swinging (the speed by vx every other
-   frame, up to 7 either way), and comes again at the right when it is A0h behind the player or
-   destroyed. The buster takes a unit a hit, Sonic and explosions destroy it */
+   frame, up to 7 either way), and comes again at the right when it is A0h behind the player (the
+   screen's half; Wide: and the view's extension) or destroyed. The buster takes a unit a hit, Sonic and explosions destroy it */
 static void volt_flier_moves(Mm1Obj *o)
 {
     ovl_queue(o, o->frame, QUEUE_BACK);
@@ -732,7 +733,7 @@ static void volt_flier_moves(Mm1Obj *o)
         }
     }
     volt_player_regs();
-    uint16_t behind = (uint16_t)(ovl_player()->x - 0xA0);
+    uint16_t behind = (uint16_t)(ovl_player()->x - 0xA0 - mm1_view_extra());
     ax = behind;                                    /* (as the original leaves it) */
     if (behind >= o->x) {
         volt_flier_again(o);
