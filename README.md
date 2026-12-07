@@ -62,6 +62,10 @@ game straight away.
 | Game speed | F1 / F2 | |
 | Full screen | F11, Alt+Enter | |
 | Settings, and back to the game list | F12 | Back (Select) |
+| Save state / load state | F5 / F7 | right stick click / left stick click |
+| State slot (1 to 9) | F6 / F8 | |
+| Restart the stage | F3 | |
+| Rewind (held) | Backspace | left shoulder |
 
 On a touch screen (always on Android) a d-pad, jump and fire buttons, Esc, Enter and MENU appear
 over the game. Android: see [android/README.md](android/README.md); CI builds the APK.
@@ -96,7 +100,20 @@ or a tap) change; Esc, B or F12 closes. They are saved to `mmdos-duo.ini` (`[vid
 - Enhanced sound: the sound path (Original, the speaker, or Enhanced, the game's sounds on
   voices), Channels, Instruments and the instrument of each kind of sound, Chorus, Positional
   stereo (see below)
+- Save states: Save state, Load state, Slot, Restart stage (in a game), Rewind on or off and how
+  far back (10 to 60 seconds)
 - Reset to defaults, Back to the game list, Quit (PC)
+
+### Save states
+
+F5 saves the game as it is to the slot (1 to 9, F6 and F8 pick it), F7 loads it back: the game
+goes on from there exactly as it went on after the save. Slots are files in a `saves` folder next
+to `mmdos-duo.ini`, `<game>-<slot>.state`; a state of the other game, or one made with another
+EXE or another build of the program, is refused. F3 starts the stage being played again, as it
+was at its first frame. Holding Backspace (or the gamepad's left shoulder) goes back in time, up
+to the last 30 seconds (`[states]` in the ini: `rewind = 0` turns it off, `rewind_seconds` sets
+how far); the game goes on from where it is let go. The touch controls have them in the settings
+(Save states).
 
 The picture is drawn with OpenGL 2.1 (OpenGL ES 2 on Android). Without it (no driver, or
 `opengl = 0`) the program falls back to SDL's own renderer: the same picture, colour looks and
@@ -243,10 +260,13 @@ fades in, and the same track carries on across screens that map to it. On Androi
 
 For tests: `--frames N` quits after N frames, `--shot file.bmp` saves the last frame as shown
 (screen filter, colour, touch controls and settings included), `--script file` plays key presses
-(`<frame> down|up|tap <key>`; the key `menu` opens the settings), `--wav file.wav` writes the
-sound, `--ini file` uses (and saves to) that ini, `--touch` shows the touch controls,
-`--state file` writes the game's state trace (as `rig -S`), `--seq-check file` runs the sound
-sequencer's self-check, `--selfcheck` the Enhanced renderer's (`--selfcheck-dump prefix`;
+(`<frame> down|up|tap <key>`, a key by name or as a scancode such as `0x43`; the key `menu` opens
+the settings; `<frame> host save|load|restart|back` does F5, F7, F3 or a step of rewind),
+`--wav file.wav` writes the sound, `--ini file` uses (and saves to) that ini, `--touch` shows the
+touch controls, `--state file` writes the game's state trace (as `rig -S`), `--save-at F file`
+saves a state at display frame F, `--load file` starts from a saved state (a script goes on at
+its frame), `--rewind 0|1` overrides the ini, `--seq-check file` runs the sound sequencer's
+self-check, `--selfcheck` the Enhanced renderer's (`--selfcheck-dump prefix`;
 `--selfcheck-hd` checks the upscaling renderer's 1:1 path the same way). `--subframes n` draws
 n - 1 interpolated pictures each frame without waiting for the display (Interpolation on), and
 `--shot-sub k` makes the shot the k-th of them.
