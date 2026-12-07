@@ -155,7 +155,7 @@ static int m3v_limits(int *x0, int *y0, int *x1, int *y1)
     return 1;
 }
 
-const EngVideoOps mm3_video_ops = { m3v_map_tile, m3v_limits };
+const EngVideoOps mm3_video_ops = { m3v_map_tile, m3v_limits, mm3_view_extra };
 
 /* ---- what a snapshot holds besides the machine (save states, game/resume.h): the game's own
    C statics, and this file's (so the screen seen is the same after a load) ---- */

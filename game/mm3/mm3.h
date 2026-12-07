@@ -82,4 +82,7 @@ void joy_calibrate(void);
 void timer_isr(void);
 void timer_install(void);
 void timer_restore(void);
+/* Widescreen "Wide": the view's extension each side for the tests of its edges, 0 the original
+   range (wide.c, game/shared/view.h) */
+int mm3_view_extra(void);
 #endif

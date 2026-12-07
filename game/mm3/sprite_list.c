@@ -34,6 +34,7 @@ static const ShSpriteQueue mm3_queue = {
     .clip = SPRITE_LISTS + offsetof(Mm3SpriteLists, clip),
     .view_rows = 0xE0,
     .screen = { 0, SCREEN },
+    .view_extra = mm3_view_extra,
 };
 
 /* draw the listed sprites: the back list, the top sprite, then the front list, and empty them */
