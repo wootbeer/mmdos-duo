@@ -7,6 +7,7 @@
 
 #define RAND_NEXT       0x5F0A          /* register code: ax = the next random number */
 
+#if GAME_LIFT
 /* the flags of the last add or sub of the original's box routine (8143), for the wrappers */
 void obj_box_flags(const Mm3Obj *o, uint16_t anim)
 {
@@ -14,6 +15,7 @@ void obj_box_flags(const Mm3Obj *o, uint16_t anim)
     if (!(o->facing & 0x80)) flags_add16(o->x, (uint16_t)f->right);
     else flags_cmp16(o->x, (uint16_t)f->left);
 }
+#endif
 
 /* ---- breakable blocks ---- */
 
@@ -42,6 +44,7 @@ int breakable_hits(uint16_t cell)
     return 0;
 }
 
+#if GAME_LIFT
 // @lift 80F0 near plain=breakable_hits
 /* di = the map index (es = the map): cf = it breaks. As the original: bx = its tile if it broke,
    else the entry it counted down or the end of the list (unless the list is empty); zf from the
@@ -59,6 +62,7 @@ void breakable_hit(void)
     else set_zf(1);
     set_cf(1);
 }
+#endif /* GAME_LIFT */
 
 /* ---- the restart point ---- */
 
@@ -75,6 +79,7 @@ int restart_track(void)
     return 1;
 }
 
+#if GAME_LIFT
 // @lift 8121 near plain=restart_track
 /* ax = hit_map_index; if it split it: ax = the row, dx = the column. zf set, cf clear (from
    or ax,ax, cmp or the xor dx,dx before the div) */
@@ -98,6 +103,7 @@ void handler_zero_ax(void)
 void handler_nothing(void)
 {
 }
+#endif /* GAME_LIFT */
 
 /* ---- the hit box ---- */
 
@@ -116,6 +122,7 @@ void obj_box_from_frame(Mm3Obj *o, uint16_t anim)
     }
 }
 
+#if GAME_LIFT
 // @lift 8143 near plain=obj_box_from_frame
 /* si = the object, di = the frame. ax, bx kept */
 void obj_set_box(void)
@@ -123,6 +130,7 @@ void obj_set_box(void)
     obj_box_from_frame(obj_at(si), di);
     obj_box_flags(obj_at(si), di);
 }
+#endif /* GAME_LIFT */
 
 /* ---- items ---- */
 
@@ -144,8 +152,14 @@ void obj_set_box(void)
 /* the next random number (register code) */
 static uint16_t random_word(void)
 {
+#if GAME_LIFT
     call_asm(RAND_NEXT);
     return ax;
+#else
+    uint16_t r;
+    CHARGED(rand_next, r = sys_rand_step());
+    return r;
+#endif
 }
 
 /* the object (an enemy just destroyed) may turn into an item: one time in two nothing (it goes),
@@ -165,6 +179,7 @@ void item_drop(Mm3Obj *o)
     obj_box_from_frame(o, anim);
 }
 
+#if GAME_LIFT
 /* the registers item_drop's routine leaves, after the random number in ax: al = the flags and
    di = the frame if it made an item */
 static void drop_regs(Mm3Obj *o)
@@ -183,6 +198,7 @@ void drop_item(void)
     item_drop(o);                           /* the random number stays in ax */
     drop_regs(o);
 }
+#endif /* GAME_LIFT */
 
 /* the object takes hits (0 is 65536) of the damage the current weapon does to it, from its table
    (at that offset, a byte per weapon). 1 if that destroys it: an enemy may leave an item, the
@@ -203,6 +219,7 @@ int obj_hit(Mm3Obj *o, uint16_t table, uint16_t hits)
     return 0;
 }
 
+#if GAME_LIFT
 // @lift 81C5 near plain=obj_hit
 /* si = the object, bx = its damage table, cl = the hits: cf = destroyed. As the original:
    bx = the table's entry, cx = the hits it had left to count (0 if it lived), al = the damage
@@ -230,6 +247,7 @@ int obj_hit_regs(Mm3Obj *o, uint16_t table, uint16_t hits)
     set_cf(1);
     return 1;
 }
+#endif
 
 /* how an item's frame went */
 enum { ITEM_OFF, ITEM_FROZEN, ITEM_VANISHED, ITEM_FELL };
@@ -278,6 +296,7 @@ void item_frame(Mm3Obj *o)
     if (got) o->flags &= ~ITEM_FLAGS;
 }
 
+#if GAME_LIFT
 // @lift 81E9 near plain=item_frame
 /* si = the item. cx, di kept; the other registers as the sprite code or enemy_touch leave them */
 void item_run(void)
@@ -294,6 +313,7 @@ void item_run(void)
     else flags_logic(r == ITEM_FROZEN);
     cx = scx; di = sdi;
 }
+#endif /* GAME_LIFT */
 
 /* an item placed in the stage, standing where the stage put it */
 void item_put(Mm3Obj *o, uint16_t anim, uint8_t flags)
@@ -308,35 +328,55 @@ void item_put(Mm3Obj *o, uint16_t anim, uint8_t flags)
     obj_box_from_frame(o, anim);
 }
 
+/* the items placed in the stage (the placing routines' work) */
+static int item_tank_put(Mm3Obj *o) { item_put(o, ANIM_ITEM_TANK, ITEM_FLAGS | ITEM_STAYS); return 0; }
+static int item_life_put(Mm3Obj *o) { item_put(o, ANIM_ITEM_LIFE, ITEM_FLAGS | ITEM_STAYS); return 0; }
+static int item_health_put(Mm3Obj *o) { item_put(o, ANIM_ITEM_HEALTH_BIG, ITEM_FLAGS | ITEM_STAYS | ITEM_TWO_FRAMES); return 0; }
+static int item_energy_put(Mm3Obj *o) { item_put(o, ANIM_ITEM_ENERGY_BIG, ITEM_FLAGS | ITEM_STAYS | ITEM_TWO_FRAMES); return 0; }
+
+#if GAME_LIFT
 /* the placing routines: si = the object. cx, di kept; ax = its y */
-static void item_place(uint16_t anim, uint8_t flags)
+static void item_place(int (*put)(Mm3Obj *o))
 {
     Mm3Obj *o = obj_at(si);
-    item_put(o, anim, flags);
+    put(o);
     ax = o->y;
-    obj_box_flags(o, anim);
+    obj_box_flags(o, o->anim);
 }
 
-/* (four routines with one plain function: no plain= marker, so that tools/c_calls.py does not
-   count each as calling the one marked) */
-// @lift 8284 near
+// @lift 8284 near plain=item_tank_put
 /* a tank placed in the stage: it stays until collected */
-void item_kind2_place(void) { item_place(ANIM_ITEM_TANK, ITEM_FLAGS | ITEM_STAYS); }
+void item_kind2_place(void) { item_place(item_tank_put); }
 
-// @lift 82B1 near
+// @lift 82B1 near plain=item_life_put
 /* a life placed in the stage */
-void item_kind1_place(void) { item_place(ANIM_ITEM_LIFE, ITEM_FLAGS | ITEM_STAYS); }
+void item_kind1_place(void) { item_place(item_life_put); }
 
-// @lift 82DE near
+// @lift 82DE near plain=item_health_put
 /* big health placed in the stage */
-void item_kind3_place(void) { item_place(ANIM_ITEM_HEALTH_BIG, ITEM_FLAGS | ITEM_STAYS | ITEM_TWO_FRAMES); }
+void item_kind3_place(void) { item_place(item_health_put); }
 
-// @lift 830B near
+// @lift 830B near plain=item_energy_put
 /* big weapon energy placed in the stage */
-void item_kind5_place(void) { item_place(ANIM_ITEM_ENERGY_BIG, ITEM_FLAGS | ITEM_STAYS | ITEM_TWO_FRAMES); }
+void item_kind5_place(void) { item_place(item_energy_put); }
 
 // @lift 8338 near
 /* object type 3: does nothing */
 void handler_none(void)
 {
 }
+#endif /* GAME_LIFT */
+
+#if !GAME_LIFT
+/* the handlers here as plain C (the client's, object.h) */
+static int item_handler(Mm3Obj *o) { item_frame(o); return 0; }
+static int nothing_handler(Mm3Obj *o) { (void)o; return 0; }
+const Mm3Handler mm3_pickups_handlers[] = {
+    { 0x81E9, item_handler },
+    { 0x813F, nothing_handler },        /* handler_zero_ax (only its ax) */
+    { 0x8142, nothing_handler },        /* handler_nothing */
+    { 0x8338, nothing_handler },        /* handler_none */
+    { 0x8284, item_tank_put }, { 0x82B1, item_life_put }, { 0x82DE, item_health_put }, { 0x830B, item_energy_put },
+    { 0, 0 },
+};
+#endif

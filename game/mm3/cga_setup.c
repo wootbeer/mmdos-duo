@@ -37,8 +37,7 @@ static const int free_from[10] = { 9, 8, 7, 6, 5, 4, 3, 1, 2, 0 };
    and returns 0 (not reached by the tests). */
 int cga_mode_setup(void)
 {
-    ax = 0x0004;
-    dos_int(0x10);
+    sh_bios_mode(0x04);
     for (int r = 0; r < 0xE0; r++) row_offset(r * 2) = (uint16_t)(r * CGA_ROW);
     for (int b = 0; b < 0x100; b++)              /* the 4 pixels in the other order */
         bit_reverse(b) = (uint8_t)(((b >> 2 | b << 6) & 0xCC) | ((b << 2 | b >> 6) & 0x33));
@@ -71,6 +70,7 @@ int cga_mode_setup(void)
     return 1;
 }
 
+#if GAME_LIFT
 // @lift 7EFA near plain=cga_mode_setup
 /* set up CGA. Out of memory: the game ends with a message. */
 void cga_setup(void)
@@ -82,3 +82,4 @@ void cga_setup(void)
     dl = 0;
     cx = 0;
 }
+#endif /* GAME_LIFT */

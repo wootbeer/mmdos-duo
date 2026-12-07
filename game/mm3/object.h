@@ -155,8 +155,10 @@ int restart_track(void);
 void obj_box_from_frame(Mm3Obj *o, uint16_t anim);
 void item_drop(Mm3Obj *o);
 int obj_hit(Mm3Obj *o, uint16_t table, uint16_t hits);
+#if GAME_LIFT
 int obj_hit_regs(Mm3Obj *o, uint16_t table, uint16_t hits);   /* leaving obj_take_damage's registers */
 void obj_box_flags(const Mm3Obj *o, uint16_t anim);            /* the flags obj_set_box leaves */
+#endif
 void item_frame(Mm3Obj *o);
 void item_put(Mm3Obj *o, uint16_t anim, uint8_t flags);
 /* platform_contact.c */
@@ -185,9 +187,22 @@ void platform_push_y(void);
 void objects_run(void);
 void restart_camera(void);
 
+/* the object handlers as plain C, for the client (the rig runs them through the machine, at
+   o->handler, as the original): the routine's address and its plain function (what it returns,
+   how it ended, is for the wrapper). Each file of handlers has a table, ending in { 0, 0 } */
+typedef struct { uint16_t off; int (*frame)(Mm3Obj *o); } Mm3Handler;
+extern const Mm3Handler mm3_pickups_handlers[], mm3_enemies_handlers[], mm3_walkers_handlers[],
+    mm3_masters_handlers[], mm3_doors_handlers[], mm3_shots_handlers[];
+void mm3_handler_run(Mm3Obj *o);
+/* what the original has in cx when it runs a handler (the objects left, from the object loop):
+   the one handler that reads it (enemy_walkers.c, the wanderers) gets it from here */
+extern uint16_t mm3_handler_cx;        /* platform_contact.c: the handler at o->handler */
+
 /* flags as an instruction would leave them, for the wrappers */
+#if GAME_REGS
 static inline void flags_logic(uint16_t r) { set_cf(0); set_zf(r == 0); }
 static inline void flags_cmp16(uint16_t a, uint16_t b) { set_cf(a < b); set_zf(a == b); }
 static inline void flags_cmp8(uint8_t a, uint8_t b) { set_cf(a < b); set_zf(a == b); }
 static inline void flags_add16(uint16_t a, uint16_t b) { set_cf((uint32_t)a + b > 0xFFFF); set_zf((uint16_t)(a + b) == 0); }
+#endif
 #endif

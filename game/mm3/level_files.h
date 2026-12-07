@@ -111,7 +111,7 @@ typedef struct { Mm3Obj *last; uint16_t type; } Mm3Placed;
 uint8_t file_next_byte(void);
 uint16_t file_next_word(void);
 void file_copy_to(uint16_t seg, uint16_t off, uint16_t n);
-void lzw_reset(void);
+void lzw_start(void);
 uint16_t lzw_string(Mm3LzwTable *t, uint16_t code, uint16_t *top);
 uint16_t lzw_code_next(void);
 uint16_t lzw_byte(void);

@@ -33,6 +33,7 @@ void cga_row_put(void)
     load_ptr += CGA_ROW;
 }
 
+#if GAME_LIFT
 // @lift 75C5 near plain=cga_row_put
 /* 5E09. di, cx kept; al = the last byte */
 void cga_put_row(void)
@@ -44,6 +45,7 @@ void cga_put_row(void)
     al = M8(es, (uint16_t)(at + 79));
     flags_add16(at, CGA_ROW);
 }
+#endif /* GAME_LIFT */
 
 /* the sprites loaded at seg:load_ptr: load_count groups of a mask byte and 8 pixels (a byte
    each) become 4 bytes, the mask and the pixels of the left 4 pixels, then the right; the flag
@@ -72,6 +74,7 @@ void cga_sprites_convert(uint16_t seg)
     load_ptr = d;
 }
 
+#if GAME_LIFT
 // @lift 7609 near timed plain=cga_sprites_convert
 /* 5E0B: es = the sprites' segment. si, di, cx kept; bx = the last group's mask, ax its
    pixels, dl its first pixel byte shifted right by 2 */
@@ -88,6 +91,7 @@ void cga_convert_sprites(void)
     set_cf((uint32_t)last + 9 > 0xFFFF);        /* the last add si, 9 */
     set_zf(d == 0);                             /* the last inc di */
 }
+#endif /* GAME_LIFT */
 
 /* a 16x16 tile from load_buf (a pixel a byte) to the tiles' block at at, 4 bytes a row;
    returns where the next goes */
@@ -107,6 +111,7 @@ uint16_t cga_tile_store(uint16_t at)
     return at;
 }
 
+#if GAME_LIFT
 // @lift 765C near plain=cga_tile_store
 /* 5E0D: di = where, moves on 64. si, cx kept; ah = the last pixel, dx and bx the last two
    pixel words shifted right by 2 (each byte), al the last byte */
@@ -120,6 +125,7 @@ void cga_store_tile(void)
     bx = (uint16_t)((hi >> 2 & 0x3F00) | (uint8_t)(hi & 0xFF) >> 2);
     set_cf(0); set_zf(di == 0);
 }
+#endif /* GAME_LIFT */
 
 /* with masking on, the tile's mask from load_buf, each bit a pixel of 2 bits, to the tiles'
    block at at + 4000h; returns where the next goes. (The time: the original's instructions) */
@@ -143,6 +149,7 @@ uint16_t cga_tile_mask_store(uint16_t at)
     return at;
 }
 
+#if GAME_LIFT
 // @lift 76A4 near timed plain=cga_tile_mask_store
 /* 5E0F: di = where, moves on 64 (with masking). si, cx kept; ax = the last word, bl = 0 */
 void cga_store_tile_mask(void)
@@ -154,6 +161,7 @@ void cga_store_tile_mask(void)
     bl = 0;
     flags_sub16((uint16_t)(di + CGA_TILE_MASKS), CGA_TILE_MASKS);
 }
+#endif /* GAME_LIFT */
 
 /* ---- tiles ---- */
 
@@ -182,6 +190,7 @@ uint16_t cga_tile_ax(uint8_t tile)
     return cga_masking() ? M16(cga_tiles_seg, (uint16_t)(src + 15 * 4 + CGA_TILE_MASKS + 2)) : src;
 }
 
+#if GAME_LIFT
 /* what the tile draw leaves, for tile at at: ax, si past the tile, di 16 rows down, dx = cx */
 static void cga_tile_regs(uint8_t tile, uint16_t at)
 {
@@ -201,6 +210,7 @@ void cga_draw_tile(void)
     cga_tile_put(tile, es, at);
     cga_tile_regs(tile, at);
 }
+#endif /* GAME_LIFT */
 
 /* the next page's offset of map column col, row row */
 static uint16_t cga_map_at(uint16_t col, uint16_t row)
@@ -215,6 +225,7 @@ void cga_map_tile_put(uint8_t tile, uint16_t col, uint16_t row)
     cga_tile_put(tile, scr()->next.page, cga_map_at(col, row));
 }
 
+#if GAME_LIFT
 // @lift 7721 near plain=cga_map_tile_put
 /* 5E11: ah = the tile, di = map column, bx = row; es kept */
 void cga_draw_map_tile(void)
@@ -225,6 +236,7 @@ void cga_draw_map_tile(void)
     bx = (uint16_t)((row - scr()->next.row) << 5);
     cga_tile_regs(tile, at);
 }
+#endif /* GAME_LIFT */
 
 /* ---- scrolling ---- */
 
@@ -262,6 +274,7 @@ void cga_scroll_view(int16_t right, int16_t down)
     }
 }
 
+#if GAME_LIFT
 // @lift 7745 near timed plain=cga_scroll_view
 /* 5E15: bx = pixels across, cx = down. ds, es, si, di kept; cx = 0; ax, dx as the last tile
    drawn leaves them (else ax = ds, dx = the map's width) */
@@ -284,6 +297,7 @@ void cga_scroll(void)
     cx = 0;
     video_scroll_regs(CGA_VIEW_ROWS);
 }
+#endif /* GAME_LIFT */
 
 /* ---- energy bars ---- */
 
@@ -318,6 +332,7 @@ void cga_bar_put(uint16_t col, uint8_t units, uint8_t colour)
     }
 }
 
+#if GAME_LIFT
 // @lift 7889 near plain=cga_bar_put
 /* 5E17: di = column, ch = units. es, di kept; cl = 0, bx = the last unit's (FFh lit) */
 void cga_draw_bar(void)
@@ -332,3 +347,4 @@ void cga_draw_bar(void)
     set_cf((uint16_t)(at - CGA_ROW - 31 * 2 * CGA_ROW + 1) < 2 * CGA_ROW + 1);   /* the last move up */
     set_zf(1);
 }
+#endif /* GAME_LIFT */

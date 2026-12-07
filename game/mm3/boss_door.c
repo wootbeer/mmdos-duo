@@ -32,7 +32,7 @@ static void door_setup(Mm3Obj *o)
 /* the scripted moves stop (ax = 0, as the original leaves it) */
 static void auto_stop(void)
 {
-    ax = 0;
+    REGS(ax = 0);
     auto_scroll_x = 0; auto_scroll_y = 0;
     auto_move_dx = 0; auto_move_dy = 0;
 }
@@ -58,7 +58,8 @@ static int door_opening(Mm3Obj *o)
 /* one step of the door closing behind the player: 1 when it is shut (al = its step) */
 static int door_closing(Mm3Obj *o, int *ended)
 {
-    al = ++o->step;
+    REGS(al = o->step + 1);
+    ++o->step;
     door_anim = o->step;
     *ended = ENDED(0, 0);
     if (o->step & 7) return 0;
@@ -113,7 +114,7 @@ static int boss_door_frame(Mm3Obj *o)
             step_y = (int16_t)align_step(o->area_top - view_next_y, view_next_fine_y);
             auto_scroll_x = step_x; auto_scroll_y = step_y;
         }
-        dx = (uint16_t)step_y;                      /* (as the original leaves it) */
+        REGS(dx = (uint16_t)step_y);                /* (as the original leaves it) */
         if (stage_index != LAST_STAGE && (step_x | step_y)) return ENDED(0, 0);   /* still scrolling */
         int ended;
         if (!door_closing(o, &ended)) return ended;
@@ -129,16 +130,18 @@ static int boss_door_frame(Mm3Obj *o)
     boss->home_x = o->area_right;
     boss->home_y = o->area_bottom;
     auto_stop();
-    bx = stage_index;                               /* (as the original leaves it) */
+    REGS(bx = stage_index);                         /* (as the original leaves it) */
     player_status = STATUS_DOOR;
     if (stage_index != LAST_STAGE) return ENDED_CMP(stage_index, LAST_STAGE);
     player_status = STATUS_AUTO | STATUS_NO_SCROLL;
     return ENDED(0, 1);
 }
 
-// @lift 958C near
+#if GAME_LIFT
+// @lift 958C near plain=boss_door_frame
 /* object type 23: the boss door. si = the object; cx, di kept */
 void boss_door_run(void) { ENEMY_RUN(boss_door_frame(obj_at(si))); }
+#endif /* GAME_LIFT */
 
 /* the door out of the boss room. When the boss is beaten and the player touches it: opens,
    walks him out, closes (the stage tests never get there; mm3_p2_exit_door puts one by the
@@ -177,6 +180,17 @@ static int exit_door_frame(Mm3Obj *o)
     return ended;
 }
 
-// @lift 970E near
+#if GAME_LIFT
+// @lift 970E near plain=exit_door_frame
 /* object type 25: the exit door */
 void exit_door_run(void) { ENEMY_RUN(exit_door_frame(obj_at(si))); }
+#endif /* GAME_LIFT */
+
+#if !GAME_LIFT
+/* the client's handlers, by the routine's address (platform_contact.c runs them) */
+const Mm3Handler mm3_doors_handlers[] = {
+    { 0x958C, boss_door_frame },
+    { 0x970E, exit_door_frame },
+    { 0, 0 },
+};
+#endif

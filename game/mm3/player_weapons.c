@@ -91,12 +91,14 @@ static int weapon_shoot(Mm3Obj *p, int k)
     return SHOT_FIRED;
 }
 
+#if GAME_LIFT
 // @lift C485 near plain=weapon_shoot
 /* si = the player, di = the free shot slot */
 void weapon_fire(void)
 {
     weapon_shoot(obj_at(si), (di - SHOT0) / OBJ_SIZE);
 }
+#endif /* GAME_LIFT */
 
 /* the first free shot slot, SHOTS if none */
 static int free_shot(void)
@@ -118,6 +120,7 @@ int fire_pressed(void)
     return k < SHOTS ? weapon_shoot(p, k) : SHOT_NO_ROOM;
 }
 
+#if GAME_LIFT
 // @lift C816 near plain=fire_pressed
 /* as the original leaves the registers: es = si = the map segment if fire was not pressed
    (or the player is pushed back); else si = the player, di = the slot (DEBRIS: none free), bx =
@@ -149,6 +152,7 @@ void fire_button(void)
     sound_regs(SOUND_SHOT);
     set_cf(0); set_zf(!sound_on);
 }
+#endif /* GAME_LIFT */
 
 /* ---- the shots ---- */
 
@@ -178,20 +182,26 @@ static void debris_burst(uint16_t x, uint16_t y)
     sh_sound_at(SOUND_BLOCK_BREAKS, x);
 }
 
+#if GAME_LIFT
 // @lift C850 near plain=debris_burst
 /* si = the shot */
 void block_debris(void)
 {
     debris_burst(obj_at(si)->x, obj_at(si)->y);
 }
+#endif /* GAME_LIFT */
 
 /* redraw the map tile at (col, row) (the video driver; ds and es kept for the register code) */
 static void vid_draw_map_tile(uint16_t col, uint16_t row, uint8_t tile)
 {
+#if GAME_LIFT
     uint16_t sds = ds, ses = es;
     ah = tile; di = col; bx = row;
     call_asm(drv_entry(DRV_DRAW_MAP_TILE));
     es = ses; ds = sds;
+#else
+    DRV_ARG(DRV_DRAW_MAP_TILE, col, draw_map_tile(tile, col, row));
+#endif
 }
 
 /* the shot where it is: a column of breakable blocks there breaks if this weapon breaks it
@@ -210,9 +220,15 @@ static void shot_against_map(Mm3Obj *s)
     if (block_debris_on) { s->flags &= ~OBJ_ACTIVE; return; }
     do { i -= map_stride; row--; } while (m->breaks[m->cell[i]] & TILE_BREAKABLE);
     i += map_stride; row++;                 /* the top of the column */
+#if GAME_LIFT
     es = map_seg(); di = i; ax = weapon;
     call_asm(ASM_BREAKS_BLOCK);
-    if (!get_cf()) {
+    int broke = get_cf();
+#else
+    int broke;
+    CHARGED(breakable_hit, broke = breakable_hits(i));
+#endif
+    if (!broke) {
         sound_start(SOUND_CLINK);
         sh_sound_at(SOUND_CLINK, s->x);
         s->flags &= ~OBJ_ACTIVE;
@@ -228,6 +244,7 @@ static void shot_against_map(Mm3Obj *s)
     s->flags &= ~OBJ_ACTIVE;
 }
 
+#if GAME_LIFT
 // @lift C921 near plain=shot_against_map
 /* si = the shot (di, bx = its x, y): zf = it is gone */
 void shot_hits_map(void)
@@ -236,6 +253,7 @@ void shot_hits_map(void)
     shot_against_map(s);
     set_cf(0); set_zf(!(s->flags & OBJ_ACTIVE));
 }
+#endif /* GAME_LIFT */
 
 /* the shot's animation: three frames 12h apart, stepping down from 5 */
 static uint16_t three_frames(Mm3Obj *s)
@@ -296,6 +314,7 @@ void shots_frame(void)
     for (int k = 0; k < SHOTS; k++) shot_frame(shot_obj(k));
 }
 
+#if GAME_LIFT
 // @lift C9D4 near plain=shots_frame
 /* the registers as the original leaves them, from the last shot that ran: what the sprite
    code left; then, if it got to the map, es = the map, cx, dx = its column and row, di = the
@@ -316,6 +335,7 @@ void shots_update(void)
     si = DEBRIS;
     set_cf(0); set_zf(0);
 }
+#endif /* GAME_LIFT */
 
 /* ---- touching ---- */
 
@@ -342,12 +362,14 @@ static void item_take(uint8_t n)
     sh_sound_at(SOUND_ITEM, player_obj()->x);
 }
 
+#if GAME_LIFT
 // @lift CAF3 near plain=item_take
 /* al = the item */
 void item_pickup(void)
 {
     item_take(al);
 }
+#endif /* GAME_LIFT */
 
 /* do the boxes of a and b overlap? */
 static int boxes_meet(const Mm3Obj *a, const Mm3Obj *b)
@@ -387,6 +409,7 @@ uint8_t touch_player(Mm3Obj *e, uint8_t type)
     return shots_hit;
 }
 
+#if GAME_LIFT
 /* the registers the original's box test leaves: ax..dx = the box of o */
 static void box_regs(const Mm3Obj *o)
 {
@@ -431,3 +454,4 @@ void enemy_touch(void)
 {
     touch_player_regs(obj_at(si), ah);
 }
+#endif /* GAME_LIFT */

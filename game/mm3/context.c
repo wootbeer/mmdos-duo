@@ -77,8 +77,8 @@ static void mm3_ctx_routine(const Lifted *l)
     }
     if (off == drv_entry(DRV_CLEAR_PAGE)) m3ctx_screen = ENG_CTX_STAGE_SELECT;
     else if (off == drv_entry(DRV_DRAW_TILE_SHOWN)) m3ctx_screen = ENG_CTX_WEAPON_MENU;
-    else if (off == drv_entry(DRV_DRAW_SPRITE_SHOWN) && (di == CTX_MSG_PAUSE || di == CTX_MSG_QUIT)) m3ctx_screen = ENG_CTX_PAUSE;
-    else if (off == drv_entry(DRV_DRAW_BAR) && di == CTX_BAR_BOSS) m3ctx_boss_at = m3ctx_games;
+    else if (off == drv_entry(DRV_DRAW_SPRITE_SHOWN) && (lift_enter_arg == CTX_MSG_PAUSE || lift_enter_arg == CTX_MSG_QUIT)) m3ctx_screen = ENG_CTX_PAUSE;
+    else if (off == drv_entry(DRV_DRAW_BAR) && lift_enter_arg == CTX_BAR_BOSS) m3ctx_boss_at = m3ctx_games;
 }
 
 static void mm3_ctx_game_frame(void) { m3ctx_games++; }

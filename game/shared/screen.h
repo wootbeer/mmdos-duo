@@ -25,10 +25,7 @@ int sh_scroll_insns(uint8_t edges);
 void sh_mirror(uint16_t seg, uint16_t data, uint16_t cols, uint16_t rows, int unit, uint16_t flip,
                int t_start, int t_row, int t_part, int t_swap);
 
-/* DOS: free the block at seg (ah = 49h; the registers as DOS leaves them); 1 if refused */
-int sh_dos_free(uint16_t seg);
-/* DOS: allocate paras paragraphs (ah = 48h, bx); 0 if there is not that much */
-int sh_dos_alloc(uint16_t paras, uint16_t *seg);
+#include "machine.h"                /* the drivers' DOS memory: sh_dos_free, sh_dos_alloc */
 /* put a driver's routines (n) in the game's table: entry i at slots[i] (data segment); with
    skip_zero, an entry of 0 leaves its slot as it is */
 void sh_driver_install(const uint16_t *slots, int n, const uint16_t *entries, int skip_zero);

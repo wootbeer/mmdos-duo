@@ -29,8 +29,7 @@
 /* the energy bar (register code: the video driver), in a style */
 static void boss_bar(const Mm3Obj *o, uint8_t style)
 {
-    di = BOSS_BAR; ch = o->health; cl = style;
-    call_asm(drv_entry(DRV_DRAW_BAR));
+    vid_draw_bar(BOSS_BAR, o->health, style);
 }
 
 /* the box from frame anim and draw it, unless it blinks after a hit; then its energy bar */
@@ -65,7 +64,7 @@ static int boss_defeated(void)
 {
     for (int k = 0; k < BOSS_SHOTS; k++) stage_obj(k)->flags = 0;
     door_state = DOOR_BOSS_BEATEN;
-    ax = 0;
+    REGS(ax = 0);
     auto_scroll_x = 0; auto_scroll_y = 0;
     auto_move_dx = 0; auto_move_dy = 0;
     boss_bar_skip = 0;
@@ -85,8 +84,9 @@ static int boss_hits(Mm3Obj *o, uint16_t table)
 /* a random 0-3, from the top bits of a new random number (left in ax) */
 static uint16_t random4(void)
 {
-    ax = enemy_random() >> 14;
-    return ax;
+    uint16_t r = enemy_random() >> 14;
+    REGS(ax = r);
+    return r;
 }
 
 /* start a jump at random: up at 10-13, forward at 4-7 (ax = the x speed) */
@@ -95,7 +95,7 @@ static void boss_jump_start(Mm3Obj *o)
     o->state = STATE_ENEMY_AIR;
     o->vy = (int16_t)-(random4() + 10);
     o->vx = ahead(o, (int16_t)(random4() + 4));
-    ax = (uint16_t)o->vx;
+    REGS(ax = (uint16_t)o->vx);
 }
 
 /* fly with the jump's speed, gravity pulls */
@@ -116,16 +116,17 @@ static int shot_busy(const Mm3Obj *o) { return (obj_after(o, SLOT(1))->flags & S
    (ax = x - the view) */
 static int outside_view(const Mm3Obj *o, int16_t lo, int16_t hi)
 {
-    ax = o->x - view_x;
-    return (int16_t)ax < lo || (int16_t)ax > hi;
+    uint16_t a = o->x - view_x;
+    REGS(ax = a);
+    return (int16_t)a < lo || (int16_t)a > hi;
 }
 
 /* a new random number: 1 five times in eight (al = its low three bits, as the original) */
 static int random_five_in_eight(void)
 {
-    enemy_random();
-    al &= 7;
-    return al < 5;
+    uint8_t r = enemy_random() & 7;
+    REGS(al = r);
+    return r < 5;
 }
 
 /* ---- the bosses ---- */
@@ -176,7 +177,7 @@ static int rain_frame(Mm3Obj *o)
             o->facing = ~o->facing;
             o->count = 0x28;
             int16_t apart = ahead(o, 0x30);
-            ax = (uint16_t)apart;                   /* (as the original has it) */
+            REGS(ax = (uint16_t)apart);             /* (as the original has it) */
             uint16_t x = o->x, y = o->y - 0x80;
             for (int k = 0; k < 5; k++) {
                 x += apart;
@@ -194,9 +195,11 @@ static int rain_frame(Mm3Obj *o)
     return ENDED_BY_STEP;
 }
 
-// @lift 8638 near
+#if GAME_LIFT
+// @lift 8638 near plain=rain_frame
 /* object type 27. si = the object; cx, di kept */
 void boss_rain_run(void) { ENEMY_RUN(rain_frame(obj_at(si))); }
+#endif /* GAME_LIFT */
 
 /* the four that jump about at random and, between jumps, sometimes wind up and fire:
    wind_up = the wait before, fire_at = the count that fires, attack = how */
@@ -238,10 +241,10 @@ static int jumper_frame(Mm3Obj *o, uint8_t wind_up, uint8_t fire_at, int attack,
                     shot_put_flashing_if_free_charged(o, SLOT(1), speed, 0, SHOT_ANIM(4));
                     int16_t slower = speed >> 2;
                     speed -= slower;
-                    ax = (uint16_t)slower;
+                    REGS(ax = (uint16_t)slower);
                     shot_put_flashing_charged(o, SLOT(2), speed, -1, SHOT_ANIM(4));
                     speed -= slower;
-                    ax = (uint16_t)slower;
+                    REGS(ax = (uint16_t)slower);
                     shot_put_flashing_charged(o, SLOT(3), speed, -2, SHOT_ANIM(4));
                     break;
                 }
@@ -260,21 +263,23 @@ static int jumper_frame(Mm3Obj *o, uint8_t wind_up, uint8_t fire_at, int attack,
     return boss_hits(o, table);
 }
 
-// @lift 87EA near
+#if GAME_LIFT
+// @lift 87EA near plain=boss_jumper_a_run_frame
 /* object type 28: jumps about; drops a mine when the player is level with it */
 void boss_jumper_a_run(void) { ENEMY_RUN(jumper_frame(obj_at(si), 0x0E, 10, FIRE_LEVEL, JUMPER_A_DAMAGE)); }
 
-// @lift 8BE6 near
+// @lift 8BE6 near plain=boss_jumper_b_run_frame
 /* object type 30: jumps about; fires one shot ahead */
 void boss_jumper_b_run(void) { ENEMY_RUN(jumper_frame(obj_at(si), 0x0E, 10, FIRE_ONE, JUMPER_B_DAMAGE)); }
 
-// @lift 8DCC near
+// @lift 8DCC near plain=boss_jumper_c_run_frame
 /* object type 31: jumps about; fires a fan of three shots */
 void boss_jumper_c_run(void) { ENEMY_RUN(jumper_frame(obj_at(si), 0x14, 0x10, FIRE_THREE, JUMPER_C_DAMAGE)); }
 
-// @lift 8FD7 near
+// @lift 8FD7 near plain=boss_jumper_d_run_frame
 /* object type 32: as type 30 with another damage table */
 void boss_jumper_d_run(void) { ENEMY_RUN(jumper_frame(obj_at(si), 0x0E, 10, FIRE_ONE, JUMPER_D_DAMAGE)); }
+#endif /* GAME_LIFT */
 
 /* jumps about; at the top of a jump it may stop in the air and throw a spray of seven falling
    shots */
@@ -320,9 +325,11 @@ static int sprayer_frame(Mm3Obj *o)
     return boss_hits(o, SPRAYER_DAMAGE);
 }
 
-// @lift 89C4 near
+#if GAME_LIFT
+// @lift 89C4 near plain=sprayer_frame
 /* object type 29: jumps about and sprays */
 void boss_sprayer_run(void) { ENEMY_RUN(sprayer_frame(obj_at(si))); }
+#endif /* GAME_LIFT */
 
 /* runs at the player, turning when it gets past him or hits a wall, and now and then fires
    three shots */
@@ -333,7 +340,7 @@ static int runner_frame(Mm3Obj *o)
         boss_setup(o, BOSS2_FRAMES, PHYS_PLATFORMS, 8);
         o->x = o->home_x;
         o->y = o->home_y - 0x1F;
-        ax = o->y;
+        REGS(ax = o->y);
         obj_box(o, BOSS2_FRAMES);
         return ENDED_BY_STEP;
     }
@@ -343,7 +350,7 @@ static int runner_frame(Mm3Obj *o)
     boss_draw(o, anim, hidden, 3);
     if (enemies_held()) return ENDED_HELD;
     int16_t to_player = (int16_t)(player_obj()->x - o->x);
-    ax = (uint16_t)to_player;                       /* (as the original leaves it) */
+    REGS(ax = (uint16_t)to_player);                 /* (as the original leaves it) */
     if (o->timer || to_player > 0x48 || to_player < -0x48)
         o->facing = to_player < 0 ? 0xFF : 0;       /* turn to the player unless close */
     if (!(o->step & 3)) {
@@ -360,16 +367,18 @@ static int runner_frame(Mm3Obj *o)
         shot_put_if_free_charged(o, SLOT(1), speed, 0, SHOT_ANIM(4));
         int16_t slower = speed >> 2;
         speed -= slower;
-        ax = (uint16_t)slower;
+        REGS(ax = (uint16_t)slower);
         shot_put_charged(o, SLOT(2), speed, 2, SHOT_ANIM(4));
         shot_put_charged(o, SLOT(3), speed, -2, SHOT_ANIM(4));
     }
     return boss_hits(o, RUNNER_DAMAGE);
 }
 
-// @lift 91BD near
+#if GAME_LIFT
+// @lift 91BD near plain=runner_frame
 /* object type 33: a runner */
 void boss_runner_run(void) { ENEMY_RUN(runner_frame(obj_at(si))); }
+#endif /* GAME_LIFT */
 
 /* hovers, bobbing, and drops shots from four points in turn (each point's count, in slots 1-4);
    beaten the first time, it comes back for a second round (count) with full energy */
@@ -392,8 +401,9 @@ static int twin_frame(Mm3Obj *o)
     }
     boss_draw(o, anim, hidden, o->count == 0 ? 1 : 3);
     if (enemies_held()) return ENDED_HELD;
-    ax = player_obj()->x - o->x;                    /* (as the original leaves it) */
-    o->facing = ax & 0x8000 ? 0xFF : 0;
+    uint16_t to = player_obj()->x - o->x;
+    REGS(ax = to);                                  /* (as the original leaves it) */
+    o->facing = to & 0x8000 ? 0xFF : 0;
     obj_step_y(o, ++o->step & 0x20 ? -1 : 1);       /* bob */
     for (int k = 1; k <= 4; k++) obj_after(o, SLOT(k))->count--;
     uint16_t r = random4();
@@ -401,7 +411,7 @@ static int twin_frame(Mm3Obj *o)
     uint16_t vx = 0;
     for (k = 0; k < 4; k++) {                       /* the point whose turn it is */
         vx = k & 1 ? 0xFFFA - r : 6 + r;
-        bx = SLOT(k + 1); cx = (uint16_t)drop_x[k]; dx = vx;    /* (as the original leaves them) */
+        REGS(bx = SLOT(k + 1); cx = (uint16_t)drop_x[k]; dx = vx);  /* (as the original leaves them) */
         if (obj_after(o, SLOT(k + 1))->count == 0) break;
     }
     if (k < 4) {
@@ -420,6 +430,27 @@ static int twin_frame(Mm3Obj *o)
     return boss_defeated();
 }
 
-// @lift 9364 near
+#if GAME_LIFT
+// @lift 9364 near plain=twin_frame
 /* object type 34: the twin */
 void boss_twin_run(void) { ENEMY_RUN(twin_frame(obj_at(si))); }
+#endif /* GAME_LIFT */
+
+#if !GAME_LIFT
+/* the client's handlers, by the routine's address (platform_contact.c runs them) */
+static int boss_jumper_a_run_frame(Mm3Obj *o) { return jumper_frame(o, 0x0E, 10, FIRE_LEVEL, JUMPER_A_DAMAGE); }
+static int boss_jumper_b_run_frame(Mm3Obj *o) { return jumper_frame(o, 0x0E, 10, FIRE_ONE, JUMPER_B_DAMAGE); }
+static int boss_jumper_c_run_frame(Mm3Obj *o) { return jumper_frame(o, 0x14, 0x10, FIRE_THREE, JUMPER_C_DAMAGE); }
+static int boss_jumper_d_run_frame(Mm3Obj *o) { return jumper_frame(o, 0x0E, 10, FIRE_ONE, JUMPER_D_DAMAGE); }
+const Mm3Handler mm3_masters_handlers[] = {
+    { 0x8638, rain_frame },
+    { 0x87EA, boss_jumper_a_run_frame },
+    { 0x8BE6, boss_jumper_b_run_frame },
+    { 0x8DCC, boss_jumper_c_run_frame },
+    { 0x8FD7, boss_jumper_d_run_frame },
+    { 0x89C4, sprayer_frame },
+    { 0x91BD, runner_frame },
+    { 0x9364, twin_frame },
+    { 0, 0 },
+};
+#endif

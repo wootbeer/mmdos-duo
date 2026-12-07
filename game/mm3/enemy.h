@@ -41,12 +41,12 @@ static inline Mm3Obj *obj_after(const Mm3Obj *o, uint16_t slot) { return obj_at(
 static inline void obj_step_x(Mm3Obj *o, int16_t d)
 {
     o->left += d; o->x += d;
-    flags_add16(o->right, (uint16_t)d); o->right += d;
+    REGS(flags_add16(o->right, (uint16_t)d)); o->right += d;
 }
 static inline void obj_step_y(Mm3Obj *o, int16_t d)
 {
     o->top += d; o->y += d;
-    flags_add16(o->bottom, (uint16_t)d); o->bottom += d;
+    REGS(flags_add16(o->bottom, (uint16_t)d)); o->bottom += d;
 }
 /* after a hit it blinks (timer counts down): 1 on the frames it is not drawn */
 static inline int enemy_blinks(Mm3Obj *o)
@@ -62,6 +62,7 @@ static inline int enemy_blinks(Mm3Obj *o)
 #define ENDED_TEST(v)   ENDED(0, (v) == 0)                  /* and, or, test */
 #define ENDED_CMP(a, b) ENDED((a) < (b), (a) == (b))        /* cmp, sub (unsigned) */
 #define ENDED_HELD      ENDED(0, 0)     /* the test of player_status that found enemies held */
+#if GAME_LIFT
 static inline void enemy_end(int ended)
 {
     if (ended & 0x10) { set_cf(ended & 2); set_zf(ended & 1); }
@@ -69,6 +70,7 @@ static inline void enemy_end(int ended)
 
 /* a handler's routine: si = the object; cx and di kept, the flags of how it ended */
 #define ENEMY_RUN(frame) do { uint16_t sdi_ = di, scx_ = cx; enemy_end(frame); cx = scx_; di = sdi_; } while (0)
+#endif
 
 /* an enemy's shots: in the slots after it (SLOT(1) the next), their frames after its own */
 #define SLOT(n)         ((n) * OBJ_SIZE)
@@ -76,38 +78,51 @@ static inline void enemy_end(int ended)
 #define SHOT_FLAGS      (OBJ_ACTIVE | OBJ_PRESENT)     /* a shot in flight */
 
 /* ---- the steps: the original's calls, leaving its registers (see above) ---- */
-void spr_queue(void);                   /* sprite_list.c */
-/* draw the object with frame anim (spr_queue as C: draw_charged is obj_draw, player.h) */
+/* queue the object's sprite with frame anim (spr_queue as C: draw_charged is obj_draw, player.h):
+   how it went (the rig leaves spr_queue's registers too) */
+#if GAME_LIFT
+void spr_queue_leave(ShQueued q, uint8_t mode);     /* sprite_list.c */
+#endif
+static inline ShQueued obj_queue_direct(Mm3Obj *o, uint16_t anim, uint8_t mode)
+{
+    ShQueued q = sprite_queue(obj_off(o), anim, mode);
+    REGS(si = obj_off(o); di = anim; al = mode; spr_queue_leave(q, mode));
+    return q;
+}
+/* the same: 1 if it was queued (spr_queue's carry) */
 static inline int obj_draw_direct(Mm3Obj *o, uint16_t anim, uint8_t mode)
 {
-    si = obj_off(o); di = anim; al = mode;
-    spr_queue();
-    return get_cf();
+    return obj_queue_direct(o, anim, mode).got == SQ_QUEUED;
+}
+/* what spr_queue leaves in cx (which the original can read later) */
+static inline uint16_t queued_cx(const ShQueued *q)
+{
+    return q->got == SQ_LEFT ? (uint16_t)(q->left + q->width) : q->left;
 }
 /* the box from frame anim (obj_set_box as C / through call_asm); its flags */
 static inline void obj_box(Mm3Obj *o, uint16_t anim)
 {
     obj_box_from_frame(o, anim);
-    obj_box_flags(o, anim);
+    REGS(obj_box_flags(o, anim));
 }
 static inline void obj_box_charged(Mm3Obj *o, uint16_t anim)
 {
     CHARGED(obj_set_box, obj_box_from_frame(o, anim));
-    obj_box_flags(o, anim);
+    REGS(obj_box_flags(o, anim));
 }
 /* stand the object where the stage placed it (feet on home_y) with frame anim: ax = its y */
 static inline void obj_place_home(Mm3Obj *o, uint16_t anim)
 {
     o->x = o->home_x;
     o->y = o->home_y - frame_at(anim)->bottom;
-    ax = o->y;
+    REGS(ax = o->y);
     obj_box(o, anim);
 }
 /* face the player: ax = its x */
 static inline void obj_face_player(Mm3Obj *o)
 {
     o->facing = o->x >= player_obj()->x ? 0xFF : 0;
-    ax = o->x;
+    REGS(ax = o->x);
 }
 /* the limits of the moves below (move_x, move_y take a move to them) */
 static inline void move_reach_x(int16_t lo, int16_t hi) { move_dx_min = lo; move_dx_max = hi; }
@@ -116,42 +131,41 @@ static inline void move_reach_y(int16_t lo, int16_t hi) { move_dy_min = lo; move
 static inline Mm3Move enemy_move_x(Mm3Obj *o, int16_t step)
 {
     Mm3Move m;
-    CHARGED(move_x, m = obj_move_x_regs(o, step));
+    CHARGED(move_x, m = VIA_REGS(obj_move_x_regs, obj_move_x)(o, step));
     return m;
 }
 static inline Mm3Move enemy_move_y(Mm3Obj *o, int16_t across, int16_t step, int8_t pull)
 {
     Mm3Move m;
-    CHARGED(move_y, m = obj_move_y_regs(o, across, step, pull));
+    CHARGED(move_y, m = VIA_REGS(obj_move_y_regs, obj_move_y)(o, across, step, pull));
     return m;
 }
 /* the player and his shots against the enemy (enemy_touch through call_asm): the hits it took */
 static inline uint8_t enemy_touched(Mm3Obj *o, uint8_t type)
 {
     uint8_t n;
-    ah = type;                          /* (in ah, as the original has it: it can stay there) */
-    CHARGED(enemy_touch, n = touch_player_regs(o, type));
+    REGS(ah = type);                    /* (in ah, as the original has it: it can stay there) */
+    CHARGED(enemy_touch, n = VIA_REGS(touch_player_regs, touch_player)(o, type));
     return n;
 }
 #define TOUCH_SHOOTABLE 0x80            /* enemy_touch's type: the player's shots hit it */
 /* it takes the hits (obj_take_damage as C): 1 if destroyed */
 static inline int enemy_damage(Mm3Obj *o, uint16_t table, uint8_t hits)
 {
-    return obj_hit_regs(o, table, hits);
+    return VIA_REGS(obj_hit_regs, obj_hit)(o, table, hits);
 }
 /* the same through call_asm */
 static inline int enemy_damage_charged(Mm3Obj *o, uint16_t table, uint8_t hits)
 {
     int r;
-    CHARGED(obj_take_damage, r = obj_hit_regs(o, table, hits));
+    CHARGED(obj_take_damage, r = VIA_REGS(obj_hit_regs, obj_hit)(o, table, hits));
     return r;
 }
 /* a sound (sound_play through call_asm) */
 static inline void enemy_sound(uint16_t n)
 {
     CHARGED(sound_play, sound_start(n));
-    sound_regs(n);
-    set_cf(0); set_zf(!sound_on);
+    REGS(sound_regs(n); set_cf(0); set_zf(!sound_on));
 }
 #define SOUND_THUD      0x0B            /* a falling block lands */
 #define SOUND_BOSS_SHOT 0x0A
@@ -160,15 +174,20 @@ static inline uint16_t enemy_map_index(uint16_t x, uint16_t y)
 {
     uint16_t i;
     CHARGED(map_tile_at, i = map_index_at(x, y));
-    di = i; bx = mm3_map()->cell[i];
-    set_cf(0); set_zf(1);
+    REGS(di = i; bx = mm3_map()->cell[i]; set_cf(0); set_zf(1));
     return i;
 }
 /* the next random number (register code) */
 static inline uint16_t enemy_random(void)
 {
+#if GAME_LIFT
     call_asm(RAND_NEXT);
     return ax;
+#else
+    uint16_t r;
+    CHARGED(rand_next, r = sys_rand_step());
+    return r;
+#endif
 }
 
 /* ---- enemy_shots.c: the spawners, plain, and as the enemies call them (leaving the
@@ -187,10 +206,10 @@ int bouncer_launch(Mm3Obj *o, Mm3Obj *s, int16_t vx, int16_t vy, uint16_t frames
 int bouncer_launch_if_free(Mm3Obj *o, Mm3Obj *s, int16_t vx, int16_t vy, uint16_t frames);
 void lob_launch(Mm3Obj *o, Mm3Obj *s, int16_t across, int16_t vx, uint8_t facing, uint16_t frames);
 /* the spawners, called as the original's C called them (direct) */
-int shot_ahead_regs(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames);
-int shot_ahead_near_regs(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames);
-int mine_launch_regs(Mm3Obj *o, uint16_t slot, uint8_t flags, uint16_t frames);
-int homing_launch_regs(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames);
+int shot_ahead_direct(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames);
+int shot_ahead_near_direct(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames);
+int mine_launch_direct(Mm3Obj *o, uint16_t slot, uint8_t flags, uint16_t frames);
+int homing_launch_direct(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames);
 /* through call_asm */
 int shot_ahead_charged(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames);
 int shot_put_charged(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames);

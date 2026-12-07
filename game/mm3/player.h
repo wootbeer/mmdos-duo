@@ -5,6 +5,8 @@
 #define MM3_PLAYER_H
 #include "object.h"
 #include "../shared/tiles.h"
+#include "../shared/sprites.h"
+#include "video.h"
 
 /* ---- the move of the object being moved (the player, or an enemy through move_x/move_y) ---- */
 #define MOVE_DX         0x5394          /* this frame's move, its min and max, the same for y: */
@@ -119,11 +121,18 @@ enum { ITEM_LIFE = 1, ITEM_TANK, ITEM_HEALTH_BIG, ITEM_HEALTH, ITEM_ENERGY_BIG, 
 #define ASM_SPR_QUEUE   0xB6FB          /* si = object, di = frame, al = mode: cf = on the screen */
 /* draw an object as a sprite with animation frame anim (mode 0 front, 40h the top sprite):
    1 if it is on the screen. Register code: leaves si = the object and what it leaves */
+ShQueued sprite_queue(uint16_t o, uint16_t frame, uint8_t mode);     /* sprite_list.c: spr_queue's work */
 static inline int obj_draw(Mm3Obj *o, uint16_t anim, uint8_t mode)
 {
+#if GAME_LIFT
     si = obj_off(o); di = anim; al = mode;
     call_asm(ASM_SPR_QUEUE);
     return get_cf();
+#else
+    int on;
+    CHARGED(spr_queue, on = sprite_queue(obj_off(o), anim, mode).got == SQ_QUEUED);
+    return on;
+#endif
 }
 
 /* ---- plain C: player_move.c ---- */
@@ -147,7 +156,9 @@ typedef struct {
 } Mm3Move;
 
 int sound_start(uint16_t n);
+#if GAME_LIFT
 void sound_regs(uint16_t n);     /* for the wrappers: the registers sound_play leaves */
+#endif
 uint16_t map_index_at(uint16_t x, uint16_t y);
 static inline uint8_t tile_at(uint16_t x, uint16_t y) { return mm3_map()->cell[map_index_at(x, y)]; }
 static inline uint8_t solid_at(uint16_t x, uint16_t y) { return mm3_map()->solid[tile_at(x, y)]; }
@@ -156,9 +167,11 @@ Mm3Scan scan_down(uint16_t x, uint16_t top, uint16_t bottom);
 Mm3Scan scan_across(uint16_t y, uint16_t left, uint16_t right);
 Mm3Move obj_move_x(Mm3Obj *o, int16_t step);
 Mm3Move obj_move_y(Mm3Obj *o, int16_t across, int16_t step, int8_t pull);
+#if GAME_LIFT
 /* the same, leaving the registers and flags as move_x and move_y do */
 Mm3Move obj_move_x_regs(Mm3Obj *o, int16_t step);
 Mm3Move obj_move_y_regs(Mm3Obj *o, int16_t across, int16_t step, int8_t pull);
+#endif
 void obj_set_anim(Mm3Obj *o, uint16_t anim);
 int player_hurt(Mm3Obj *p, uint8_t damage);
 void player_frame(void);
@@ -166,6 +179,7 @@ void player_frame(void);
 int fire_pressed(void);
 void shots_frame(void);
 uint8_t touch_player(Mm3Obj *e, uint8_t type);
+#if GAME_LIFT
 uint8_t touch_player_regs(Mm3Obj *e, uint8_t type);    /* the same, leaving enemy_touch's registers */
 
 /* the routines (register wrappers) */
@@ -196,4 +210,5 @@ void shot_hits_map(void);
 void shots_update(void);
 void item_pickup(void);
 void enemy_touch(void);
+#endif
 #endif

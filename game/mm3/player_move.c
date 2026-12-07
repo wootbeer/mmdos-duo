@@ -20,6 +20,7 @@ int sound_start(uint16_t n)
     return sh_sound_start(&mm3_sound, n);
 }
 
+#if GAME_LIFT
 /* the registers sound_play leaves for sound n: ax = n, or if it started, ah = the high byte
    of its divisors' address and al = port 61h */
 void sound_regs(uint16_t n)
@@ -36,6 +37,7 @@ void sound_play(void)
     sound_regs(ax);
     set_cf(0); set_zf(!sound_on);
 }
+#endif /* GAME_LIFT */
 
 /* ---- the map ---- */
 
@@ -67,6 +69,7 @@ uint16_t map_index_at(uint16_t x, uint16_t y)
     return sh_map_index(TILE_RULES, x, y);
 }
 
+#if GAME_LIFT
 // @lift BABD near plain=map_index_at
 /* bx = x, di = y: di = the map index there, bx = its tile */
 void map_tile_at(void)
@@ -75,6 +78,7 @@ void map_tile_at(void)
     bx = mm3_map()->cell[di];
     set_cf(0); set_zf(1);                   /* from xor bh,bh */
 }
+#endif /* GAME_LIFT */
 
 /* a shared scan as MM3 names it */
 static Mm3Scan mm3_scan(ShScan s) { return (Mm3Scan){ s.bits, s.damage, s.last, s.end }; }
@@ -85,6 +89,7 @@ Mm3Scan scan_down(uint16_t x, uint16_t top, uint16_t bottom)
     return mm3_scan(sh_scan_down(TILE_RULES, x, top, bottom));
 }
 
+#if GAME_LIFT
 // @lift BB90 near plain=scan_down
 /* di = x, bx = top, cx = bottom: dl = the solid bits, dh = the worst damage, bx = the last tile */
 void scan_column(void)
@@ -92,6 +97,7 @@ void scan_column(void)
     Mm3Scan s = scan_down(di, bx, cx);
     dl = s.solid; dh = s.damage; bx = s.last; di = s.end; cx = 0;
 }
+#endif /* GAME_LIFT */
 
 /* the tiles along the row of y, from the column of left to that of right */
 Mm3Scan scan_across(uint16_t y, uint16_t left, uint16_t right)
@@ -99,6 +105,7 @@ Mm3Scan scan_across(uint16_t y, uint16_t left, uint16_t right)
     return mm3_scan(sh_scan_across(TILE_RULES, y, left, right));
 }
 
+#if GAME_LIFT
 // @lift BCA5 near plain=scan_across
 /* bx = y, di = left, cx = right: dl, dh, bx as scan_column, al = the kind of the last tile */
 void scan_row(void)
@@ -108,11 +115,14 @@ void scan_row(void)
     al = mm3_map()->kind[s.last];
     set_cf(0); set_zf(di == 0);
 }
+#endif /* GAME_LIFT */
 
 /* ---- moving an object through the map ---- */
 
+#if GAME_LIFT
 /* the flags the original's clamp leaves: from comparing v, raised to lo, with hi */
 static void clamp_flags(int16_t v, int16_t lo, int16_t hi) { flags_cmp16((uint16_t)(v < lo ? lo : v), (uint16_t)hi); }
+#endif
 
 /* the object's x speed carries on from frame to frame. This frame's move (move_dx) adds to it,
    within the limits. Without one, or against it, it falls toward 0 by the friction of the tile
@@ -126,6 +136,7 @@ static int obj_friction(Mm3Obj *o, uint8_t kind)
     return against;
 }
 
+#if GAME_LIFT
 // @lift BADC near plain=obj_friction
 /* si = the object, ah = the kind of tile under it: cx = its new speed, dl = 1 if it pushed
    against a move */
@@ -134,6 +145,7 @@ void apply_friction(void)
     dl = (uint8_t)obj_friction(obj_at(si), ah);
     cx = (uint16_t)obj_at(si)->vx;
 }
+#endif /* GAME_LIFT */
 
 /* a conveyor (kind with KIND_CONVEYOR) pushes this frame's move by its speed (bits 4-6, 4 = none) */
 static void obj_conveyor(uint8_t kind)
@@ -141,12 +153,14 @@ static void obj_conveyor(uint8_t kind)
     sh_conveyor(TILE_RULES, kind);
 }
 
+#if GAME_LIFT
 // @lift BB59 near plain=obj_conveyor
 /* ah = the kind of tile under the object */
 void conveyor_push(void)
 {
     obj_conveyor(ah);
 }
+#endif /* GAME_LIFT */
 
 /* move the object sideways by step: friction, conveyors and moving platforms first, as its phys
    bits say, then stop at a wall (at the tile's edge) */
@@ -175,6 +189,7 @@ Mm3Move obj_move_x(Mm3Obj *o, int16_t step)
     return r;
 }
 
+#if GAME_LIFT
 // @lift BBDD near plain=obj_move_x
 /* si = the object, cx = the move: cx = the move made, dh = the damage of the tiles touched,
    dl = the wall bit that stopped it. As the original: ah = the kind of tile under it,
@@ -216,6 +231,7 @@ Mm3Move obj_move_x_regs(Mm3Obj *o, int16_t step)
     set_cf(r.stopped && r.move < 0); set_zf(!r.stopped || r.move == 0);
     return r;
 }
+#endif
 
 /* gravity: the object's y speed grows by pull (and this frame's move_dy), within the limits;
    move_dy gets it too */
@@ -224,6 +240,7 @@ static void obj_gravity(Mm3Obj *o, int8_t pull)
     o->vy = sh_gravity(TILE_RULES, o->vy, pull);
 }
 
+#if GAME_LIFT
 // @lift BC79 near plain=obj_gravity
 /* si = the object, ah = the pull: bx = the new y speed, dx = ax */
 void gravity(void)
@@ -234,6 +251,7 @@ void gravity(void)
     clamp_flags(v, move_dy_min, move_dy_max);
     dx = ax; bx = (uint16_t)o->vy;
 }
+#endif /* GAME_LIFT */
 
 /* move the object up or down by step (across is its move across, for the box): gravity (by pull) and
    moving platforms first, as its phys bits say, not on a ladder. Then land on a floor (and
@@ -290,6 +308,7 @@ Mm3Move obj_move_y(Mm3Obj *o, int16_t across, int16_t step, int8_t pull)
     return r;
 }
 
+#if GAME_LIFT
 // @lift BCF6 near plain=obj_move_y
 /* si = the object, bx = its x move, cx = the y move, ah = the pull: cx = the move made, dl = 4
    landed / 8 bumped (the bit, if the row has it), dh = the damage of the tiles touched. As the
@@ -322,6 +341,7 @@ Mm3Move obj_move_y_regs(Mm3Obj *o, int16_t across, int16_t step, int8_t pull)
     else { al = kind; set_zf(!r.hit); }
     return r;
 }
+#endif
 
 /* show animation frame anim on the object; a new one moves the top of its box */
 void obj_set_anim(Mm3Obj *o, uint16_t anim)
@@ -331,6 +351,7 @@ void obj_set_anim(Mm3Obj *o, uint16_t anim)
     o->top = o->y + frame_at(anim)->top;
 }
 
+#if GAME_LIFT
 // @lift BDE2 near plain=obj_set_anim
 /* si = the object, di = the frame. bx kept */
 void set_anim(void)
@@ -341,14 +362,19 @@ void set_anim(void)
     if (change) flags_add16(y, (uint16_t)frame_at(di)->top);
     else flags_cmp16(di, di);
 }
+#endif /* GAME_LIFT */
 
 /* ---- the player ---- */
 
 /* the video driver's scroll: the picture moves by (x, y) */
 static void vid_scroll(int16_t x, int16_t y)
 {
+#if GAME_LIFT
     bx = (uint16_t)x; cx = (uint16_t)y;
     call_asm(drv_entry(DRV_SCROLL));
+#else
+    DRV(DRV_SCROLL, scroll(x, y));
+#endif
 }
 
 /* a scripted move of the player (STATUS_AUTO): the move and the scroll come from auto_*.
@@ -362,6 +388,7 @@ static int player_auto_move(void)
     return 1;
 }
 
+#if GAME_LIFT
 // @lift BDF6 near plain=player_auto_move
 /* cf = it was a scripted move */
 void auto_move(void)
@@ -372,6 +399,7 @@ void auto_move(void)
     if (r) set_cf(1);
     else { set_cf(0); set_zf(1); }
 }
+#endif /* GAME_LIFT */
 
 /* a vertical screen change in progress: scroll 16 lines more (scroll_y_left counts up to 0)
    - not reached by the tests */
@@ -383,11 +411,13 @@ static void scroll_screen_step(void)
     vid_scroll(0, (int16_t)dy);
 }
 
+#if GAME_LIFT
 // @lift BE1F near plain=scroll_screen_step
 void scroll_step(void)
 {
     scroll_screen_step();
 }
+#endif /* GAME_LIFT */
 
 /* hurt (OBJ_HURT): the player is pushed back for 16 frames, then blinks to the 32nd. 1 while
    pushed back (move_dx set); under a low ceiling the pull becomes -1 */
@@ -405,6 +435,7 @@ static int player_knockback(Mm3Obj *p, int8_t *pull)
     return 1;
 }
 
+#if GAME_LIFT
 // @lift BE3E near plain=player_knockback
 /* si = the player, ah = the pull: cf = still pushed back */
 void hurt_knockback(void)
@@ -413,6 +444,7 @@ void hurt_knockback(void)
     set_cf(player_knockback(obj_at(si), &pull));
     ah = (uint8_t)pull;
 }
+#endif /* GAME_LIFT */
 
 /* what the player's controls work on: the input, the state they change, the pull of the tile */
 typedef struct { uint8_t input; uint16_t state; int8_t pull; } PlayerCtl;
@@ -492,6 +524,7 @@ climb:
     obj_set_anim(p, (p->count & 4) ? ANIM_CLIMB_ALT : ANIM_CLIMB);
 }
 
+#if GAME_LIFT
 /* the register wrappers of the controls: si = the player, al = the input, dx = the state,
    ah = the pull: dx = the new state, ah = the new pull */
 static void control_regs(void (*control)(Mm3Obj *, PlayerCtl *))
@@ -507,6 +540,7 @@ void ladder_control(void)
 {
     control_regs(player_on_ladder);
 }
+#endif /* GAME_LIFT */
 
 /* in the air (state & STATE_AIR): grab a ladder with up or down, steer, shoot; the jump starts
    higher with jump held. Under a low ceiling: slide */
@@ -537,11 +571,13 @@ static void player_in_air(Mm3Obj *p, PlayerCtl *c)
     obj_set_anim(p, (in & INPUT_FIRE_HELD) ? ANIM_JUMP_SHOOT : ANIM_JUMP);
 }
 
+#if GAME_LIFT
 // @lift BFD2 near plain=player_in_air
 void airborne_control(void)
 {
     control_regs(player_in_air);
 }
+#endif /* GAME_LIFT */
 
 /* sliding (STATE_SLIDE): jump out of it if there is room to stand, grab a ladder, keep going
    while the ceiling is low */
@@ -591,11 +627,13 @@ walk:
     obj_set_anim(p, anim);
 }
 
+#if GAME_LIFT
 // @lift C076 near plain=player_sliding
 void slide_control(void)
 {
     control_regs(player_sliding);
 }
+#endif /* GAME_LIFT */
 
 /* on the ground: jump (under a low ceiling: slide), climb onto a ladder, walk, stand */
 static void player_on_ground(Mm3Obj *p, PlayerCtl *c)
@@ -648,11 +686,13 @@ static void player_on_ground(Mm3Obj *p, PlayerCtl *c)
     obj_set_anim(p, anim);
 }
 
+#if GAME_LIFT
 // @lift C194 near plain=player_on_ground
 void ground_control(void)
 {
     control_regs(player_on_ground);
 }
+#endif /* GAME_LIFT */
 
 /* the player takes damage (20h and more even while blinking or invincible). Dead at 0.
    1 if it hurt */
@@ -671,6 +711,7 @@ int player_hurt(Mm3Obj *p, uint8_t damage)
     return 1;
 }
 
+#if GAME_LIFT
 // @lift C284 near plain=player_hurt
 /* si = the player, dh = the damage */
 void player_damage(void)
@@ -681,6 +722,7 @@ void player_damage(void)
     sound_regs(SOUND_HURT);
     flags_cmp8(health, dh);
 }
+#endif /* GAME_LIFT */
 
 /* scroll to follow the player: x by this frame's move, y when the feet leave the band 40h..80h
    below the top of the screen. Standing on a passage down (pull > 0), that starts a screen change */
@@ -701,12 +743,14 @@ static void player_scroll(Mm3Obj *p, int8_t pull)
     vid_scroll(sx, sy);
 }
 
+#if GAME_LIFT
 // @lift C2BF near plain=player_scroll
 /* si = the player, ah = the pull */
 void scroll_follow(void)
 {
     player_scroll(obj_at(si), (int8_t)ah);
 }
+#endif /* GAME_LIFT */
 
 /* the controls: read the input and, by the state, act on it; then move through the map, take
    the damage of the tiles touched, scroll */
@@ -738,13 +782,6 @@ static void player_control(Mm3Obj *p)
     player_scroll(p, c.pull);
 }
 
-/* an energy bar: column, units, colour */
-static void vid_draw_bar(uint16_t column, uint8_t units, uint8_t colour)
-{
-    di = column; ch = units; cl = colour;
-    call_asm(drv_entry(DRV_DRAW_BAR));
-}
-
 /* the player's frame: the controls and the moves (or a scripted move, or a screen change),
    then draw the player and the energy bars */
 void player_frame(void)
@@ -768,9 +805,10 @@ void player_frame(void)
     p->top += move_dy; p->y += move_dy; p->bottom += move_dy;
     vid_draw_bar(BAR_HEALTH, p->health, 3);
     if (weapon != 0) vid_draw_bar(BAR_WEAPON, weapon_energy(weapon), weapon_color(weapon));
-    if (!(player_status & (STATUS_AUTO | STATUS_DYING))) call_asm(ASM_HIT_TILE);
+    if (!(player_status & (STATUS_AUTO | STATUS_DYING))) VIA(call_asm(ASM_HIT_TILE), hit_tile_locate, restart_track());
 }
 
+#if GAME_LIFT
 // @lift C2FA near plain=player_frame
 void player_update(void)
 {
@@ -782,3 +820,4 @@ void player_update(void)
     if (weapon == 0) di = 0xFFFF;
     if (player_status & (STATUS_AUTO | STATUS_DYING)) { al = player_status; set_cf(0); set_zf(0); }
 }
+#endif /* GAME_LIFT */

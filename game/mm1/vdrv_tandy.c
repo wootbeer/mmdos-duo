@@ -259,7 +259,7 @@ void tandy_map_tile(void)
     tandy_map_tile_draw(tile, col, row);
     const Mm1Page *b = &scr()->back;
     ds = DATA_SEG;
-    bx = (uint16_t)((row - b->row) << 5);
+    bx = (uint16_t)((uint16_t)(row - b->row) << 5);
     dx = b->mem_mask;
     tandy_tile_regs(b->mem, tile, at);
 }

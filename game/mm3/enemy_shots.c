@@ -214,6 +214,7 @@ void lob_launch(Mm3Obj *o, Mm3Obj *s, int16_t across, int16_t vx, uint8_t facing
     shot_box(s);
 }
 
+#if GAME_LIFT
 /* ---- the spawners as routines: the registers they leave ----
    In: si = the shooter, bx = the slot (bytes after it), cx = vx, dx = vy, di = frames.
    They leave bx, the speeds in cx and dx (turned round as they turned them), di = the shot's
@@ -391,6 +392,7 @@ static void lob_launch_r(Mm3Obj *o, uint16_t slot, int16_t across, int16_t vx, u
     box_add_flags(o, slot);
 }
 
+
 // @lift A7EE near plain=shot_put
 /* si = the shooter; bx, cx, dx, di as above */
 void shot_place(void) { shot_put_r(obj_at(si), bx, cx, dx, di); }
@@ -433,18 +435,31 @@ void shot_bouncer_if_free(void) { bouncer_launch_if_free_r(obj_at(si), bx, cx, d
 // @lift AA44 near plain=lob_launch
 /* cx = across, dx = vx, dh = its facing */
 void shot_lob(void) { lob_launch_r(obj_at(si), bx, cx, dx, dh, di); }
+#endif /* GAME_LIFT */
 
 /* as the original's C called them (direct calls) */
-int shot_ahead_regs(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
+#if GAME_LIFT
+int shot_ahead_direct(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
 { return shot_ahead_r(o, slot, vx, vy, frames); }
-int shot_ahead_near_regs(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
+int shot_ahead_near_direct(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
 { return shot_ahead_near_r(o, slot, vx, vy, frames); }
-int mine_launch_regs(Mm3Obj *o, uint16_t slot, uint8_t flags, uint16_t frames)
+int mine_launch_direct(Mm3Obj *o, uint16_t slot, uint8_t flags, uint16_t frames)
 { return mine_launch_r(o, slot, flags, frames); }
-int homing_launch_regs(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
+int homing_launch_direct(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
 { return homing_launch_r(o, slot, vx, vy, frames); }
+#else
+int shot_ahead_direct(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
+{ return shot_ahead(o, obj_after(o, slot), vx, vy, frames); }
+int shot_ahead_near_direct(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
+{ return shot_ahead_near(o, obj_after(o, slot), vx, vy, frames); }
+int mine_launch_direct(Mm3Obj *o, uint16_t slot, uint8_t flags, uint16_t frames)
+{ return mine_launch(o, obj_after(o, slot), flags, frames); }
+int homing_launch_direct(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
+{ return homing_launch(o, obj_after(o, slot), vx, vy, frames); }
+#endif
 
 /* through call_asm */
+#if GAME_LIFT
 int shot_ahead_charged(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
 { int r; CHARGED(shot_fire_ahead, r = shot_ahead_r(o, slot, vx, vy, frames)); return r; }
 int shot_put_charged(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
@@ -469,6 +484,32 @@ int bouncer_launch_if_free_charged(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t
 { int r; CHARGED(shot_bouncer_if_free, r = bouncer_launch_if_free_r(o, slot, vx, vy, frames)); return r; }
 void lob_launch_charged(Mm3Obj *o, uint16_t slot, int16_t across, int16_t vx, uint8_t facing, uint16_t frames)
 { CHARGED(shot_lob, lob_launch_r(o, slot, across, vx, facing, frames)); }
+#else
+int shot_ahead_charged(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
+{ int r; CHARGED(shot_fire_ahead, r = shot_ahead(o, obj_after(o, slot), vx, vy, frames)); return r; }
+int shot_put_charged(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
+{ int r; CHARGED(shot_place, r = shot_put(o, obj_after(o, slot), vx, vy, frames)); return r; }
+int shot_put_if_free_charged(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
+{ int r; CHARGED(shot_place_if_free, r = shot_put_if_free(o, obj_after(o, slot), vx, vy, frames)); return r; }
+int shot_ahead_near_charged(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
+{ int r; CHARGED(shot_fire_ahead_near, r = shot_ahead_near(o, obj_after(o, slot), vx, vy, frames)); return r; }
+int shot_put_flashing_charged(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
+{ int r; CHARGED(shot_place_flashing, r = shot_put_flashing(o, obj_after(o, slot), vx, vy, frames)); return r; }
+int shot_put_flashing_if_free_charged(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
+{ int r; CHARGED(shot_place_flashing_if_free, r = shot_put_flashing_if_free(o, obj_after(o, slot), vx, vy, frames)); return r; }
+void shot_drop_charged(Mm3Obj *o, uint16_t slot, uint16_t x, uint16_t y, uint16_t anim)
+{ CHARGED(shot_drop_at, shot_drop(o, obj_after(o, slot), x, y, anim)); }
+int mine_launch_charged(Mm3Obj *o, uint16_t slot, uint8_t flags, uint16_t frames)
+{ int r; CHARGED(shot_hover_launch, r = mine_launch(o, obj_after(o, slot), flags, frames)); return r; }
+int ricochet_launch_charged(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
+{ int r; CHARGED(shot_aimed, r = ricochet_launch(o, obj_after(o, slot), vx, vy, frames)); return r; }
+int bouncer_launch_charged(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
+{ int r; CHARGED(shot_bouncer, r = bouncer_launch(o, obj_after(o, slot), vx, vy, frames)); return r; }
+int bouncer_launch_if_free_charged(Mm3Obj *o, uint16_t slot, int16_t vx, int16_t vy, uint16_t frames)
+{ int r; CHARGED(shot_bouncer_if_free, r = bouncer_launch_if_free(o, obj_after(o, slot), vx, vy, frames)); return r; }
+void lob_launch_charged(Mm3Obj *o, uint16_t slot, int16_t across, int16_t vx, uint8_t facing, uint16_t frames)
+{ CHARGED(shot_lob, lob_launch(o, obj_after(o, slot), across, vx, facing, frames)); }
+#endif
 
 /* ---- the shots' handlers ---- */
 
@@ -508,17 +549,19 @@ static int straight_frame(Mm3Obj *o)
     if (m.hit) return shot_gone(o);
     move_reach_y(-15, 15);
     /* the original passes what move_x left in ah (the tile kind) ^ 2 as the pull; without
-       gravity only ah keeps it */
-    m = enemy_move_y(o, m.move, o->vy, (int8_t)(ah ^ 2));
+       gravity (its spawners give it none) only ah keeps it, so the client passes 0 */
+    m = enemy_move_y(o, m.move, o->vy, VIA_REGS((int8_t)(ah ^ 2), 0));
     obj_step_y(o, m.move);
     if (m.hit) return shot_gone(o);
     return shot_touch(o);
 }
 
-// @lift AA85 near
+#if GAME_LIFT
+// @lift AA85 near plain=straight_frame
 /* si = the shot. cx, di kept */
 void shot_straight_move(void)
 { ENEMY_RUN(straight_frame(obj_at(si))); }
+#endif /* GAME_LIFT */
 
 /* hovering mine: four frames (three when flashing); drifts across after the player for its
    timer's frames */
@@ -538,9 +581,11 @@ static int mine_frame(Mm3Obj *o)
     return shot_touch(o);
 }
 
-// @lift AB0D near
+#if GAME_LIFT
+// @lift AB0D near plain=mine_frame
 void shot_hover_move(void)
 { ENEMY_RUN(mine_frame(obj_at(si))); }
+#endif /* GAME_LIFT */
 
 /* homing shot: a pixel a frame towards the player, and for its last 30 frames back to where
    it started (area_left, area_top) */
@@ -563,9 +608,11 @@ static int homing_frame(Mm3Obj *o)
     return shot_touch(o);
 }
 
-// @lift AB95 near
+#if GAME_LIFT
+// @lift AB95 near plain=homing_frame
 void shot_homing_move(void)
 { ENEMY_RUN(homing_frame(obj_at(si))); }
+#endif /* GAME_LIFT */
 
 /* ricochet: bounces off walls, floors and ceilings; gone at the count's last bounce */
 static int ricochet_frame(Mm3Obj *o)
@@ -586,7 +633,7 @@ static int ricochet_frame(Mm3Obj *o)
     move_reach_y(-12, 12);
     /* the pull: what move_x left in ah (the tile kind), as the original passes it; no gravity */
     int16_t vy = o->vy;
-    m = enemy_move_y(o, 0, vy, (int8_t)ah);
+    m = enemy_move_y(o, 0, vy, VIA_REGS((int8_t)ah, 0));    /* (the client: no gravity, as above) */
     obj_step_y(o, m.move);
     if (m.hit) {
         if (--o->count == 0) return shot_gone(o);
@@ -596,7 +643,8 @@ static int ricochet_frame(Mm3Obj *o)
     return shot_touch(o);
 }
 
-// @lift AC35 near
+#if GAME_LIFT
+// @lift AC35 near plain=ricochet_frame
 void shot_ricochet_move(void)
 {
     uint16_t sdi = di, scx = cx;
@@ -605,6 +653,7 @@ void shot_ricochet_move(void)
     enemy_end(ricochet_frame(o));
     cx = scx; di = sdi;
 }
+#endif /* GAME_LIFT */
 
 /* falling shot: flies across at vx and falls; gone when it lands */
 static int bouncer_frame(Mm3Obj *o)
@@ -621,9 +670,11 @@ static int bouncer_frame(Mm3Obj *o)
     return shot_touch(o);
 }
 
-// @lift ACC7 near
+#if GAME_LIFT
+// @lift ACC7 near plain=bouncer_frame
 void shot_falling_move(void)
 { ENEMY_RUN(bouncer_frame(obj_at(si))); }
+#endif /* GAME_LIFT */
 
 /* lobbed shot: flies across through walls and falls, its frame from its y speed; when it lands
    or leaves the screen its slot is free */
@@ -649,6 +700,17 @@ static int lob_frame(Mm3Obj *o)
     return ENDED_TEST(o->flags);
 }
 
-// @lift AD36 near
+#if GAME_LIFT
+// @lift AD36 near plain=lob_frame
 void shot_lob_move(void)
 { ENEMY_RUN(lob_frame(obj_at(si))); }
+#endif /* GAME_LIFT */
+
+#if !GAME_LIFT
+/* the client's handlers, by the routine's address (platform_contact.c runs them) */
+const Mm3Handler mm3_shots_handlers[] = {
+    { 0xAA85, straight_frame }, { 0xAB0D, mine_frame }, { 0xAB95, homing_frame },
+    { 0xAC35, ricochet_frame }, { 0xACC7, bouncer_frame }, { 0xAD36, lob_frame },
+    { 0, 0 },
+};
+#endif

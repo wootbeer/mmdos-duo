@@ -63,8 +63,9 @@
 static inline int get_cf(void) { return cpu.flags & F_CF ? 1 : 0; }
 static inline void set_cf(int on) { if (on) cpu.flags |= F_CF; else cpu.flags &= ~F_CF; }
 static inline void set_zf(int on) { if (on) cpu.flags |= F_ZF; else cpu.flags &= ~F_ZF; }
-static inline void set_if(int on) { if (on) cpu.flags |= F_IF; else cpu.flags &= ~F_IF; }
 #endif
+/* the interrupt flag (cli, sti): the machine's state, which plain code keeps as the original */
+static inline void set_if(int on) { if (on) cpu.flags |= F_IF; else cpu.flags &= ~F_IF; }
 
 /* memory at seg:off; video memory goes through the EGA */
 static inline uint8_t M8(uint16_t s, uint16_t o) { return rb(LIN(s, o)); }
@@ -145,6 +146,22 @@ void lift_charge(const struct Lifted *l, int after);
 /* the same with a label before the call: a run taken up again from a safe point inside the call
    (game/resume.h) jumps to it, the charge before already made */
 #define CHARGED_AT(label, w, call) do { extern const struct Lifted *const lr_##w; lift_charge(lr_##w, 0); label: call; lift_charge(lr_##w, 1); } while (0)
+/* a call the rig makes through the machine (call_asm at the routine's address and the registers
+   around it: the verifier checks the routine there) and the client as plain C, charged the same:
+       VIA(call_asm(JOY_POLL), joy_poll, sys_joy_input());
+   The rig's side must take and leave nothing in registers that the code around reads */
+#if GAME_LIFT
+#define VIA(rig, w, call) rig
+#else
+#define VIA(rig, w, call) CHARGED(w, call)
+#endif
+/* the function the rig calls (leaving the original's registers too) or the client (plain):
+       m = VIA_REGS(obj_move_x_regs, obj_move_x)(o, step); */
+#if GAME_LIFT
+#define VIA_REGS(rig, plain) rig
+#else
+#define VIA_REGS(rig, plain) plain
+#endif
 /* the same by a routine's record (lift_at: a routine found by its address, as through a table) */
 #define CHARGED_BY(l, call) do { const struct Lifted *l_ = (l); lift_charge(l_, 0); call; lift_charge(l_, 1); } while (0)
 /* with what the engine's view of the game (engine/context.h) reads of the call: the register

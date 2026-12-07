@@ -72,22 +72,6 @@ void sh_mirror(uint16_t seg, uint16_t data, uint16_t cols, uint16_t rows, int un
     } while (--rows);
 }
 
-int sh_dos_free(uint16_t seg)
-{
-    ah = 0x49; es = seg;
-    dos_int(0x21);
-    return get_cf();
-}
-
-int sh_dos_alloc(uint16_t paras, uint16_t *seg)
-{
-    ah = 0x48; bx = paras;
-    dos_int(0x21);
-    if (get_cf()) return 0;
-    *seg = ax;
-    return 1;
-}
-
 void sh_driver_install(const uint16_t *slots, int n, const uint16_t *entries, int skip_zero)
 {
     for (int i = 0; i < n; i++)

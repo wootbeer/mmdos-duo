@@ -77,8 +77,10 @@ def strip(src):
     src = branches(src)
     if CLIENT:
         src = strip_call(src, 'REGS', '0')
+    src = re.sub(r'\bVIA_REGS\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)',
+                 lambda m: m.group(2 if CLIENT else 1), src)
     out, i = [], 0
-    for m in re.finditer(r'\bCHARGED(?:_AT)?\s*\(', src):
+    for m in re.finditer(r'\b(?:CHARGED(?:_AT|_BY|_ARG|_BY_ARG)?|DRV(?:_ARG|_GET)?|VIA)\s*\(', src):
         if m.start() < i:
             continue
         j, d = m.end(), 1

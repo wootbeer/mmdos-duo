@@ -100,6 +100,7 @@ enum {
 #define RAND_NEXT       0x5F0A
 
 /* flags as the x86 sets them (flags_logic: object.h) */
+#if GAME_REGS
 static inline void flags_cmp(uint16_t a, uint16_t b) { set_cf(a < b); set_zf(a == b); }
 /* all the arithmetic flags, for the one routine whose callers save them with pushf (spr_queue).
    w = 1 for a word, 0 for a byte; inc and dec keep cf. */
@@ -128,11 +129,17 @@ static inline void flags_add(uint32_t a, uint32_t b, int w)          /* add, inc
     flag_bit(F_AF, (a ^ b ^ r) & 0x10);
     flags_szp(r & m, w);
 }
+#endif
 
 
-/* the routines here */
+/* the routines here (the rig's) */
+#if GAME_LIFT
 void spr_flush(void);
 void spr_queue(void);
 void frame_end(void);
 void restart_camera(void);
+#endif
+/* their plain work (sprite_list.c) */
+void sprite_flush(void);
+void frame_finish(void);
 #endif

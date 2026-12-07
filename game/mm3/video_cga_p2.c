@@ -63,6 +63,7 @@ static void cga_sprite_put(uint16_t seg, uint16_t src, uint16_t at)
     } while (--rows);
 }
 
+#if GAME_LIFT
 /* what the blit leaves, from where it started on page: al the last byte written (and with the mask,
    ah its background and pixels), bx, cx, si, di, the flags */
 static void cga_blit_regs(uint16_t seg, uint16_t src, uint16_t at, int masked, uint16_t page)
@@ -103,6 +104,7 @@ static void cga_mirror_last(uint16_t data, uint16_t height, uint16_t span, uint1
     *b = (uint16_t)(row + 1 + span);
     while ((uint16_t)(*a + 2) <= (uint16_t)(*b - 2)) { *a += 2; *b -= 2; }
 }
+#endif /* GAME_LIFT */
 
 /* draw a sprite list entry on the draw page (or the screen, see cga_picture_show): cut at the
    left and right edges, its image mirrored in place when it faces the other way. (The time:
@@ -175,6 +177,7 @@ done:
     return r;
 }
 
+#if GAME_LIFT
 /* what drawing a sprite on page leaves (es0: es at the start), but for bx, si and ds, which
    it keeps */
 static void cga_entry_regs(const VideoSprite *r, const Mm3Sprite *q, uint16_t es0, uint16_t page)
@@ -209,6 +212,7 @@ void cga_draw_sprite(void)
     bx = sbx; si = ssi;
     flags_logic(scr()->vflags);
 }
+#endif /* GAME_LIFT */
 
 /* ---- the screen ---- */
 
@@ -228,6 +232,7 @@ static uint8_t cga_retraces_wait(uint16_t n)
     return v;
 }
 
+#if GAME_LIFT
 // @lift 7C28 near plain=cga_retraces_wait
 /* 5E1B: cx = how many; cx = 0, al = the last status; dx kept */
 void cga_wait_retraces(void)
@@ -236,6 +241,7 @@ void cga_wait_retraces(void)
     cx = 0;
     set_cf(0); set_zf(1);
 }
+#endif /* GAME_LIFT */
 
 /* where the shown part of the draw page starts */
 static uint16_t cga_show_from(void)
@@ -275,6 +281,7 @@ static uint16_t cga_page_show(void)
     return page;
 }
 
+#if GAME_LIFT
 // @lift 7C46 near timed plain=cga_page_show
 /* 5E1D: bx = the draw page. ds kept; al = the last status read */
 void cga_show_page(void)
@@ -288,6 +295,7 @@ void cga_show_page(void)
     cx = 0; dx = 1;
     flags_sub16(100 * CGA_SCREEN_ROW + CGA_BANK, CGA_BANK);
 }
+#endif /* GAME_LIFT */
 
 /* the animated tiles of the view on the draw page (unless Animation is off). (The time: the
    original's instructions, 7 a tile, 8 a row and 12) */
@@ -298,6 +306,7 @@ static void cga_tiles_animate(void)
     video_anim_view(scr()->cur.page, 0, CGA_VIEW_ROWS, 4, CGA_TILE_ROWS, 1);
 }
 
+#if GAME_LIFT
 // @lift 7CA2 near timed plain=cga_tiles_animate
 /* 5E1F: ds kept; bx = the last tile of the view; ax, dx as the tiles left them (ah from the
    map's segment, dx as it was, when none was drawn) */
@@ -318,6 +327,7 @@ void cga_animate_tiles(void)
     flags_add16(last, s->width);
     ds = sds;
 }
+#endif /* GAME_LIFT */
 
 /* where row line / 2 (even), tile column col is on the screen: rows of 54h less 2 a row, 50h a
    row pair */
@@ -338,6 +348,7 @@ static void cga_tile_put_shown(uint8_t tile, uint16_t line, uint16_t col)
     }
 }
 
+#if GAME_LIFT
 // @lift 7CE6 near plain=cga_tile_put_shown
 /* 5E23: ah = the tile, bx = row (row_offset index), cx = column. ds, bx, cx, si kept */
 void cga_draw_tile_shown(void)
@@ -349,6 +360,7 @@ void cga_draw_tile_shown(void)
     di = (uint16_t)(at + 8 * CGA_SCREEN_ROW);
     flags_sub16((uint16_t)(at + 7 * CGA_SCREEN_ROW + CGA_BANK + 4), CGA_BANK - CGA_SCREEN_ROW + 4);
 }
+#endif /* GAME_LIFT */
 
 /* an energy bar straight on the screen at row line / 2, column col: units of 32, from the
    bottom a lit row and a dark row (the colour is 3) */
@@ -370,6 +382,7 @@ static void cga_bar_put_shown(uint16_t line, uint16_t col, uint8_t units, uint8_
     }
 }
 
+#if GAME_LIFT
 // @lift 7D29 near plain=cga_bar_put_shown
 /* 5E25: bx = row, cx = column, dh = units (counted down by 32). bx kept */
 void cga_draw_bar_shown(void)
@@ -380,6 +393,7 @@ void cga_draw_bar_shown(void)
     di = (uint16_t)(at - 32 * CGA_SCREEN_ROW);
     flags_sub16((uint16_t)(di + CGA_SCREEN_ROW), CGA_SCREEN_ROW);
 }
+#endif /* GAME_LIFT */
 
 /* draw the sprite of a frame at (x, y) plus its offsets straight on the screen, opaque: on
    B800 with the screen's rows */
@@ -400,6 +414,7 @@ static VideoSprite cga_picture_show(uint16_t frame, uint16_t x, uint16_t y)
     return r;
 }
 
+#if GAME_LIFT
 // @lift 7D72 near plain=cga_picture_show
 /* 5E27: di = a frame, cx, dx = the position. ds, es, bx, si kept */
 void cga_draw_sprite_shown(void)
@@ -412,6 +427,7 @@ void cga_draw_sprite_shown(void)
     ds = sds; es = ses; bx = sbx; si = ssi;
     flags_logic(scr()->vflags);
 }
+#endif /* GAME_LIFT */
 
 /* fill the draw page (and its background copy) with colour 1 */
 static void cga_page_clear(void)
@@ -421,6 +437,7 @@ static void cga_page_clear(void)
     for (uint16_t at = 0; at < 2 * 0x20D0; at += 2) SET16(seg, at, 0x5555);
 }
 
+#if GAME_LIFT
 // @lift 7E03 near plain=cga_page_clear
 /* 5E21 */
 void cga_clear_page(void)
@@ -432,6 +449,7 @@ void cga_clear_page(void)
     di = 2 * 0x20D0;
     cx = 0;
 }
+#endif /* GAME_LIFT */
 
 /* back to the first pages, and all the tiles of the view on the draw page */
 static void cga_screen_draw(void)
@@ -444,6 +462,7 @@ static void cga_screen_draw(void)
         for (int c = 0; c < VIEW_COLS; c++) cga_tile_put(map_byte(map + c), s->cur.page, (uint16_t)(at + 4 * c));
 }
 
+#if GAME_LIFT
 // @lift 7E13 near plain=cga_screen_draw
 /* 5E29: ds kept */
 void cga_draw_screen(void)
@@ -461,6 +480,7 @@ void cga_draw_screen(void)
     cx = 0;
     flags_add16(last, s->width);
 }
+#endif /* GAME_LIFT */
 
 /* does nothing. The bytes after the original's ret (7E57-7E8C, never jumped to) are a disabled
    routine that copied 192 rows of the draw page to the screen. */
@@ -468,12 +488,14 @@ static void cga_spare_entry(void)
 {
 }
 
+#if GAME_LIFT
 // @lift 7E56 near plain=cga_spare_entry
 /* 5E2B */
 void cga_copy_page_disabled(void)
 {
     cga_spare_entry();
 }
+#endif /* GAME_LIFT */
 
 /* the blocks the CGA driver frees, in order */
 static const uint16_t cga_freed[] = {
@@ -488,6 +510,7 @@ static int cga_memory_free(void)
     return 1;
 }
 
+#if GAME_LIFT
 // @lift 7E8D near plain=cga_memory_free
 /* 5E2D: if DOS refuses, the game ends with an error */
 void cga_free_memory(void)
@@ -497,6 +520,7 @@ void cga_free_memory(void)
         jmp_far(game_dseg, EXIT_WITH_ERROR);
     }
 }
+#endif /* GAME_LIFT */
 
 const Mm3VideoDriver mm3_video_cga = {
     "CGA", mm3_cga_entries, cga_mode_setup, cga_memory_free, cga_row_put, cga_sprites_convert,
