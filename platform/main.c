@@ -1268,6 +1268,16 @@ static void handle_events(void)
                 break;
             }
             if (down && s == SDL_SCANCODE_F12) { if (!ev.key.repeat) toggle_settings(); break; }
+            /* Android's Back (SDL delivers it as AC_BACK and keeps it from the system): in the
+               settings a step back (a page, then closed), on the game list quit, in a game the
+               settings, as MENU does */
+            if (s == SDL_SCANCODE_AC_BACK) {
+                if (!down || ev.key.repeat) break;
+                if (smenu_is_open()) smenu_input(SMENU_CLOSE);
+                else if (!cur) quit = 1;
+                else toggle_settings();
+                break;
+            }
             if (smenu_is_open()) {
                 if (!down) break;
                 if (s == SDL_SCANCODE_UP) smenu_input(SMENU_UP);

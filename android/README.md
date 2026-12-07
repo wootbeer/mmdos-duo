@@ -33,5 +33,6 @@ hand (over USB, or with a file manager that can reach that folder) still works t
 
 On screen, the touch controls are labelled: arrows on the d-pad, JUMP, FIRE, ESC, ENTER and MENU.
 MENU (or Back on a gamepad) opens the settings (display, screen filters, colour, sound; see the
-main README), saved to `mmdos-duo.ini` in the app's own files. The picture is drawn with
+main README), saved to `mmdos-duo.ini` in the app's own files. The phone's Back button does the
+same in a game; in the settings it goes back a page, then closes them; on the game list it quits. The picture is drawn with
 OpenGL ES 2. To see the touch controls on the PC: `mmdos-duo mm3 --touch`.

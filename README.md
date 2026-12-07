@@ -61,7 +61,7 @@ game straight away.
 | Enter / Esc | Enter / Esc | Start / Y |
 | Game speed | F1 / F2 | |
 | Full screen | F11, Alt+Enter | |
-| Settings, and back to the game list | F12 | Back (Select) |
+| Settings, and back to the game list | F12 (Android: Back) | Back (Select) |
 | Save state / load state | F5 / F7 | right stick click / left stick click |
 | State slot (1 to 9) | F6 / F8 | |
 | Restart the stage | F3 | |
