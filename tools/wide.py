@@ -19,7 +19,7 @@ and loaded gives the same state trace from there, the same last picture and the 
 tail as the run not interrupted, and saving changes nothing.
 crash: every test script (tests/mm1_*, tests/mm3_*, the pokes too) with Wide on: each must run
 to its last frame (they desync from their inputs: that is expected), with nothing on stderr but
-SDL's notes.
+SDL's notes (and the DOS layer's note of a file not there, which mm3_loop_fatal asks for).
 """
 import argparse, concurrent.futures, glob, hashlib, os, shutil, subprocess, sys, tempfile
 
@@ -73,7 +73,9 @@ def trace(r, frm=-1):
 
 
 def noise(err):
-    return [l for l in err.splitlines() if l.strip() and not l.startswith('INFO:')]
+    """stderr but SDL's notes and the DOS layer's note of a file the game could not open (the game
+    handles it: mm3_loop_fatal pokes a stage's name to one that is not there)"""
+    return [l for l in err.splitlines() if l.strip() and not l.startswith(('INFO:', 'dos: cannot open'))]
 
 
 def main():
