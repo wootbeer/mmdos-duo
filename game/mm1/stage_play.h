@@ -167,6 +167,9 @@ enum { QS_FULL = SQ_FULL, QS_RIGHT = SQ_RIGHT, QS_LEFT = SQ_LEFT, QS_BELOW = SQ_
 typedef ShQueued Mm1Queued;
 void mm1_sprites_draw(void);
 Mm1Queued mm1_sprite_queue(uint16_t seg, const Mm1Obj *o, uint16_t frame, uint8_t mode);
+/* Widescreen "Wide": the view's extension each side for the tests of its edges, 0 the original
+   range (wide.c, game/shared/view.h) */
+int mm1_view_extra(void);
 void mm1_queue_regs(const Mm1Queued *r);
 void mm1_frame_end(void);
 void mm1_player_to_start(int refill);

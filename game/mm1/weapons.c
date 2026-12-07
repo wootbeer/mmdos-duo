@@ -310,14 +310,16 @@ void check_fire(void)
 /* ---- the shots ---- */
 
 /* off the screen, far from the player: more than 140h across or C8h up or down. The original
-   compares with the limits (from 0) in ax and bx: lo, hi get the last ones compared */
+   compares with the limits (from 0) in ax and bx: lo, hi get the last ones compared. Widescreen
+   "Wide": the view's extension further across */
 static int far_from_player(const Mm1Obj *s, uint16_t *lo, uint16_t *hi)
 {
     const Mm1Obj *p = mm1_player();
-    *lo = (uint16_t)(p->x - 0x140) & 0x8000 ? 0 : (uint16_t)(p->x - 0x140);
+    uint16_t across = (uint16_t)(0x140 + mm1_view_extra());
+    *lo = (uint16_t)(p->x - across) & 0x8000 ? 0 : (uint16_t)(p->x - across);
     *hi = p->x;
     if (*lo >= s->x) return 1;
-    *hi += 0x140;
+    *hi += across;
     if (*hi <= s->x) return 1;
     *lo = (uint16_t)(p->y - 0xC8) & 0x8000 ? 0 : (uint16_t)(p->y - 0xC8);
     *hi = p->y;

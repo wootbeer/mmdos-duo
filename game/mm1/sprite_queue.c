@@ -41,6 +41,7 @@ static const ShSpriteQueue mm1_queue = {
     .top = SPRQ_ONE, .top_used = SPRQ + offsetof(Mm1SpriteQueue, one_used),
     .view_rows = 0xD0,
     .screen = { PARA_DATA0, SCREEN_AT },
+    .view_extra = mm1_view_extra,
 };
 
 /* draw every queued sprite (list A, the single slot, list B) and empty the queue. The driver
