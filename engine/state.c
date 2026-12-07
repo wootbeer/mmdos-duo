@@ -5,12 +5,13 @@
 #include "run.h"
 #include "files.h"
 #include "../game/shared/vtap.h"
+#include "../game/shared/view.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define STATE_MAGIC "MMDUOST\x1A"
-#define STATE_VERSION 1
+#define STATE_VERSION 2              /* 2: Widescreen "Wide" (the view's extension) in the C state */
 
 /* ---------------- bytes ---------------- */
 typedef struct { uint8_t *p; size_t n, cap; int bad; } Buf;
@@ -108,6 +109,8 @@ void eng_rewind_tick(void);
 static EngState *restart;
 
 struct EngState { uint8_t *p; size_t n; uint64_t frame; };
+static int loaded_view_extra;
+int eng_state_view_extra(void) { return loaded_view_extra; }
 
 /* the open files: handle, mode, name */
 static void files_put(Buf *b)
@@ -141,9 +144,11 @@ static void take(int point)
     if (stage_mark) { stage_mark = 0; restart_pending = 1; }
 }
 
-/* the game at a safe point (on its stack): the first one of each display frame is kept */
+/* the game at a safe point (on its stack): the first one of each display frame is kept. Widescreen
+   "Wide" changes here (eng_set_view_extra), so the snapshot has the value the frame plays with */
 static void safe_point(int point)
 {
+    game_view_extra = eng_view_extra_want();
     if (snap.valid && snap.point && snap.frame == eng_clock_frame() && !stage_mark) return;
     take(point);
 }
@@ -173,6 +178,7 @@ void eng_state_start(void)
     eng_state_free(restart);
     restart = NULL;
     eng_rewind_clear();
+    game_view_extra = eng_view_extra_want();
     take(0);                            /* the EXE's entry */
     game_safe_point_hook = safe_point;
     game_event_hook = game_ev;
@@ -280,6 +286,7 @@ int eng_state_apply(const EngState *s)
     eng_image_snap_put(machine);
     Rd cr = { cs, cs + ncs, 0 };
     cstate_get(&cr);
+    loaded_view_extra = game_view_extra;
     char ovl[32];
     snprintf(ovl, sizeof ovl, "%s", lift_overlay_now());
     lift_overlay(ovl);                  /* that overlay's routines */
@@ -299,6 +306,8 @@ int eng_state_apply(const EngState *s)
             memcpy(&at, e, 8);
             if (at > eng_clock_frame()) break;
             if (e[8] == ENG_IN_KEY) eng_key(e[9]);
+            else if (e[8] == ENG_IN_POKE8 || e[8] == ENG_IN_POKE16)
+                eng_poke((uint16_t)(e[9] | e[10] << 8), (uint16_t)(e[11] | e[12] << 8), e[8] == ENG_IN_POKE16);
             else eng_joystick((int8_t)e[9], (int8_t)e[10], (int8_t)e[11], (int8_t)e[12]);
         }
         if (eng_clock_frame() >= frame) break;

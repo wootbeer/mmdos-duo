@@ -26,6 +26,7 @@ typedef struct EngSceneView {
     int filter_sprites, filter_tiles;   /* how each layer is scaled: ENG_UPSCALE_* (upscale.h) */
     double behind;      /* the high-refresh interpolation: 0 the frame now, toward 1 the one before
                            (the camera and the sprites between the two; eng_scene_latch) */
+    int hud_edge;       /* widescreen: the energy bars at the picture's edge (0: at their 4:3 place) */
 } EngSceneView;
 
 /* the game's map and camera limits, for the widescreen sides (GameModule.video, read only) */
@@ -35,6 +36,9 @@ typedef struct EngVideoOps {
     int (*map_tile)(int col, int row);
     /* the area the camera can show now, in map pixels [x0, x1) x [y0, y1); 0 if not known */
     int (*view_limits)(int *x0, int *y0, int *x1, int *y1);
+    /* Widescreen "Wide": the view's extension the game's tests take now (0: the original range,
+       also where Wide falls back), game/shared/view.h */
+    int (*view_extra)(void);
 } EngVideoOps;
 extern const EngVideoOps mm1_video_ops, mm3_video_ops;   /* game/mm1/context.c, game/mm3/context.c */
 

@@ -496,6 +496,14 @@ static void put_bar(int sx0, int sy0, int units, int colour, int w, int x0, int 
     }
 }
 
+/* HUD Edge: an energy bar at screen x moved out to the widescreen's edge on its side (the bars
+   are in the left half in both games); else where the game draws it */
+static int hud_x(const EngSceneView *v, int x)
+{
+    if (!v->hud_edge || v->wide <= 0) return x;
+    return x < SC_W / 2 ? x - v->wide : x + v->wide;
+}
+
 /* the scene into scr_idx: the page's pixel (ox, oy) at the screen's top left, and wide pixels
    each side */
 static void draw(const Shown *sh, const EngSceneView *v)
@@ -535,7 +543,7 @@ static void draw(const Shown *sh, const EngSceneView *v)
             int px = smooth ? o->mx - o->sx : o->x;
             put_sprite(s, o->flags, px - ox, o->y - oy, o->skip, o->rows, wide, cx0, cx1);
         } else if (o->kind == OV_BAR) {
-            put_bar(o->x - (sh->ox + S.pan), o->y - oy, o->units, o->colour, wide, x0, x1);
+            put_bar(hud_x(v, o->x - (sh->ox + S.pan)), o->y - oy, o->units, o->colour, wide, x0, x1);
         } else if (o->kind == OV_CULLED && wide) {
             const Spr *s = spr_find(o->key, 0);
             if (!s) continue;
@@ -811,10 +819,10 @@ static int hd_draw(const Shown *sh, int pan, const EngSceneView *v, const Held *
                          ov->skip * n, ov->rows * n, cx0, cx1, ov->flags & VT_F_MASK, NULL);
             } else {
                 hd_image(&o, im, rep, sp->w * n, sp->h * n, ov->flags & VT_F_MIRROR, HD_X(ov->mx - sh->sx) + rx,
-                         HD_Y(ov->my - sh->sy) + ry, 0, sp->h * n, 0, o.ow, 0, NULL);
+                         HD_Y(ov->my - sh->sy) + ry, 0, sp->h * n, 0, o.ow, ov->flags & VT_F_MASK, NULL);
             }
         } else if (ov->kind == OV_BAR) {
-            int bx0 = (ov->x - (sh->ox + pan) - x0) * n, by0 = (ov->y - sh->oy) * n;
+            int bx0 = (hud_x(v, ov->x - (sh->ox + pan)) - x0) * n, by0 = (ov->y - sh->oy) * n;
             for (int k = -1; k < 64; k++) {
                 int c = 0;
                 if (k >= 0 && !(k & 1)) c = ((uint8_t)(ov->units - (k / 2 + 1)) & 0x80) ? 0 : ov->colour;
