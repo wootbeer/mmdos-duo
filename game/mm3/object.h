@@ -87,7 +87,6 @@ static inline Mm3Frame *frame_at(uint16_t off) { return (Mm3Frame *)VPTR(off); }
 #define FRAME_SIZE      0x12
 
 /* ---- the map: a segment of its own (MAP_PARA), four tables by tile number, then the cells ---- */
-#define MAP_PARA        0x0D8A          /* paragraph, relative to the load segment */
 GAME_VIEW_BEGIN
 typedef struct GAME_VIEW Mm3Map {
     uint8_t breaks[256];        /* TILE_BREAKABLE, and how it breaks (0Ch) */

@@ -15,6 +15,7 @@
 #define MM3_VIDEO_H
 #include "mm3.h"
 #include "../resume.h"
+#include "../shared/shared.h"
 
 /* ---- the screen: 593C-597B ---- */
 GAME_VIEW_BEGIN
@@ -190,7 +191,7 @@ static inline Mm3SpriteImage *sprite_image(uint16_t seg, uint16_t off) { return 
 #define BIOS_ROWS       0x84
 
 /* the segment of the map and the tile attributes (a relocated constant in the original) */
-#define MAP_SEG         ((uint16_t)(game_dseg + 0x0D8A))
+#define MAP_SEG         ((uint16_t)(game_dseg + MAP_PARA))
 #define map_byte(i)     M8(MAP_SEG, (uint16_t)(i))
 /* a tile's attributes (Mm3Map.breaks): bits 0-1 a rate or a counter's number, ANIM_* */
 #define tile_attr(t)    map_byte(t)
@@ -263,17 +264,8 @@ int video_dos_alloc(uint16_t paras, uint16_t *seg);
 /* put a driver's routines in the game's table */
 void video_install(const uint16_t *entries);
 
-/* what drawing a sprite did, for the wrappers */
-typedef struct {
-    uint8_t drawn;              /* 0: all of it off the left edge */
-    uint8_t mirrored;           /* the image was mirrored first */
-    uint8_t masked;             /* drawn where the background lets it (not VF_NO_MASKING or VF_OPAQUE) */
-    uint16_t src;               /* the rows the blit started from */
-    uint16_t at;                /* drawn: where the blit started (EGA: with the page); not drawn:
-                                   the row's offset in the page */
-    uint16_t cut;               /* not drawn: the columns off the left edge */
-    uint16_t over;              /* drawn: its right end past the row (cols + column - row bytes) */
-} VideoSprite;
+/* what drawing a sprite did, for the wrappers (game/shared/shared.h; at: EGA with the page) */
+typedef ShDrawn VideoSprite;
 
 /* fill in the lists' entry for drawing straight on the screen (Mm3SpriteLists.shown): the
    sprite of a frame at its offsets from (x, y), opaque */
