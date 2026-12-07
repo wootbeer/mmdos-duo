@@ -455,10 +455,141 @@ static char *uncomment(char *v)
     return v;
 }
 
+
+/* ---------------- bindings: the settings menu's Controls page (menu.c) ---------------- */
+static const int pad_btn_default[PAD_N][3] = {
+    { SDL_CONTROLLER_BUTTON_DPAD_UP, -1, -1 }, { SDL_CONTROLLER_BUTTON_DPAD_DOWN, -1, -1 },
+    { SDL_CONTROLLER_BUTTON_DPAD_LEFT, -1, -1 }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, -1, -1 },
+    { SDL_CONTROLLER_BUTTON_A, -1, -1 }, { SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, -1 },
+    { SDL_CONTROLLER_BUTTON_START, -1, -1 }, { SDL_CONTROLLER_BUTTON_Y, -1, -1 },
+};
+static const char *const control_keys[PAD_N] = { "up", "down", "left", "right", "jump", "fire", "enter", "esc" };
+static int bind_wait = -1;              /* the control waiting for a key or button, -1 none */
+static int bind_dirty;                  /* [keys] and [pad] to be written by cfg_save */
+
+static void bind_back_check(void)
+{
+    pad_back_free = 1;
+    for (int c = 0; c < PAD_N; c++)
+        for (int n = 0; n < 3; n++) if (pad_btn[c][n] == SDL_CONTROLLER_BUTTON_BACK) pad_back_free = 0;
+}
+
+const char *bind_name(int c)
+{
+    static const char *const n[PAD_N] = { "Up", "Down", "Left", "Right", "Jump", "Fire", "Enter", "Esc" };
+    return c >= 0 && c < PAD_N ? n[c] : "";
+}
+
+/* what works a control now: its keys (the extra ones first), then its buttons */
+void bind_describe(int c, char *out, int n)
+{
+    int len = 0, keys = 0, btns = 0;
+    out[0] = 0;
+    if (c < 0 || c >= PAD_N) return;
+    for (int pass = 0; pass < 2; pass++)
+        for (int s = 1; s < SDL_NUM_SCANCODES && keys < 2; s++) {
+            if ((pass == 0) != (key_map[s] != 0)) continue;
+            if ((key_map[s] ? key_map[s] : pc_scancode((SDL_Scancode)s)) != pad_key[c]) continue;
+            if (!key_map[s] && (s == SDL_SCANCODE_KP_ENTER || (s >= SDL_SCANCODE_KP_1 && s <= SDL_SCANCODE_KP_8))) continue;
+            len += snprintf(out + len, n - len, "%s%s", keys++ ? "," : "", SDL_GetScancodeName((SDL_Scancode)s));
+            if (len >= n) return;
+        }
+    len += snprintf(out + len, n - len, "%s", keys ? " / " : "- / ");
+    for (int k = 0; k < 3 && len < n; k++)
+        if (pad_btn[c][k] >= 0) {
+            const char *b = SDL_GameControllerGetStringForButton((SDL_GameControllerButton)pad_btn[c][k]);
+            len += snprintf(out + len, n - len, "%s%s", btns++ ? "," : "", b ? b : "?");
+        }
+    if (!btns && len < n) snprintf(out + len, n - len, "-");
+}
+
+/* held right now on the keyboard or the gamepad (the Controls page shows it, to try them) */
+int bind_held(int c)
+{
+    if (c < 0 || c >= PAD_N) return 0;
+    const Uint8 *now = SDL_GetKeyboardState(NULL);
+    for (int s = 1; s < SDL_NUM_SCANCODES; s++)
+        if (now[s] && (key_map[s] ? key_map[s] : pc_scancode((SDL_Scancode)s)) == pad_key[c]) return 1;
+    if (!pad) return 0;
+    if (pad_pressed(c)) return 1;
+    int x = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX);
+    int y = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
+    return (c == PAD_UP && y < -12000) || (c == PAD_DOWN && y > 12000) ||
+           (c == PAD_LEFT && x < -12000) || (c == PAD_RIGHT && x > 12000);
+}
+
+/* the gamepad in use (the first SDL knows as one), or "none" */
+const char *bind_pad_name(void)
+{
+    const char *n = pad ? SDL_GameControllerName(pad) : NULL;
+    return pad ? (n ? n : "(no name)") : "none";
+}
+
+void bind_start(int c) { bind_wait = c >= 0 && c < PAD_N ? c : -1; }
+int bind_waiting(void) { return bind_wait; }
+int bind_unsaved(void) { return bind_dirty; }
+
+/* the key pressed works the control waiting: its one extra key (the game's own key stays) */
+static void bind_key(SDL_Scancode s)
+{
+    int c = bind_wait;
+    bind_wait = -1;
+    if (c < 0 || s <= 0 || s >= SDL_NUM_SCANCODES) return;
+    for (int k = 0; k < SDL_NUM_SCANCODES; k++) if (key_map[k] == pad_key[c]) key_map[k] = 0;
+    key_map[s] = pc_scancode(s) == pad_key[c] ? 0 : pad_key[c];
+    bind_dirty = 1;
+}
+
+/* the button pressed works the control waiting, and no other control */
+static void bind_button(int b)
+{
+    int c = bind_wait;
+    bind_wait = -1;
+    if (c < 0 || b < 0) return;
+    for (int o = 0; o < PAD_N; o++)
+        for (int k = 0; k < 3; k++) if (pad_btn[o][k] == b) pad_btn[o][k] = -1;
+    pad_btn[c][0] = b; pad_btn[c][1] = pad_btn[c][2] = -1;
+    bind_back_check();
+    bind_dirty = 1;
+}
+
+/* the control's extra key gone (the game's own key stays) */
+void bind_clear_key(int c)
+{
+    if (c < 0 || c >= PAD_N) return;
+    for (int k = 0; k < SDL_NUM_SCANCODES; k++) if (key_map[k] == pad_key[c]) { key_map[k] = 0; bind_dirty = 1; }
+}
+
+void bind_reset(void)
+{
+    memset(key_map, 0, sizeof key_map);
+    memcpy(pad_btn, pad_btn_default, sizeof pad_btn);
+    bind_back_check();
+    bind_wait = -1;
+    bind_dirty = 1;
+}
+
+/* the bindings as [keys] (pads = 0) or [pad] lines */
+static void bind_write(FILE *o, int pads)
+{
+    for (int c = 0; c < PAD_N; c++) {
+        if (!pads) {
+            for (int s = 1; s < SDL_NUM_SCANCODES; s++)
+                if (key_map[s] == pad_key[c]) fprintf(o, "%s = %s\n", control_keys[c], SDL_GetScancodeName((SDL_Scancode)s));
+            continue;
+        }
+        char v[64] = "";
+        for (int k = 0; k < 3; k++) {
+            const char *b = pad_btn[c][k] >= 0 ? SDL_GameControllerGetStringForButton((SDL_GameControllerButton)pad_btn[c][k]) : NULL;
+            if (b) snprintf(v + strlen(v), sizeof v - strlen(v), "%s%s", v[0] ? ", " : "", b);
+        }
+        fprintf(o, "%s = %s\n", control_keys[c], v[0] ? v : "none");
+    }
+}
+
 static int control_index(const char *name)
 {
-    static const char *n[PAD_N] = { "up", "down", "left", "right", "jump", "fire", "enter", "esc" };
-    for (int i = 0; i < PAD_N; i++) if (!SDL_strcasecmp(n[i], name)) return i;
+    for (int i = 0; i < PAD_N; i++) if (!SDL_strcasecmp(control_keys[i], name)) return i;
     return -1;
 }
 
@@ -510,6 +641,7 @@ static void config_load(void)
         } else if (!SDL_strcasecmp(sect, "pad")) {
             int c = control_index(k), n = 0;
             if (c < 0) continue;
+            if (!SDL_strcasecmp(v, "none")) { pad_btn[c][0] = pad_btn[c][1] = pad_btn[c][2] = -1; continue; }
             for (char *tok = strtok(v, ", "); tok && n < 3; tok = strtok(NULL, ", ")) {
                 SDL_GameControllerButton b = SDL_GameControllerGetButtonFromString(tok);
                 if (b != SDL_CONTROLLER_BUTTON_INVALID) pad_btn[c][n++] = b;
@@ -583,8 +715,7 @@ static void config_load(void)
         }
     }
     fclose(f);
-    for (int c = 0; c < PAD_N; c++)
-        for (int n = 0; n < 3; n++) if (pad_btn[c][n] == SDL_CONTROLLER_BUTTON_BACK) pad_back_free = 0;
+    bind_back_check();
 }
 
 /* the settings menu's keys, as they go in the ini */
@@ -686,12 +817,20 @@ void cfg_save(void)
     }
     FILE *o = fopen(cfg_path, "w");
     if (!o) { SDL_Log("cannot write %s", cfg_path); return; }
+    int bind_done = 0;
     for (int i = 0; i < nl; i++) {
         char buf[256];
         memcpy(buf, lines[i], sizeof buf);
         char *t = trim(buf);
         char *eq = *t != '#' && *t != ';' && *t != '[' ? strchr(t, '=') : NULL;
         int replaced = 0;
+        int bsect = !SDL_strcasecmp(line_sect[i], "keys") ? 1 : !SDL_strcasecmp(line_sect[i], "pad") ? 2 : 0;
+        if (bind_dirty && bsect) {      /* the bindings are written whole, after the header */
+            if (eq) continue;
+            fputs(lines[i], o);
+            if (*t == '[' && !(bind_done & bsect)) { bind_write(o, bsect == 2); bind_done |= bsect; }
+            continue;
+        }
         if (eq) {
             *eq = 0;
             char *key = trim(t);
@@ -706,6 +845,11 @@ void cfg_save(void)
         if (ins_after[i])               /* the section's missing keys after its last setting */
             for (int k = 0; k < nk; k++)
                 if (!keys[k].done && !SDL_strcasecmp(keys[k].sect, line_sect[i])) { fprintf(o, "%s = %s\n", keys[k].key, keys[k].val); keys[k].done = 1; }
+    }
+    if (bind_dirty) {
+        if (!(bind_done & 1)) { fprintf(o, "\n[keys]\n"); bind_write(o, 0); }
+        if (!(bind_done & 2)) { fprintf(o, "\n[pad]\n"); bind_write(o, 1); }
+        bind_dirty = 0;
     }
     /* sections that were not there */
     for (int k = 0; k < nk; k++) {
@@ -1239,6 +1383,7 @@ static void handle_events(void)
             break;
         case SDL_CONTROLLERBUTTONDOWN: {
             int b = ev.cbutton.button;
+            if (bind_wait >= 0) { bind_button(b); break; }     /* the Controls page waits for one */
             if (smenu_is_open()) {
                 if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) smenu_input(SMENU_UP);
                 if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) smenu_input(SMENU_DOWN);
@@ -1263,6 +1408,12 @@ static void handle_events(void)
         case SDL_KEYDOWN: case SDL_KEYUP: {
             SDL_Scancode s = ev.key.keysym.scancode;
             int down = ev.type == SDL_KEYDOWN;
+            if (bind_wait >= 0) {       /* the Controls page waits for a key: Esc, F12 or Back cancel */
+                if (!down || ev.key.repeat) break;
+                if (s == SDL_SCANCODE_ESCAPE || s == SDL_SCANCODE_F12 || s == SDL_SCANCODE_AC_BACK) bind_wait = -1;
+                else bind_key(s);
+                break;
+            }
             if (down && (s == SDL_SCANCODE_F11 || (s == SDL_SCANCODE_RETURN && (ev.key.keysym.mod & KMOD_ALT)))) {
                 if (!ev.key.repeat) set_fullscreen(!cfg_now.fullscreen);
                 break;

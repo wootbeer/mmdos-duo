@@ -72,7 +72,11 @@ over the game. Android: see [android/README.md](android/README.md); CI builds th
 
 The keyboard and the gamepad also work the PC joystick, so the games' own "Joystick ON" setting
 plays the same (then fire, not Enter, picks a stage). Extra keys and gamepad buttons can be set
-in `mmdos-duo.ini`, see [platform/mmdos-duo.ini.example](platform/mmdos-duo.ini.example).
+in the settings, on the Controls page: pick a control, press Enter (or A), then the key or button
+for it (Esc cancels); Left takes the extra key away again, and the game's own key always works.
+Each control shows "held" while it is pressed, and the page names the gamepad in use, so the
+controls can be tried there. They are saved in `mmdos-duo.ini` ([keys] and [pad], see
+[platform/mmdos-duo.ini.example](platform/mmdos-duo.ini.example)).
 
 ### Settings
 
