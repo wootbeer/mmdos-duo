@@ -118,6 +118,10 @@ extern char ovl_name[9];                /* the overlay loaded now ("SONIC") */
 void ovl_loaded(void);
 /* run the overlay's routine at off (the routine pointers it keeps in variables and tables) */
 void ovl_call(uint16_t off);
+/* each overlay's routines by their offset, at the end of its file (ovl_call, the entries) */
+typedef struct { uint16_t off; void (*fn)(void); } OvlRoutine;
+extern const OvlRoutine ovl_secur_routines[], ovl_sonic_routines[], ovl_volt_routines[],
+                        ovl_dyna_routines[], ovl_wily_routines[];
 uint16_t rol16(uint16_t v, int n);
 /* an overlay's random seed, next drop slot, items (those up to items_dropped are drop slots)
    and the screen state the game passes to its enemies */
@@ -265,10 +269,12 @@ int ovl_hit_sonic_kills_obj(Mm1Obj *o, OvlHit h);
 #define OVL_DATA        0x12
 #define OVL_DRAW_BAR    0x1A
 #define OVL_DRAW_TILE   0x1E
+#if GAME_REGS
 /* flags as the last instruction left them */
 static inline void flags_zc(int z, int c) { set_zf(z); set_cf(c); }
 static inline void flags_cmp(uint16_t a, uint16_t b) { set_zf(a == b); set_cf(a < b); }
 static inline void flags_add(uint16_t a, uint16_t b) { set_zf((uint16_t)(a + b) == 0); set_cf((uint32_t)a + b > 0xFFFF); }
+#endif
 /* the parity flag of a byte result: set if an even number of bits is set */
 static inline int parity_even(uint8_t v) { v ^= v >> 4; v ^= v >> 2; v ^= v >> 1; return !(v & 1); }
 void ovl_rand(uint16_t seed);           /* ovl_rand_next: ax, and the flags of its add */

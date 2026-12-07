@@ -9,6 +9,7 @@
  * flags the original leaves. The game reaches the entry points (start_position, can_break,
  * touch, enemies, and the events and no_transition as the screen transition); the events' ends
  * and the restarts are reached through EVENT_END and RESTART; the rest only this file's C calls. */
+#define GAME_MACHINE                    /* register code in both builds (overlay.h) */
 #include "overlay.h"
 
 /* the overlay's objects */
@@ -1154,3 +1155,23 @@ void sonic_start_position(void)
     bx = 6;
     flags_zc(0, 0);
 }
+
+/* ---- the routines by their offset (ovl_call, the entries: overlay_common.c) ---- */
+const OvlRoutine ovl_sonic_routines[] = {
+    { 0x07F7, sonic_rand }, { 0x0809, sonic_can_break }, { 0x0837, sonic_touch },
+    { 0x0865, sonic_no_transition }, { 0x0868, sonic_nothing }, { 0x0869, sonic_first_event },
+    { 0x09A3, sonic_end_first }, { 0x09F5, sonic_second_event }, { 0x0A93, sonic_end_second },
+    { 0x0AD5, sonic_third_event }, { 0x0C19, sonic_hopper_a }, { 0x0C6D, sonic_hopper_b },
+    { 0x0CC1, sonic_hopper_c }, { 0x0D15, sonic_close_ladder }, { 0x0D37, sonic_end_third },
+    { 0x0DDD, sonic_fourth_event }, { 0x101E, sonic_end_fourth }, { 0x107C, sonic_fifth_event },
+    { 0x12AB, sonic_end_fifth }, { 0x12E2, sonic_flash_event }, { 0x1346, sonic_end_flash },
+    { 0x1354, sonic_gate }, { 0x143A, sonic_gate_nothing }, { 0x143B, sonic_boss_gate },
+    { 0x1584, sonic_end_boss }, { 0x158B, sonic_flash_tiles }, { 0x1657, sonic_drop_item },
+    { 0x16B7, sonic_collide }, { 0x16DD, sonic_spawners }, { 0x1818, sonic_hoppers },
+    { 0x1912, sonic_walkers }, { 0x1A19, sonic_swoopers }, { 0x1B0F, sonic_chasers },
+    { 0x1C38, sonic_big_walker }, { 0x1D23, sonic_boss }, { 0x1F2B, sonic_update_items },
+    { 0x1FC7, sonic_enemies }, { 0x1FF4, sonic_restart_start }, { 0x2007, sonic_restart_fourth },
+    { 0x201F, sonic_restart_fifth }, { 0x2037, sonic_restart_gate },
+    { 0x204A, sonic_start_position },
+    { 0, 0 },
+};

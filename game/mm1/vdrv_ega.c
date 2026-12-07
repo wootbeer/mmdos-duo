@@ -86,6 +86,7 @@ static void ega_row_load(void)
     load_ptr += ROW;
 }
 
+#if GAME_LIFT
 // @lift 195D near plain=ega_row_load
 void ega_load_row(void)
 {
@@ -95,6 +96,7 @@ void ega_load_row(void)
     es = VSEG_EGA; dx = EGA_SEQ; ax = 0x0F00 | SEQ_MAP_MASK; cx = 0;
     flags_add16(at, ROW);
 }
+#endif /* GAME_LIFT */
 
 /* a sprite just loaded at seg:load_ptr (rows of units: mask and 4 planes, 5 bytes each): add
    the copy shifted 4 pixels right after it (a unit wider a row, and its byte for the mirrored
@@ -125,6 +127,7 @@ static void ega_sprite_prep(uint16_t seg)
     load_ptr = dst;
 }
 
+#if GAME_LIFT
 // @lift 19BC near timed plain=ega_sprite_prep
 /* ds = the sprite's segment; si, di kept; ax, bl the last byte as shifted, dx the bytes a row */
 void ega_prep_sprite(void)
@@ -137,6 +140,7 @@ void ega_prep_sprite(void)
     cx = 0; dx = (uint16_t)(cols * 5);
     flags_sub16((uint16_t)(p + rows * cols * 5 + 5), 5);
 }
+#endif /* GAME_LIFT */
 
 /* a tile (16x16, rows of 4 planes x 2 bytes in file_buf) into video memory at A000:67F0 + at;
    returns where the next one goes */
@@ -165,6 +169,7 @@ static uint16_t ega_tile_load(uint16_t at)
     return (uint16_t)(at + TILE_BYTES);
 }
 
+#if GAME_LIFT
 // @lift 1A2F near plain=ega_tile_load
 /* di = where; moves on 32 */
 void ega_load_tile(void)
@@ -174,6 +179,7 @@ void ega_load_tile(void)
     es = VSEG_EGA_TILES; dx = EGA_SEQ; ax = 0x0F00 | SEQ_MAP_MASK; cx = 0;
     flags_add16(file_buf + 0x80, 6);
 }
+#endif /* GAME_LIFT */
 
 /* a tile's mask (32 bytes in file_buf) to the data segment at 67F0 + at; the next one's at */
 static uint16_t ega_mask_load(uint16_t at)
@@ -187,6 +193,7 @@ static uint16_t ega_mask_load(uint16_t at)
     return (uint16_t)(at + TILE_BYTES);
 }
 
+#if GAME_LIFT
 // @lift 1A92 near plain=ega_mask_load
 /* di = where; moves on 32 */
 void ega_load_mask(void)
@@ -196,6 +203,7 @@ void ega_load_mask(void)
     ax = DATA_SEG; es = ax; cx = 0;
     flags_sub16((uint16_t)(di + ega_tile_masks), ega_tile_masks);
 }
+#endif /* GAME_LIFT */
 
 /* ---- tiles ---- */
 
@@ -220,6 +228,14 @@ static uint8_t ega_tile_draw(uint8_t tile, uint16_t at)
     return v;
 }
 
+/* the same, as the driver's table has it (the page is in video memory) */
+static void ega_tile_put(uint16_t seg, uint8_t tile, uint16_t at)
+{
+    (void)seg;
+    ega_tile_draw(tile, at);
+}
+
+#if GAME_LIFT
 /* what ega_tile_draw leaves: the registers after tile at at (cx kept, in dx too) */
 static void ega_tile_regs(uint8_t tile, uint16_t at)
 {
@@ -242,6 +258,7 @@ void mm1_ega_draw_tile(void)
     al = ega_tile_draw(tile, at);
     ega_tile_regs(tile, at);
 }
+#endif /* GAME_LIFT */
 
 /* the page offset of map column col, row row in the back page */
 static uint16_t ega_map_at(uint16_t col, uint16_t row)
@@ -259,6 +276,7 @@ static void ega_map_tile_draw(uint8_t tile, uint16_t col, uint16_t row)
     vid_reg(EGA_GC, GC_MODE, 0);
 }
 
+#if GAME_LIFT
 // @lift 1AEF far plain=ega_map_tile_draw
 /* ah = the tile, di = map column, bx = row */
 void ega_map_tile(void)
@@ -272,6 +290,7 @@ void ega_map_tile(void)
     ega_tile_regs(tile, at);
     dx = EGA_GC; ax = GC_MODE;
 }
+#endif /* GAME_LIFT */
 
 /* ---- scrolling ---- */
 
@@ -311,6 +330,7 @@ static void ega_scroll_by(int16_t right, int16_t down)
     vid_reg(EGA_GC, GC_MODE, 0);
 }
 
+#if GAME_LIFT
 // @lift 1B2C near timed plain=ega_scroll_by
 /* bx = pixels right, cx = down; ds, es, si, di kept; bx = the map position after the column
    drawn (zf, cf from its last step), or at the map position */
@@ -331,6 +351,7 @@ void mm1_ega_scroll(void)
     cx = (s->edges & 0x0F) || !(s->vflags & VF_NO_MASKING) ? 0 : s->copy_count;
     dx = EGA_GC; ax = GC_MODE;
 }
+#endif /* GAME_LIFT */
 
 /* ---- energy bars ---- */
 
@@ -367,6 +388,7 @@ static void ega_bar_draw(uint16_t x, uint8_t filled, uint8_t colour)
     vid_reg(EGA_GC, GC_ENABLE_SR, 0);
 }
 
+#if GAME_LIFT
 // @lift 1C71 far plain=ega_bar_draw
 /* di = x byte, ch = units filled, cl = colour; ds, es, si, di kept; bx = the bit masks */
 void ega_bar(void)
@@ -379,6 +401,7 @@ void ega_bar(void)
     ax = GC_ENABLE_SR; dx = EGA_GC;
     set_cf((uint16_t)(at - ROW - 31 * 2 * ROW - ROW) < ROW); set_zf(1);
 }
+#endif /* GAME_LIFT */
 
 /* ---- sprites ---- */
 
@@ -415,6 +438,7 @@ static void ega_sprite_blit(uint16_t seg, uint16_t src, uint16_t at)
     vid_reg(EGA_SEQ, SEQ_MAP_MASK, 0x0F);
 }
 
+#if GAME_LIFT
 /* what the blit leaves, from where it started */
 static void ega_blit_regs(uint16_t src, uint16_t at)
 {
@@ -437,6 +461,7 @@ void mm1_ega_blit_sprite(void)
     ega_sprite_blit(ds, src, at);
     ega_blit_regs(src, at);
 }
+#endif /* GAME_LIFT */
 
 /* draw sprite queue entry q: picks the copy shifted 4 pixels if needed, clips it to the screen's
    left and right, mirrors the data in place if it faces the wrong way, and blits it.
@@ -501,6 +526,7 @@ done:
     return r;
 }
 
+#if GAME_LIFT
 // @lift 1D0D near timed plain=ega_sprite_draw
 /* bx = the queue entry (code segment), kept. Leaves ds = di = data segment, zf if no
    flags are left */
@@ -517,6 +543,7 @@ void ega_sprite(void)
     bx = sbx;
     set_cf(0); set_zf(scr()->vflags == 0);
 }
+#endif /* GAME_LIFT */
 
 /* ---- the screen ---- */
 
@@ -554,6 +581,7 @@ static uint16_t ega_page_show(void)
     return ega_next_page(s->back.mem);
 }
 
+#if GAME_LIFT
 // @lift 1E3A near plain=ega_page_show
 /* returns bx = the other page */
 void ega_show(void)
@@ -568,6 +596,7 @@ void ega_show(void)
     ax = (uint16_t)((start & 0xFF) << 8 | cl);
     flags_sub16((uint16_t)(s->back.mem + PAGE_SIZE), PAGE_THIRD);
 }
+#endif /* GAME_LIFT */
 
 /* draw the animated tiles in view */
 static void ega_anim_draw(void)
@@ -577,6 +606,7 @@ static void ega_anim_draw(void)
     vid_reg(EGA_GC, GC_MODE, 0);
 }
 
+#if GAME_LIFT
 // @lift 1E97 near plain=ega_anim_draw
 /* ds, si, di kept; bl = the last tile in view */
 void ega_anim_tiles(void)
@@ -591,6 +621,7 @@ void ega_anim_tiles(void)
     flags_add16(last, s->width);
     si = ssi; di = sdi; ds = sds;
 }
+#endif /* GAME_LIFT */
 
 /* the start of the back page as the screen routines see it (the page after the one drawn) */
 static uint16_t ega_other_page(void)
@@ -615,6 +646,7 @@ static void ega_screen_tile_put(uint8_t tile, uint16_t line, uint16_t col)
     vid_reg(EGA_GC, GC_MODE, 0);
 }
 
+#if GAME_LIFT
 // @lift 1EE7 near plain=ega_screen_tile_put
 /* ah = the tile, bx = screen row (row_ofs index), cx = tile column; di is left after it */
 void ega_screen_tile(void)
@@ -625,6 +657,7 @@ void ega_screen_tile(void)
     flags_add16((uint16_t)(at + 15 * ROW + 1), ROW - 1);
     ax = GC_MODE; dx = EGA_GC;
 }
+#endif /* GAME_LIFT */
 
 /* an energy bar straight onto the screen page at screen row line / 2, column col: filled of
    32 units in colour */
@@ -649,6 +682,7 @@ static void ega_screen_bar_put(uint16_t line, uint16_t col, uint8_t filled, uint
     vid_reg(EGA_GC, GC_ENABLE_SR, 0);
 }
 
+#if GAME_LIFT
 // @lift 1F3F near plain=ega_screen_bar_put
 /* bx = screen row, cx = column, dh = units filled, dl = colour; di is left after it */
 void ega_screen_bar(void)
@@ -659,6 +693,7 @@ void ega_screen_bar(void)
     flags_sub16((uint16_t)(di + ROW), ROW);
     ax = GC_ENABLE_SR; dx = EGA_GC;
 }
+#endif /* GAME_LIFT */
 
 /* back to the first pages, and draw the whole view into the one shown */
 static void ega_view_redraw(void)
@@ -673,6 +708,7 @@ static void ega_view_redraw(void)
     vid_reg(EGA_GC, GC_MODE, 0);
 }
 
+#if GAME_LIFT
 // @lift 1FC8 near plain=ega_view_redraw
 void ega_redraw(void)
 {
@@ -686,6 +722,7 @@ void ega_redraw(void)
     cx = 0; ax = GC_MODE; dx = EGA_GC;
     flags_add16(last, s->width);
 }
+#endif /* GAME_LIFT */
 
 /* clear the screen to colour 9 and show the first page from its start */
 static void ega_screen_clear(void)
@@ -702,6 +739,7 @@ static void ega_screen_clear(void)
     vid_reg(EGA_GC, GC_ENABLE_SR, 0);
 }
 
+#if GAME_LIFT
 // @lift 2012 near plain=ega_screen_clear
 void ega_clear(void)
 {
@@ -710,17 +748,20 @@ void ega_clear(void)
     bx = PAGE_FIRST; ax = GC_ENABLE_SR; dx = EGA_GC;
     set_cf(0); set_zf(1);
 }
+#endif /* GAME_LIFT */
 
 /* nothing to copy to the screen: the page is the screen */
 static void ega_page_present(void)
 {
 }
 
+#if GAME_LIFT
 // @lift 2078 near plain=ega_page_present
 void ega_present(void)
 {
     ega_page_present();
 }
+#endif /* GAME_LIFT */
 
 /* nothing to free */
 static int ega_buffers_free(void)
@@ -728,12 +769,14 @@ static int ega_buffers_free(void)
     return 1;
 }
 
+#if GAME_LIFT
 // @lift 2079 near plain=ega_buffers_free
 /* cf clear */
 void ega_free(void)
 {
     set_cf(!ega_buffers_free());
 }
+#endif /* GAME_LIFT */
 
 /* the mirror table: each byte's 8 pixels in the other order */
 static void ega_flip_table(void)
@@ -750,20 +793,13 @@ static const uint16_t ega_entries[VDRV_ENTRIES] = {
     0x1E3A, 0x1E97, 0x1EE7, 0x1F3F, 0x1FC8, 0x2012, 0x2078, 0x2079,
 };
 
-/* the BIOS's video service: ax, and es:dx */
-static void bios_video(uint16_t fn, uint16_t seg, uint16_t off)
-{
-    ax = fn; es = seg; dx = off;
-    dos_int(0x10);
-}
-
 /* set up EGA: mode 0Dh, the palette, 42-byte rows, the vertical display end (BFh, 7Fh on a
    VGA), the row offsets, the mirror table and the driver's table */
 static int ega_mode_init(void)
 {
     Mm1Screen *s = scr();
-    ax = 0x000D; dos_int(0x10);
-    bios_video(0x1002, game_dseg, ega_palette);
+    sh_bios_mode(0x0D);
+    sh_bios_palette(game_dseg, ega_palette);
     set_if(0);
     SET8(BIOS_SEG, BIOS_COLUMNS, ROW);
     SET16(BIOS_SEG, BIOS_PAGE_SIZE, (uint16_t)(M8(BIOS_SEG, BIOS_ROWS) * ROW));
@@ -780,6 +816,7 @@ static int ega_mode_init(void)
     return 1;
 }
 
+#if GAME_LIFT
 // @lift 207B near plain=ega_mode_init
 /* cf clear */
 void mm1_ega_init(void)
@@ -791,10 +828,11 @@ void mm1_ega_init(void)
     ax = 0x2079; bx = 0x100; cx = 0;
     set_cf(0); set_zf(1);                           /* zf from the last inc ah */
 }
+#endif /* GAME_LIFT */
 
 const Mm1VideoDriver mm1_vdrv_ega = {
     "EGA", ega_entries, ega_mode_init, ega_buffers_free, ega_row_load, ega_sprite_prep,
     ega_tile_load, ega_mask_load, ega_map_tile_draw, ega_scroll_by, ega_bar_draw, ega_sprite_draw,
     ega_page_show, ega_anim_draw, ega_screen_tile_put, ega_screen_bar_put, ega_view_redraw,
-    ega_screen_clear, ega_page_present,
+    ega_screen_clear, ega_page_present, ega_tile_put,
 };

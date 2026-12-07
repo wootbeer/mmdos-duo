@@ -10,6 +10,7 @@
  * flags the original leaves. The game reaches the entry points (start_position, can_break,
  * touch, enemies, and the events and no_transition as the screen transition), the events' ends
  * through EVENT_END and the restarts through RESTART; the rest only this file's C calls. */
+#define GAME_MACHINE                    /* register code in both builds (overlay.h) */
 #include "overlay.h"
 
 /* the overlay's objects */
@@ -1190,3 +1191,24 @@ void volt_start_position(void)
     bx = 4;
     flags_zc(0, 0);
 }
+
+/* ---- the routines by their offset (ovl_call, the entries: overlay_common.c) ---- */
+const OvlRoutine ovl_volt_routines[] = {
+    { 0x0C16, volt_rand }, { 0x0C28, volt_can_break }, { 0x0C56, volt_touch },
+    { 0x0C84, volt_no_transition }, { 0x0C87, volt_nothing }, { 0x0C88, volt_first_event },
+    { 0x0EBF, volt_end_first }, { 0x0EFC, volt_swingers_event }, { 0x10A8, volt_end_swingers },
+    { 0x10E6, volt_runner_event }, { 0x1196, volt_end_runner }, { 0x11A4, volt_dropper_a },
+    { 0x11F6, volt_dropper_b }, { 0x123C, volt_dropper_c }, { 0x1282, volt_dropper_d },
+    { 0x12C8, volt_end_droppers }, { 0x12E1, volt_swingers_low_event }, { 0x13EB, volt_dropper_e },
+    { 0x1431, volt_dropper_f }, { 0x1477, volt_end_swingers_low }, { 0x14B1, volt_flash_event },
+    { 0x14E0, volt_end_flash }, { 0x14E8, volt_lower_event }, { 0x172B, volt_end_lower },
+    { 0x1762, volt_gate }, { 0x1837, volt_gate_nothing }, { 0x1838, volt_boss_gate },
+    { 0x19A9, volt_end_boss }, { 0x19B0, volt_flash_tiles }, { 0x1A7C, volt_drop_item },
+    { 0x1ADC, volt_collide }, { 0x1B02, volt_flier }, { 0x1BF3, volt_walkers },
+    { 0x1CC0, volt_runner }, { 0x1EEA, volt_hoppers }, { 0x1FE4, volt_swingers },
+    { 0x20AF, volt_sparks }, { 0x2168, volt_droppers }, { 0x2204, volt_boss },
+    { 0x24F9, volt_update_items }, { 0x2595, volt_enemies }, { 0x25C5, volt_restart_start },
+    { 0x25DD, volt_restart_runner }, { 0x25FA, volt_restart_lower }, { 0x2612, volt_restart_gate },
+    { 0x2625, volt_start_position },
+    { 0, 0 },
+};

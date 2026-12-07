@@ -5,7 +5,10 @@
  *
  * Plain C (docs/CONVERTING.md): the routines the screens call are plain functions (mm1_*) with
  * a wrapper each for register code (the main loop and the screens reach them by address). The
- * two interrupt handlers are reached through the interrupt vectors and stay exact routines. */
+ * two interrupt handlers are reached through the interrupt vectors and stay exact routines.
+ * DOS's vectors, the handlers, the ports: the machine's interface (GAME_MACHINE), registers in
+ * both builds. The wrappers are the rig's (GAME_LIFT); the client calls the mm1_* functions. */
+#define GAME_MACHINE                    /* the machine's interface: registers in both builds */
 #include "input_timer.h"
 #include "../shared/keyboard.h"
 
@@ -32,7 +35,7 @@ static void dos_vector_set(uint8_t n, uint16_t seg, uint16_t off)
 /* the keys (game/shared/keyboard.c): the same as Mega Man 3's, with the variables here */
 static const ShKeys mm1_keys = { .input_loc = 0x1204, .scancode_loc = 0x1205, .slowdown_loc = 0x1206 };   /* input_bits, last_scancode, slowdown */
 
-// @lift 1668 iret
+// @lift 1668 iret entry
 /* keyboard interrupt (IRQ 1): the key to input_bits, the shift locks off, the keyboard
    acknowledged. Ctrl, Alt and Del go on to the BIOS's handler instead */
 void keyboard_isr(void)
@@ -58,12 +61,14 @@ void mm1_keyboard_install(void)
     slowdown = 0;
 }
 
+#if GAME_LIFT
 // @lift 1708 near plain=mm1_keyboard_install
 /* ds = code segment after (es:bx the old vector, dx the new) */
 void keyboard_install(void)
 {
     mm1_keyboard_install();
 }
+#endif /* GAME_LIFT */
 
 /* give the keyboard interrupt back to the BIOS */
 void mm1_keyboard_restore(void)
@@ -71,12 +76,14 @@ void mm1_keyboard_restore(void)
     dos_vector_set(9, old_int9_seg, old_int9_off);
 }
 
+#if GAME_LIFT
 // @lift 172C near plain=mm1_keyboard_restore
 /* ds:dx is left at the old vector */
 void keyboard_restore(void)
 {
     mm1_keyboard_restore();
 }
+#endif /* GAME_LIFT */
 
 /* ---- the joystick ---- */
 
@@ -101,6 +108,7 @@ static Mm1Joy joystick_count(void)
     return (Mm1Joy){ .x = (uint8_t)counts, .y = (uint8_t)(counts >> 8), .running = running, .last = port };
 }
 
+#if GAME_LIFT
 /* the registers the count leaves: bx the counts, si the one-shots running, cx 0, dx the port,
    ax the last read (ah shifted) */
 static void joystick_count_regs(const Mm1Joy *j)
@@ -110,6 +118,7 @@ static void joystick_count_regs(const Mm1Joy *j)
     cx = 0; dx = JOY_PORT;
     ax = (uint16_t)((j->last >> 1) << 8 | j->last);
 }
+#endif /* GAME_LIFT */
 
 /* a button pair from the port (bit clear: pressed); 1 if nothing changed */
 static int joystick_button(uint8_t port, uint8_t button, uint8_t pair)
@@ -139,6 +148,7 @@ Mm1Joy mm1_joystick_read(void)
     return j;
 }
 
+#if GAME_LIFT
 // @lift 173C near timed plain=mm1_joystick_read
 /* ds kept; al = the buttons read, bl the fire pair's mask, the rest as the count leaves them,
    cf clear, zf: fire is up and no input is left */
@@ -151,6 +161,7 @@ void joystick_poll(void)
     bl = up ? (uint8_t)~INPUT_FIRE_PAIR : INPUT_FIRE_PAIR;
     set_cf(0); set_zf(up && input_bits == 0);
 }
+#endif /* GAME_LIFT */
 
 /* the stick is centred now: remember its counts */
 Mm1Joy mm1_joystick_center(void)
@@ -162,6 +173,7 @@ Mm1Joy mm1_joystick_center(void)
     return j;
 }
 
+#if GAME_LIFT
 // @lift 17C8 near timed plain=mm1_joystick_center
 /* ds kept; the registers and flags as the count leaves them */
 void joystick_center(void)
@@ -170,6 +182,7 @@ void joystick_center(void)
     joystick_count_regs(&j);
     set_cf(0); set_zf(bx == 0);
 }
+#endif /* GAME_LIFT */
 
 /* ---- the timer and the speaker ---- */
 
@@ -178,7 +191,7 @@ const ShSound mm1_sound = {
     .lists_loc = SOUND_LISTS, .last = SOUND_LAST, .on_loc = SOUND_ON, .ptr_loc = SOUND_PTR, .tick_div_loc = TICK_DIV,
 };
 
-// @lift 17F4 iret
+// @lift 17F4 iret entry
 /* timer interrupt (IRQ 0), 72.8 a second. Plays the current sound on the PC speaker, one
    divisor per tick, and every fourth tick goes on to the old handler */
 void pit_isr(void)
@@ -210,12 +223,14 @@ void mm1_pit_install(void)
     set_if(1);
 }
 
+#if GAME_LIFT
 // @lift 183B near plain=mm1_pit_install
 /* ds = code segment after (es:bx the old vector, dx the new) */
 void pit_install(void)
 {
     mm1_pit_install();
 }
+#endif /* GAME_LIFT */
 
 /* speaker off, the timer back to 18.2 Hz and the old handler */
 void mm1_pit_restore(void)
@@ -230,9 +245,11 @@ void mm1_pit_restore(void)
     set_if(1);
 }
 
+#if GAME_LIFT
 // @lift 1874 near plain=mm1_pit_restore
 /* ds:dx is left at the old vector */
 void pit_restore(void)
 {
     mm1_pit_restore();
 }
+#endif /* GAME_LIFT */

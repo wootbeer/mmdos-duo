@@ -30,6 +30,9 @@ const char *lift_overlay_now(void);     /* the overlay loaded now ("" none) */
 extern const GameVar lift_vars[];
 /* run a converted routine found by its address, as the rig would: with its time (ovl_call) */
 void lift_call(const Lifted *l);
+/* the same with the routine's function given (the client's table has none: MM1's overlays keep
+   their own) */
+void lift_call_by(const Lifted *l, void (*fn)(void));
 /* the routine at seg:off (NULL if none): its record, in either build; the function only where the
    build has its wrapper (the rig: all; the client: the entries) */
 const Lifted *lift_at(uint16_t seg, uint16_t off);

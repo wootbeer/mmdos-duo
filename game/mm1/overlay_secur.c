@@ -8,6 +8,7 @@
  * flags the original leaves. The game reaches the entry points (start_position, can_break,
  * touch, enemies, and the events and no_transition as the screen transition), and the events'
  * ends through EVENT_END; the rest only this file's C calls. */
+#define GAME_MACHINE                    /* register code in both builds (overlay.h) */
 #include "overlay.h"
 
 /* the overlay's objects and variables */
@@ -413,3 +414,14 @@ void secur_gate(void)
         break;
     }
 }
+
+/* ---- the routines by their offset (ovl_call, the entries: overlay_common.c) ---- */
+const OvlRoutine ovl_secur_routines[] = {
+    { 0x0317, secur_rand }, { 0x0329, secur_can_break }, { 0x032B, secur_touch },
+    { 0x0359, secur_no_transition }, { 0x035C, secur_nothing }, { 0x035D, secur_open_hatch },
+    { 0x03AB, secur_wake_guard }, { 0x03D5, secur_end_event }, { 0x03E4, secur_calm_guard },
+    { 0x03EB, secur_gate }, { 0x04D0, secur_drop_item }, { 0x0530, secur_collide },
+    { 0x0556, secur_draw_hatch }, { 0x056C, secur_update_guard }, { 0x0685, secur_update_items },
+    { 0x0721, secur_enemies }, { 0x0742, secur_restart }, { 0x075A, secur_start_position },
+    { 0, 0 },
+};

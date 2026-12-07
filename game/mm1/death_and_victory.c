@@ -5,11 +5,12 @@
  * the weapon menu is nocheck. They are checked by running them (rig -c).
  *
  * Plain C (docs/CONVERTING.md): mm1_death_frame, mm1_boss_frame and mm1_weapon_choose do the
- * work; the @lift functions leave the result in the flags. The video driver and the overlay
- * are register code: before each call into them the registers are what the original has there
- * (what queue_sprite and play_sound left: mm1_queue_regs, mm1_sound_regs), since they keep some
- * and those are what the routines leave. */
+ * work; the @lift functions (the rig's) leave the result in the flags. In the rig the video
+ * driver and the overlay are reached as register code: before each call into them the registers
+ * are what the original has there (what queue_sprite and play_sound left: mm1_queue_regs,
+ * mm1_sound_regs), since they keep some and those are what the routines leave. */
 #include "menus.h"
+#include "input_timer.h"
 
 /* death and victory: eight pieces flying out from a point (code segment) */
 GAME_VIEW_BEGIN
@@ -62,6 +63,7 @@ static Mm1Queued draw_pieces(uint16_t *frame)
     return q;
 }
 
+#if GAME_LIFT
 /* the registers the original has after drawing the pieces: queue_sprite's, ds = the code
    segment, si = -2 (its loop's end), di = the frame */
 static void pieces_regs(const Mm1Queued *q, uint16_t frame)
@@ -69,28 +71,31 @@ static void pieces_regs(const Mm1Queued *q, uint16_t frame)
     mm1_queue_regs(q);
     ds = SEG_CODE0; si = 0xFFFE; di = frame;
 }
+#endif /* GAME_LIFT */
 
-/* queue the sprite object's frame (mode), and the registers as the original has them after */
+/* queue the sprite object's frame (mode), and (the rig) the registers as the original has them
+   after */
 static void queue_sprite_obj(uint16_t frame, uint8_t mode)
 {
     Mm1Queued q = mm1_sprite_queue(SEG_CODE0, mm1_cobj(SPRITE_OBJ), frame, mode);
-    mm1_queue_regs(&q);
-    ds = SEG_CODE0; si = SPRITE_OBJ; di = frame;
+    REGS(mm1_queue_regs(&q); ds = SEG_CODE0; si = SPRITE_OBJ; di = frame);
+    (void)q;
 }
 
-/* the end of the frame, as finish_frame: ds, si, di kept, ax = the page shown */
+/* the end of the frame, as finish_frame: (the rig) ds, si, di kept, ax = the page shown */
 static void frame_end(void)
 {
+#if GAME_LIFT
     uint16_t sds = ds, ssi = si, sdi = di;
+#endif
     mm1_frame_end();
-    ax = mm1_screen()->shown.mem;
-    ds = sds; si = ssi; di = sdi;
+    REGS(ax = mm1_screen()->shown.mem; ds = sds; si = ssi; di = sdi);
 }
 
-/* the player back at the stage's start (al as the original has it, for the overlay) */
+/* the player back at the stage's start (the rig's al as the original has it, for the overlay) */
 static void back_to_start(int refill)
 {
-    al = (uint8_t)refill;
+    REGS(al = (uint8_t)refill);
     mm1_player_to_start(refill);
 }
 
@@ -107,8 +112,10 @@ int mm1_death_frame(void)
     if (death_timer < BURST_FRAMES) {               /* bursting; the enemies go on */
         uint16_t f;
         Mm1Queued q = draw_pieces(&f);
-        pieces_regs(&q, f);
-        mm1_stage_enemies();
+        REGS(pieces_regs(&q, f));
+        (void)q;
+        uint16_t bx_, by_;                          /* (the boss is not beaten now) */
+        mm1_stage_enemies(&bx_, &by_);
         frame_end();
         return DEATH_GOES_ON;
     }
@@ -122,9 +129,9 @@ int mm1_death_frame(void)
         lives = 2;                                  /* game over */
         for (int i = 0; i < 8; i++)                 /* the CONTINUE / STAGES sign */
             mm1_vid_screen_tile(V8(GAME_OVER_SIGN + i), (uint16_t)(0xA0 + 0x20 * (i / 4)), (uint16_t)(8 + i % 4));
-        si = 8;
+        REGS(si = 8);
         for (;;) {                                  /* C to continue, S for the stage select */
-            al = 1;
+            REGS(al = 1);
             if (last_scancode == KEY_C_UP) {
                 last_scancode = 0;
                 back_to_start(1);                   /* the weapons refilled */
@@ -156,6 +163,7 @@ int mm1_death_frame(void)
     return DEATH_DONE;
 }
 
+#if GAME_LIFT
 // @lift 467E near plain=mm1_death_frame
 /* cf set to go back to the stage select; zf set when it is over */
 void player_death(void)
@@ -167,6 +175,7 @@ void player_death(void)
     case DEATH_TO_SELECT: set_cf(1); set_zf(1); break;
     }
 }
+#endif /* GAME_LIFT */
 
 /* ---- the boss beaten ---- */
 
@@ -200,7 +209,8 @@ int mm1_boss_frame(void)
     if (death_timer < BURST_FRAMES) {
         uint16_t f;
         Mm1Queued q = draw_pieces(&f);
-        pieces_regs(&q, f);
+        REGS(pieces_regs(&q, f));
+        (void)q;
         frame_end();
         return BOSS_GOES_ON;
     }
@@ -214,7 +224,7 @@ int mm1_boss_frame(void)
     o->y += 6;                                      /* the beam comes down */
     queue_sprite_obj(FR_BEAM, 0x82);
     if (o->y < mm1_player()->y) {
-        ax = o->y;                                  /* as the original has it */
+        REGS(ax = o->y);                            /* as the original has it */
         frame_end();
         return BOSS_GOES_ON;
     }
@@ -230,8 +240,8 @@ int mm1_boss_frame(void)
     uint16_t picture = (stage_now & STAGE_SONIC) ? BOSS_PICTURE_SONIC
                      : (stage_now & STAGE_VOLT) ? BOSS_PICTURE_VOLT : BOSS_PICTURE_DYNA;
     Mm1Queued q = mm1_sprite_queue(SEG_CODE0, o, picture, 2);
-    mm1_queue_regs(&q);
-    ds = SEG_CODE0; si = MENU_SPRITE; di = picture;
+    REGS(mm1_queue_regs(&q); ds = SEG_CODE0; si = MENU_SPRITE; di = picture);
+    (void)q;
     frame_end();
     last_scancode = 0;
     input_bits = 0;
@@ -249,6 +259,7 @@ int mm1_boss_frame(void)
     return BOSS_OVER;
 }
 
+#if GAME_LIFT
 // @lift 481F near plain=mm1_boss_frame
 /* cf set when it is over (zf clear if at once) */
 void mm1_boss_beaten(void)
@@ -257,6 +268,7 @@ void mm1_boss_beaten(void)
     if (r == BOSS_AT_ONCE) set_zf(0);
     set_cf(r != BOSS_GOES_ON);
 }
+#endif /* GAME_LIFT */
 
 /* ---- the weapon menu ---- */
 
@@ -270,7 +282,7 @@ uint16_t mm1_weapon_choose(void)
     Mm1Obj *p = mm1_player();
     if (game_resume_at(MM1_AT_WEAPONS)) goto wait;  /* a run taken up again (game/resume.h) */
     mm1_sound_start(SND_PAUSE);
-    mm1_sound_regs(SND_PAUSE);
+    REGS(mm1_sound_regs(SND_PAUSE));
     for (int i = 0; i < 0x38; i++)                  /* seven lines of eight characters */
         mm1_vid_screen_tile(V8(WEAPON_SIGN + i), (uint16_t)(0x40 + 0x20 * (i / 8)), (uint16_t)(0x0B + i % 8));
     mm1_vid_screen_tile(DIGIT(lives), 0x80, 0x11);
@@ -291,7 +303,8 @@ uint16_t mm1_weapon_choose(void)
     for (;;) {
     wait:
         game_safe_point(MM1_AT_WEAPONS);
-        if (joystick_on && last_scancode == KEY_F4_UP) call_asm(A_JOYSTICK_CENTER);
+        if (joystick_on && last_scancode == KEY_F4_UP)
+            VIA(call_asm(A_JOYSTICK_CENTER), joystick_center, mm1_joystick_center());
         if (last_scancode == KEY_F10_UP) {
             p->energy = 0;
             mm1_vid_screen_bar(0xFC, 0x0C, 0, BAR_COLOUR);
@@ -316,6 +329,7 @@ uint16_t mm1_weapon_choose(void)
     }
 }
 
+#if GAME_LIFT
 // @lift 4A67 near nocheck plain=mm1_weapon_choose
 /* ax = the weapon chosen; zf: the last shot's flags are 0 */
 void weapon_menu(void)
@@ -323,3 +337,4 @@ void weapon_menu(void)
     ax = mm1_weapon_choose();
     set_cf(0); set_zf(mm1_shot(SHOT_COUNT - 1)->flags == 0);
 }
+#endif /* GAME_LIFT */

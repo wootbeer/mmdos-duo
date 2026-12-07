@@ -57,7 +57,7 @@ static void mm1_ctx_routine(const Lifted *l)
     case A_WEAPON_MENU: m1ctx_screen = ENG_CTX_WEAPON_MENU; return;
     default: break;
     }
-    if (off == V16(drv_bar) && di == CTX_BAR_BOSS) m1ctx_boss_at = m1ctx_games;
+    if (off == V16(drv_bar) && lift_enter_arg == CTX_BAR_BOSS) m1ctx_boss_at = m1ctx_games;
     else if (off == V16(drv_screen_tile) && m1ctx_screen == ENG_CTX_STAGE && player_energy == 0) m1ctx_screen = ENG_CTX_GAME_OVER;
 }
 
