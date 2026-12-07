@@ -3,12 +3,12 @@
  * and the gate at the end that opens, lets the player through and closes: then the stage is over.
  * Source: decomp/mm1/overlays/SECUR.ASM.
  *
- * Plain C (overlay.h, docs/CONVERTING.md): each routine's work is a static function with
- * parameters, and its @lift function a thin wrapper that gives register code the registers and
- * flags the original leaves. The game reaches the entry points (start_position, can_break,
- * touch, enemies, and the events and no_transition as the screen transition), and the events'
- * ends through EVENT_END; the rest only this file's C calls. */
-#define GAME_MACHINE                    /* register code in both builds (overlay.h) */
+ * Plain C (overlay.h, docs/CONVERTING.md): each routine is a static function with parameters
+ * and results. The game reaches the entries (the start, can break, touch, the enemies' frame,
+ * and the events and no transition as the screen transition), the overlay its events' ends
+ * through EVENT_END and the restart through RESTART: they are in the table at the end, by their
+ * offset. The @lift functions are the rig's (#if GAME_LIFT): they give the plain functions the
+ * registers and leave the registers the original leaves. */
 #include "overlay.h"
 
 /* the overlay's objects and variables */
@@ -50,12 +50,13 @@ enum { A_NO_TRANSITION = 0x0359, A_NOTHING = 0x035C, A_CALM_GUARD = 0x03E4 };
 enum { GATE_OPEN_EVEN = 0x29, GATE_OPEN_ODD = 3, GATE_SHUT_EVEN = 2, GATE_SHUT_ODD = 3 };
 
 static const OvlDrops drops = { SEED, NEXT_DROP, ITEMS, ITEMS_DROPPED, SCREEN_STATE };
-void secur_no_transition(void);
+static const OvlDoors doors = { DOOR_TILES, DOOR_EVENTS, A_NO_TRANSITION, EVENT_STEP_AT };
 
-/* end the event running now (its routine at EVENT_END), and say what ends the next */
-static void event_end(uint16_t next)
+/* end the event running now (its routine at EVENT_END, which may change the answer), and say
+   what ends the next */
+static void event_end(Mm1Transition *t, uint16_t next)
 {
-    ovl_call(EVENT_END);
+    ovl_run_end(EVENT_END, t);
     EVENT_END = next;
 }
 
@@ -66,35 +67,14 @@ static uint16_t secur_rand_next(void)
     return ovl_rand_next(SEED);
 }
 
-// @lift 2FB0:0317 near overlay=SECUR plain=secur_rand_next
-/* next random number in ax. dx kept */
-void secur_rand(void)
-{
-    ovl_rand(SEED);
-}
-
 static void secur_drop(Mm1Obj *o)
 {
     ovl_drop(&drops, o);
 }
 
-// @lift 2FB0:04D0 near overlay=SECUR plain=secur_drop
-/* enemy si is gone: maybe it leaves an item */
-void secur_drop_item(void)
-{
-    secur_drop(ovl_obj(si));
-}
-
 static OvlHit secur_hit(Mm1Obj *o, uint8_t kind)
 {
     return ovl_collide_obj(o, kind);
-}
-
-// @lift 2FB0:0530 near overlay=SECUR plain=secur_hit
-/* object si against the player and his shots (ah = what it is): cl, ah */
-void secur_collide(void)
-{
-    secur_hit(ovl_obj(si), ah);
 }
 
 static void secur_hatch_draw(void)
@@ -103,13 +83,6 @@ static void secur_hatch_draw(void)
     Mm1Obj *h = ovl_obj(HATCH);
     ovl_queue(h, h->frame, QUEUE_BACK);
     ovl_leave(s);
-}
-
-// @lift 2FB0:0556 near overlay=SECUR plain=secur_hatch_draw
-/* draw the hatch */
-void secur_draw_hatch(void)
-{
-    secur_hatch_draw();
 }
 
 /* the guard comes in from the right of the screen, at his height */
@@ -146,11 +119,13 @@ static int16_t guard_runs(Mm1Obj *g)
     return g->vx;
 }
 
+/* the guard: comes in from the right of the screen once woken, runs at the player and jumps
+   when close, takes eight hits and bursts */
 static void secur_guard_frame(void)
 {
     OvlSaved s = ovl_enter();
     Mm1Obj *g = ovl_obj(GUARD);
-    si = GUARD;                                     /* (as the original has it) */
+    REGS(si = GUARD);                               /* (as the original has it) */
     if (!(g->flags & OBJ_ACTIVE)) {
         if (!(g->flags & OBJ_AGAIN)) goto done;     /* not woken */
         guard_comes(g);
@@ -175,23 +150,15 @@ done:
     ovl_leave(s);
 }
 
-// @lift 2FB0:056C near overlay=SECUR plain=secur_guard_frame
-/* the guard: comes in from the right of the screen once woken, runs at the player and jumps
-   when close, takes eight hits and bursts */
-void secur_update_guard(void)
-{
-    secur_guard_frame();
-}
-
-// @lift 2FB0:0685 near overlay=SECUR
-/* the items (never called in this stage) */
-void secur_update_items(void)
+/* the items (the original's: never called in this stage) */
+void secur_items_frame(void)
 {
     ovl_update_items(ITEMS, ITEMS_DROPPED, ITEMS_LAST, SCREEN_STATE);
 }
 
-/* the enemies' frame, with the screen state and the camera's tile: 1 when the stage is over */
-static uint8_t secur_frame(uint8_t screen, uint16_t col, uint16_t row)
+/* the enemies' frame, with the screen state and the camera's tile: over when the stage is
+   (the gate's event ended it), with ah and bx as they are left (overlay.h: OvlLeft) */
+static OvlFrame secur_frame(uint8_t screen, uint16_t col, uint16_t row)
 {
     C8(SCREEN_STATE) = screen;
     CAM_TILE_X = col;
@@ -199,37 +166,29 @@ static uint8_t secur_frame(uint8_t screen, uint16_t col, uint16_t row)
     secur_rand_next();
     secur_hatch_draw();
     secur_guard_frame();
-    return STAGE_DONE;
-}
-
-// @lift 2FB0:0721 far overlay=SECUR plain=secur_frame
-/* the enemies' frame: al = the screen state, bx, cx = the camera's tile. Returns cf set when the
-   stage is over (al = 1) */
-void secur_enemies(void)
-{
-    al = secur_frame(al, bx, cx);
-    flags_zc(al == 0, al != 0);
+    return (OvlFrame){ STAGE_DONE != 0, (uint16_t)(ovl_left.ax_high << 8 | STAGE_DONE), ovl_left.bx_word };
 }
 
 /* ---- the stage's start ---- */
 
-// @lift 2FB0:0329 far overlay=SECUR
-/* can weapon ax break the block at di? Never here: cf clear */
-void secur_can_break(void)
+/* can a weapon break the block at a map offset? Never here */
+static int secur_breaks(uint16_t arm, uint16_t at)
 {
-    set_cf(0);
+    (void)arm; (void)at;
+    return 0;
 }
 
-// @lift 2FB0:0742 near overlay=SECUR
-/* set the stage up after a death: no transition running (through a far pointer to it); the
-   start is at column 1, row 2 (ax, bx) */
-void secur_restart(void)
+static void secur_none(Mm1Transition *t, const OvlCamera *cam);
+
+/* set the stage up after a death: no transition running (through a far pointer to it, which
+   it runs: to no effect); the start is at column 1, row 2 */
+static OvlStart secur_restart_at(void)
 {
     C16(SELF_CALL + 2) = OVL_SEG;
     C16(SELF_CALL) = A_NO_TRANSITION;
-    secur_no_transition();
-    ax = 1;
-    bx = 2;
+    Mm1Transition none;
+    secur_none(&none, NULL);
+    return (OvlStart){ 1, 2 };
 }
 
 /* the stage starts afresh: gravity for the items and the guard, the hatch shut */
@@ -244,184 +203,274 @@ static void secur_setup(void)
     h->frame = FR_HATCH_SHUT;
 }
 
-// @lift 2FB0:075A far overlay=SECUR
-/* where the player starts (ax = column, bx = row). al != 0: the stage starts afresh */
-void secur_start_position(void)
+/* where the player starts: afresh, or after a death (RESTART) */
+static OvlStart secur_start(int afresh)
 {
-    if (al == 0) {
-        ovl_call(RESTART);
-        return;
-    }
+    if (!afresh) return ovl_run_restart(RESTART);
     secur_setup();
-    secur_restart();
+    return secur_restart_at();
 }
 
 /* ---- doors and events (the screen transitions: overlay.h) ---- */
 
-// @lift 2FB0:032B far overlay=SECUR
-/* the player touches door tile dx: its event */
-void secur_touch(void)
+/* the player touches a door tile: its event */
+static Mm1Touched secur_touched(uint8_t state, uint16_t door)
 {
-    ovl_touch(DOOR_TILES, DOOR_EVENTS, A_NO_TRANSITION, EVENT_STEP_AT);
+    return ovl_touched(&doors, state, door);
 }
 
-// @lift 2FB0:0359 far overlay=SECUR
 /* the screen transition when there is none */
-void secur_no_transition(void)
+static void secur_none(Mm1Transition *t, const OvlCamera *cam)
 {
-    ovl_no_transition();
+    ovl_none(t, cam);
 }
 
-// @lift 2FB0:035C near overlay=SECUR
 /* the end of an event that needs no tidying up */
-void secur_nothing(void)
+static void secur_end_nothing(Mm1Transition *t)
 {
+    (void)t;
 }
 
-/* how an event's step went */
-enum { EV_OVER, EV_BEGUN, EV_WAIT, EV_STEP, EV_WALK, EV_TILE };
-
-/* the hatch opens: a frame every four steps, with a sound at the first */
-static int hatch_opens(void)
+/* event: the hatch opens, a frame every four steps, the game waiting meanwhile; over when it is
+   open. The first step (at the touch) ends the event before and plays its sound, the answer as
+   the touch gave it (play_sound's flags) */
+static void secur_hatch_event(Mm1Transition *t, const OvlCamera *cam)
 {
+    (void)cam;
     Mm1Obj *h = ovl_obj(HATCH);
-    if (h->frame == FR_HATCH_OPEN) return EV_OVER;
+    if (h->frame == FR_HATCH_OPEN) {
+        ovl_answer(t, 0);
+        REGS(flags_zc(1, 0));
+        return;
+    }
     if (EVENT_STEP == 0) {
-        event_end(A_NOTHING);
+        event_end(t, A_NOTHING);
         EVENT_STEP++;
         ovl_sound_keep_ax(SND_GATE);
-        return EV_BEGUN;
+        return;
     }
-    if (++EVENT_STEP & 3) return EV_WAIT;
+    ovl_answer_wait(t);
+    if (++EVENT_STEP & 3) {
+        REGS(flags_zc(0, 0));
+        return;
+    }
+    REGS(flags_add(h->frame, FRAME_SIZE));
     h->frame += FRAME_SIZE;
-    return EV_STEP;
 }
 
-// @lift 2FB0:035D far overlay=SECUR
-/* event: the hatch opens, the game waiting meanwhile (al = 80h; ax = 0 when it is open; the
-   first step leaves play_sound's flags) */
-void secur_open_hatch(void)
+/* event: the guard wakes up, unless he is about already. No transition */
+static void secur_guard_event(Mm1Transition *t, const OvlCamera *cam)
 {
-    uint16_t frame = ovl_obj(HATCH)->frame;
-    int r = hatch_opens();
-    if (r == EV_BEGUN) return;
-    if (r == EV_OVER) { ax = 0; flags_zc(1, 0); return; }
-    al = SCREEN_CHANGING; bx = 0; cx = 0;
-    if (r == EV_WAIT) flags_zc(0, 0);
-    else flags_add(frame, FRAME_SIZE);
-}
-
-/* the guard is to wake up, unless he is about already */
-static void guard_wakes(void)
-{
+    (void)cam;
     Mm1Obj *g = ovl_obj(GUARD);
-    if (g->flags & OBJ_ACTIVE) return;
-    event_end(A_CALM_GUARD);
-    g->flags |= OBJ_AGAIN;
-    g->damage = 4;
-    g->guard_y = 0x92;
+    if (!(g->flags & OBJ_ACTIVE)) {
+        event_end(t, A_CALM_GUARD);
+        g->flags |= OBJ_AGAIN;
+        g->damage = 4;
+        g->guard_y = 0x92;
+    }
+    ovl_answer(t, 0);
+    REGS(flags_zc(1, 0));
 }
 
-// @lift 2FB0:03AB far overlay=SECUR
-/* event: the guard wakes up. ax = 0: no transition */
-void secur_wake_guard(void)
+/* event: end the event before. No transition */
+static void secur_ends_event(Mm1Transition *t, const OvlCamera *cam)
 {
-    guard_wakes();
-    ax = 0;
-    flags_zc(1, 0);
+    (void)cam;
+    event_end(t, A_NOTHING);
+    ovl_answer(t, 0);
+    REGS(flags_zc(1, 0));
 }
 
-// @lift 2FB0:03D5 far overlay=SECUR
-/* event: end the event before. ax = 0 */
-void secur_end_event(void)
+/* the end of the guard's event: he is not to come any more (if he is not about yet) */
+static void secur_guard_calms(Mm1Transition *t)
 {
-    event_end(A_NOTHING);
-    ax = 0;
-    flags_zc(1, 0);
-}
-
-// @lift 2FB0:03E4 near overlay=SECUR
-/* the guard is not to come any more (if he is not about yet) */
-void secur_calm_guard(void)
-{
+    (void)t;
     Mm1Obj *g = ovl_obj(GUARD);
     g->flags &= ~OBJ_AGAIN;
-    flags_zc(g->flags == 0, 0);
+    REGS(flags_zc(g->flags == 0, 0));
 }
 
-/* a step of the gate's event: what it does, the tile and the row it is drawn at */
-typedef struct { int what; uint8_t tile; uint16_t row, walk; } SecurGateStep;
-
-/* the gate at the end opens upwards a tile at a time (steps 1-6), the player walks through to
-   the next tile boundary from the camera's x cam_x (7-14), it closes behind him (15-20), and
-   the stage is over */
-static SecurGateStep secur_gate_step(uint16_t cam_x)
+/* event: the gate at the end opens upwards a tile at a time (steps 1-6: the game waits, a tile
+   to draw), the player walks through to the next tile boundary from the camera's x (7-14), it
+   closes behind him (15-20), and the stage is over (state 1). The first step (at the touch)
+   ends the event before and plays its sound, the answer as the touch gave it */
+static void secur_gate_event(Mm1Transition *t, const OvlCamera *cam)
 {
-    SecurGateStep r = { EV_TILE, 0, GATE_ROW, 0 };
     uint8_t s = EVENT_STEP;
     if (s == 0) {
-        event_end(A_NOTHING);
+        event_end(t, A_NOTHING);
         GATE_ROW = GATE_AT_ROW;
         GATE_COL = GATE_AT_COL;
         EVENT_STEP++;
-        ovl_sound_keep_ax(SND_GATE);
-        r.what = EV_BEGUN;
-    } else if (s < 7) {                             /* opening, upwards */
-        r.tile = s & 1 ? GATE_OPEN_ODD : GATE_OPEN_EVEN;
+        ovl_sound_keep_ax(SND_GATE);                /* (play_sound's flags) */
+        return;
+    }
+    if (s >= 7 && s < 0x0F) {                       /* the player walks in */
+        EVENT_STEP++;
+        ovl_answer_walk(t, SCREEN_CHANGING | SCREEN_MOVES_PLAYER, (uint16_t)(((cam->x & 7) ^ 7) + 1), 0);
+        REGS(flags_zc(1, 0));
+        return;
+    }
+    if (s == 0x0F) ovl_sound_keep_ax(SND_GATE);
+    if (s >= 0x15) {                                /* closed: the stage is over */
+        STAGE_DONE++;
+        ovl_answer(t, 1);
+        REGS(flags_zc(STAGE_DONE == 0, 0));
+        return;
+    }
+    uint16_t row = GATE_ROW;                        /* the tile goes at the row before it moves */
+    uint8_t tile;
+    if (s < 7) {                                    /* opening, upwards */
+        tile = s & 1 ? GATE_OPEN_ODD : GATE_OPEN_EVEN;
         s = ++EVENT_STEP;
         if ((s & 1) && s != 7) GATE_ROW--;
-    } else if (s < 0x0F) {                          /* the player walks in */
-        EVENT_STEP++;
-        r.what = EV_WALK;
-        r.walk = (uint16_t)(((cam_x & 7) ^ 7) + 1);
-    } else {
-        if (s == 0x0F) ovl_sound_keep_ax(SND_GATE);
-        if (s < 0x15) {                             /* closing, downwards */
-            r.tile = s & 1 ? GATE_SHUT_ODD : GATE_SHUT_EVEN;
-            if (++EVENT_STEP & 1) GATE_ROW++;
-        } else {
-            STAGE_DONE++;
-            r.what = EV_OVER;
-        }
+    } else {                                        /* closing, downwards */
+        tile = s & 1 ? GATE_SHUT_ODD : GATE_SHUT_EVEN;
+        s = ++EVENT_STEP;
+        if (s & 1) GATE_ROW++;
     }
-    return r;
+    ovl_answer_tile(t, tile, GATE_COL, row);
+    REGS(if (!(s & 1) || s == 7) flags_zc(1, 0); else flags_zc(GATE_ROW == 0, s < 7));
 }
 
-// @lift 2FB0:03EB far overlay=SECUR
-/* event: the gate at the end (cx = the camera's x). al = 80h and tile ah at column di, row dx
-   while it opens and closes, al = C0h and bx = the walk while the player walks, ax = 1 at the
-   end: the stage is over */
+#if GAME_LIFT
+/* ---- the rig's wrappers ---- */
+
+// @lift 2FB0:0317 near overlay=SECUR plain=secur_rand_next
+/* next random number in ax. dx kept */
+void secur_rand(void)
+{
+    ovl_rand(SEED);
+}
+
+// @lift 2FB0:04D0 near overlay=SECUR plain=secur_drop
+/* enemy si is gone: maybe it leaves an item */
+void secur_drop_item(void)
+{
+    secur_drop(ovl_obj(si));
+}
+
+// @lift 2FB0:0530 near overlay=SECUR plain=secur_hit
+/* object si against the player and his shots (ah = what it is): cl, ah */
+void secur_collide(void)
+{
+    secur_hit(ovl_obj(si), ah);
+}
+
+// @lift 2FB0:0556 near overlay=SECUR plain=secur_hatch_draw
+/* draw the hatch */
+void secur_draw_hatch(void)
+{
+    secur_hatch_draw();
+}
+
+// @lift 2FB0:056C near overlay=SECUR plain=secur_guard_frame
+void secur_update_guard(void)
+{
+    secur_guard_frame();
+}
+
+// @lift 2FB0:0685 near overlay=SECUR plain=secur_items_frame
+void secur_update_items(void)
+{
+    secur_items_frame();
+}
+
+// @lift 2FB0:0721 far overlay=SECUR plain=secur_frame
+/* the enemies' frame: al = the screen state, bx, cx = the camera's tile. Returns cf set when the
+   stage is over (al = 1, ah and bx as they are: the boss's place) */
+void secur_enemies(void)
+{
+    ovl_enemies_regs(secur_frame);
+    al = STAGE_DONE;
+    set_zf(al == 0);
+}
+
+// @lift 2FB0:0329 far overlay=SECUR plain=secur_breaks
+/* can weapon ax break the block at di? Never here: cf clear */
+void secur_can_break(void)
+{
+    ovl_break_regs(secur_breaks);
+}
+
+// @lift 2FB0:0742 near overlay=SECUR plain=secur_restart_at
+/* ax, bx = the start */
+void secur_restart(void)
+{
+    ovl_restart_regs(secur_restart_at);
+}
+
+// @lift 2FB0:075A far overlay=SECUR plain=secur_start
+/* where the player starts (ax = column, bx = row). al != 0: the stage starts afresh */
+void secur_start_position(void)
+{
+    ovl_start_regs(secur_start);
+}
+
+// @lift 2FB0:032B far overlay=SECUR plain=secur_touched
+/* the player touches door tile dx: its event (al, bx) */
+void secur_touch(void)
+{
+    ovl_touch_regs(secur_touched);
+}
+
+// @lift 2FB0:0359 far overlay=SECUR plain=secur_none
+void secur_no_transition(void)
+{
+    ovl_event_regs(secur_none);
+}
+
+// @lift 2FB0:035C near overlay=SECUR plain=secur_end_nothing
+void secur_nothing(void)
+{
+    ovl_end_regs(secur_end_nothing);
+}
+
+// @lift 2FB0:035D far overlay=SECUR plain=secur_hatch_event
+void secur_open_hatch(void)
+{
+    ovl_event_regs(secur_hatch_event);
+}
+
+// @lift 2FB0:03AB far overlay=SECUR plain=secur_guard_event
+void secur_wake_guard(void)
+{
+    ovl_event_regs(secur_guard_event);
+}
+
+// @lift 2FB0:03D5 far overlay=SECUR plain=secur_ends_event
+void secur_end_event(void)
+{
+    ovl_event_regs(secur_ends_event);
+}
+
+// @lift 2FB0:03E4 near overlay=SECUR plain=secur_guard_calms
+void secur_calm_guard(void)
+{
+    ovl_end_regs(secur_guard_calms);
+}
+
+// @lift 2FB0:03EB far overlay=SECUR plain=secur_gate_event
 void secur_gate(void)
 {
-    SecurGateStep r = secur_gate_step(cx);
-    uint8_t s = EVENT_STEP;
-    switch (r.what) {
-    case EV_BEGUN:                                  /* play_sound's flags, ax kept */
-        break;
-    case EV_WALK:
-        ax = 0xC0; bx = r.walk; cx = 0;
-        flags_zc(1, 0);
-        break;
-    case EV_OVER:
-        ax = 1;
-        flags_zc(STAGE_DONE == 0, 0);
-        break;
-    default:
-        ah = r.tile; di = GATE_COL; dx = r.row;
-        al = SCREEN_CHANGING; bx = 0; cx = 0;
-        if (!(s & 1) || s == 7) flags_zc(1, 0);
-        else flags_zc(GATE_ROW == 0, s < 7);
-        break;
-    }
+    ovl_event_regs(secur_gate_event);
 }
+#endif /* GAME_LIFT */
 
-/* ---- the routines by their offset (ovl_call, the entries: overlay_common.c) ---- */
+/* ---- the routines the game and the overlay reach by their offset (overlay_common.c) ---- */
 const OvlRoutine ovl_secur_routines[] = {
-    { 0x0317, secur_rand }, { 0x0329, secur_can_break }, { 0x032B, secur_touch },
-    { 0x0359, secur_no_transition }, { 0x035C, secur_nothing }, { 0x035D, secur_open_hatch },
-    { 0x03AB, secur_wake_guard }, { 0x03D5, secur_end_event }, { 0x03E4, secur_calm_guard },
-    { 0x03EB, secur_gate }, { 0x04D0, secur_drop_item }, { 0x0530, secur_collide },
-    { 0x0556, secur_draw_hatch }, { 0x056C, secur_update_guard }, { 0x0685, secur_update_items },
-    { 0x0721, secur_enemies }, { 0x0742, secur_restart }, { 0x075A, secur_start_position },
-    { 0, 0 },
+    { .off = 0x0329, .can_break = secur_breaks },
+    { .off = 0x032B, .touch = secur_touched },
+    { .off = 0x0359, .event = secur_none },
+    { .off = 0x035C, .end = secur_end_nothing },
+    { .off = 0x035D, .event = secur_hatch_event },
+    { .off = 0x03AB, .event = secur_guard_event },
+    { .off = 0x03D5, .event = secur_ends_event },
+    { .off = 0x03E4, .end = secur_guard_calms },
+    { .off = 0x03EB, .event = secur_gate_event },
+    { .off = 0x0721, .enemies = secur_frame },
+    { .off = 0x0742, .restart = secur_restart_at },
+    { .off = 0x075A, .start = secur_start },
+    { .off = 0 },
 };
