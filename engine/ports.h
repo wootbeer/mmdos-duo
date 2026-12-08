@@ -13,4 +13,6 @@ void eng_port_out(uint16_t port, uint8_t v);
    the clock; the PC joystick: x, y -1, 0 or 1, buttons 1 and 2 held */
 void eng_input_key(uint8_t scancode);
 void eng_input_joystick(int x, int y, int b1, int b2);
+/* the joystick's travel for the game (GameModule's joy_mid, joy_reach), the stick centred */
+void eng_ports_joystick_range(int mid, int reach);
 #endif

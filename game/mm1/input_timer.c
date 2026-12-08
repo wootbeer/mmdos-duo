@@ -92,7 +92,15 @@ void keyboard_restore(void)
    the CPU, so the original's instructions are spent around each read of the port */
 static Mm1Joy joystick_count(void)
 {
-    uint8_t port = (uint8_t)game_dseg;              /* what goes to the port, and the first "read" */
+    /* what goes to the port, and the first "read": al, the code segment's paragraph's low byte
+       (0FAh here). Its bit 0 is x's: clear, x is never counted, and the original's joystick
+       worked only where DOS loaded the game at a paragraph with both low bits set. The client
+       takes it as such a load (the rig keeps the original's, which its checks compare) */
+#if GAME_LIFT
+    uint8_t port = (uint8_t)game_dseg;
+#else
+    uint8_t port = (uint8_t)(game_dseg | 3);
+#endif
     uint16_t running = 0x101, counts = 0;
     set_if(0);
     spend(9); outb(JOY_PORT, port);                 /* push .. cli, out */

@@ -48,6 +48,9 @@ typedef struct GameModule {
     /* how the converted routines go in: game/lift.h */
     const Lifted *lifted; const int *nlifted;
     uint16_t code_para, data_para;
+    /* the PC joystick's travel (ports.c): the one-shot's length at rest and how much the stick
+       moves it either way, in 4-instruction steps; 0, 0: 40 and 30 */
+    int joy_mid, joy_reach;
 } GameModule;
 
 extern const GameModule mm1_module, mm3_module;

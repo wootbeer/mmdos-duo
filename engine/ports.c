@@ -46,8 +46,16 @@ void eng_input_key(uint8_t sc)
 }
 
 /* the joystick: its axes time out after the one-shot at port 201h fires */
+static int joy_mid = 40, joy_reach = 30;
+
+void eng_ports_joystick_range(int mid, int reach)
+{
+    joy_mid = mid; joy_reach = reach;
+    M.joy_x = M.joy_y = mid;
+}
+
 void eng_input_joystick(int x, int y, int b1, int b2)
 {
-    M.joy_x = 40 + x * 30; M.joy_y = 40 + y * 30;
+    M.joy_x = joy_mid + x * joy_reach; M.joy_y = joy_mid + y * joy_reach;
     M.joy_buttons = 0xC0 | (b1 ? 0 : 0x10) | (b2 ? 0 : 0x20);
 }
