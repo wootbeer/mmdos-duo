@@ -251,6 +251,7 @@ int eng_start(const GameModule *g, const char *dir)
     eng_cur = NULL;
     if (!(g->load ? g->load(g, dir) : eng_load_exe(g, dir))) return 0;
     eng_cur = g;
+    eng_ports_joystick_range(g->joy_mid ? g->joy_mid : 40, g->joy_reach ? g->joy_reach : 30);
     memset(&eng_ctx, 0, sizeof eng_ctx);
     eng_log_last[0] = 0;
     if (g->context) g->context->reset();

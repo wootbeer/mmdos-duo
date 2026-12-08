@@ -44,6 +44,15 @@ algorithm.
 | Player, weapons | `player_update.c`, `weapons.c` | `player_move.c`, `player_weapons.c` | **Different code**, same feel |
 | Sound | divisor list stepped by `pit_isr` at 72.8 Hz, 13 effects | `sys_tick`, `sound_start`, 13 effects | **Identical mechanism**; one voice, no music |
 | Timer, keyboard, joystick | PIT 72.8 Hz, port 201h | the same | Same |
+
+**The joystick in MM1.** MM1 times the one-shots with a 255-round loop whose first sample is
+not a port read but `al`, the code segment's paragraph's low byte (0FAh where the engine loads
+it). Bit 0 (x) clear, x was never counted, so on DOS its joystick worked only when the game was
+loaded at a paragraph with both low bits set. The client takes it as such a load (`| 3`, plain
+build only; the rig keeps the original's, which its checks compare), and MM1's module gives the
+emulated stick a longer travel (`joy_mid` 192, `joy_reach` 168: about 128 counts at rest, 16
+and 240 pushed) since its dead zone is 32 counts either side of the centre. MM3 keeps 40 and 30.
+The client's MM1 runs with Joystick ON therefore differ from the rig's (`mm1_p1_menu_*`).
 | Video driver interface | `Mm1VideoDriver`, 17 operations | `Mm3VideoDriver`, 19 operations | Same operations |
 | Files | `.STA .FRM .BLK .SCN .BIN`, own packing | `.STA .VFR .ZBL .ZSC`, 12-bit LZW | **Different** |
 | Main loop | `main_loop.c` | `main_loop.c` | Same shape |
