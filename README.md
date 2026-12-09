@@ -71,9 +71,9 @@ On a touch screen (always on Android) a d-pad, jump and fire buttons, Esc, Enter
 over the game. Android: see [android/README.md](android/README.md); CI builds the APK.
 
 The keyboard and the gamepad also work the PC joystick, so the games' own "Joystick ON" setting
-plays the same (then fire, not Enter, picks a stage). In Mega Man (1990) the weapon screen (Esc)
-closes only by choosing a weapon: P (the buster), D, S or V, as in the original; in Mega Man 3
-Esc closes it too. F1 and F2 are the games' own slowdown (F2 slower, F1 back). Extra keys and gamepad buttons can be set
+plays the same (then fire, not Enter, picks a stage). The weapon screen (Esc) closes with Esc
+again (gamepad: Y), the weapon kept, or by choosing one: P (the buster), then the weapons' letters.
+In Mega Man (1990) the original closed it only by a letter; here Esc closes it too. F1 and F2 are the games' own slowdown (F2 slower, F1 back). Extra keys and gamepad buttons can be set
 in the settings, on the Controls page: pick a control, press Enter (or A), then the key or button
 for it (Esc cancels); Left takes the extra key away again, and the game's own key always works.
 Each control shows "held" while it is pressed, and the page names the gamepad in use, so the
