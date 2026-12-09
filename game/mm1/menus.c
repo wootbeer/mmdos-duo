@@ -236,10 +236,23 @@ static void queue_select_pieces(int first, int last)
 /* the stage select: before the intro stage is beaten it is the intro stage, after the three
    robot masters it is Wily's; else the screen with the three, left/right (or the joystick)
    move the cursor, Enter (or the button) picks a boss not yet beaten, and his picture is
-   shown for a moment. Then the stage is loaded (load_stage). 1 on F10 or a load error */
+   shown for a moment. Then the stage is loaded (load_stage). 1 on F10 or a load error.
+   With the joystick the original's choice is where the stick is (let go: the middle again); the
+   client moves the cursor a step each time the stick is pushed, and it stays (the stick is the
+   keyboard's and the gamepad's here), takes Enter as well as the button, and the button only
+   once let go since the screen came (the press that left the title is often still down: the
+   original then picked the middle boss at once). The rig keeps the original */
 int mm1_stage_choose(void)
 {
+#if !GAME_LIFT
+    static int stick_was;                           /* the stick's last direction: -1, 0, 1 */
+    static int fire_let_go;                         /* the button let go since the screen came */
+#endif
     if (game_resume_at(MM1_AT_SELECT)) goto wait;   /* a run taken up again (game/resume.h) */
+#if !GAME_LIFT
+    stick_was = 0;
+    fire_let_go = 0;
+#endif
     if (!(bosses_beaten & STAGE_INTRO)) {
         stage_now = STAGE_INTRO;
         return load_stage_call();
@@ -265,6 +278,12 @@ int mm1_stage_choose(void)
         int moved = 0;
         if (joystick_on) {                          /* the stick's position is the choice */
             poll_joystick();
+#if !GAME_LIFT
+            int dir = input_bits & INPUT_LEFT ? -1 : input_bits & INPUT_RIGHT ? 1 : 0;
+            if (dir > 0 && stick_was <= 0 && stage_cursor != CURSOR_LAST) { stage_cursor += CURSOR_STEP; stage_now <<= 1; moved = 1; }
+            if (dir < 0 && stick_was >= 0 && stage_cursor != 0) { stage_cursor -= CURSOR_STEP; stage_now >>= 1; moved = 1; }
+            stick_was = dir;
+#else
             uint8_t want = STAGE_VOLT;
             stage_cursor = CURSOR_STEP;
             if (input_bits & (INPUT_LEFT | INPUT_RIGHT)) {
@@ -273,6 +292,7 @@ int mm1_stage_choose(void)
                 if (input_bits & INPUT_RIGHT) { want = STAGE_DYNA; stage_cursor = CURSOR_LAST; }
             }
             if (want != stage_now) { stage_now = want; moved = 1; }
+#endif
         } else if (last_scancode == KEY_RIGHT_UP) {
             last_scancode = 0;
             if (stage_cursor != CURSOR_LAST) { stage_cursor += CURSOR_STEP; stage_now <<= 1; moved = 1; }
@@ -288,6 +308,13 @@ int mm1_stage_choose(void)
         }
         if (last_scancode == KEY_F10_UP) return 1;
         int chosen = joystick_on ? (input_bits & INPUT_FIRE) != 0 : last_scancode == KEY_ENTER_UP;
+#if !GAME_LIFT
+        if (joystick_on) {
+            if (!chosen) fire_let_go = 1;
+            else if (!fire_let_go) chosen = 0;
+        }
+        if (last_scancode == KEY_ENTER_UP) chosen = 1;
+#endif
         if (!chosen) {
             if (!joystick_on && !moved) idle();
             continue;
