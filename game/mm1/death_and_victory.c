@@ -276,11 +276,19 @@ void mm1_boss_beaten(void)
    for a choice: P the buster, S/V/D a weapon got. Meanwhile E uses an energy tank, F10 empties
    the player's energy (!) and F4 recalibrates the joystick (when on). F10 and F4 act again and
    again until another key, as the key stays the last one seen. Returns the weapon chosen (and
-   sets weapon); the shots are gone */
+   sets weapon); the shots are gone.
+   The client also closes it on Esc pressed again (gamepad Y), the weapon kept: the original has
+   no way out but a weapon's letter, which a gamepad cannot press (the rig keeps the original) */
 uint16_t mm1_weapon_choose(void)
 {
     Mm1Obj *p = mm1_player();
+#if !GAME_LIFT
+    static int esc_let_go;                          /* the Esc that opened it has been let go */
+#endif
     if (game_resume_at(MM1_AT_WEAPONS)) goto wait;  /* a run taken up again (game/resume.h) */
+#if !GAME_LIFT
+    esc_let_go = 0;
+#endif
     mm1_sound_start(SND_PAUSE);
     REGS(mm1_sound_regs(SND_PAUSE));
     for (int i = 0; i < 0x38; i++)                  /* seven lines of eight characters */
@@ -318,6 +326,14 @@ uint16_t mm1_weapon_choose(void)
                 mm1_vid_screen_tile(DIGIT(energy_tanks), 0xC0, 0x11);
             }
         }
+#if !GAME_LIFT
+        if (last_scancode != KEY_ESC) esc_let_go = 1;
+        else if (esc_let_go) {
+            last_scancode = 0;                      /* else the main loop opens it again */
+            for (int i = 0; i < SHOT_COUNT; i++) mm1_shot(i)->flags &= ~OBJ_ACTIVE;
+            return weapon;
+        }
+#endif
         for (uint16_t w = 0; w < 4; w++) {
             if (last_scancode == choices[w].key && (w == 0 || (bosses_beaten & choices[w].boss))) {
                 weapon = w;

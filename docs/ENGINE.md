@@ -53,6 +53,11 @@ build only; the rig keeps the original's, which its checks compare), and MM1's m
 emulated stick a longer travel (`joy_mid` 192, `joy_reach` 168: about 128 counts at rest, 16
 and 240 pushed) since its dead zone is 32 counts either side of the centre. MM3 keeps 40 and 30.
 The client's MM1 runs with Joystick ON therefore differ from the rig's (`mm1_p1_menu_*`).
+
+**MM1's weapon screen** closes only by a weapon's letter in the original, which a gamepad cannot
+press. The client (plain build) also closes it on Esc pressed again once the Esc that opened it
+was let go (gamepad Y), the weapon kept (`mm1_weapon_choose`); the rig keeps the original. So
+`mm1_loop_weapon_menu`, which presses Esc in the screen, differs in the client.
 | Video driver interface | `Mm1VideoDriver`, 17 operations | `Mm3VideoDriver`, 19 operations | Same operations |
 | Files | `.STA .FRM .BLK .SCN .BIN`, own packing | `.STA .VFR .ZBL .ZSC`, 12-bit LZW | **Different** |
 | Main loop | `main_loop.c` | `main_loop.c` | Same shape |
