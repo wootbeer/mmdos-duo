@@ -58,6 +58,11 @@ The client's MM1 runs with Joystick ON therefore differ from the rig's (`mm1_p1_
 press. The client (plain build) also closes it on Esc pressed again once the Esc that opened it
 was let go (gamepad Y), the weapon kept (`mm1_weapon_choose`); the rig keeps the original. So
 `mm1_loop_weapon_menu`, which presses Esc in the screen, differs in the client.
+
+**MM1's stage select with the joystick** takes the stick's position as the choice (let go: the
+middle again), and the button picks, even the press that left the title if it is still down.
+The client (plain build, `mm1_stage_choose`) moves the cursor a step at each push and keeps it,
+picks only after the button was let go once, and takes Enter too; the rig keeps the original.
 | Video driver interface | `Mm1VideoDriver`, 17 operations | `Mm3VideoDriver`, 19 operations | Same operations |
 | Files | `.STA .FRM .BLK .SCN .BIN`, own packing | `.STA .VFR .ZBL .ZSC`, 12-bit LZW | **Different** |
 | Main loop | `main_loop.c` | `main_loop.c` | Same shape |
