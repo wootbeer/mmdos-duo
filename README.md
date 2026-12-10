@@ -51,7 +51,38 @@ cmake -B build-cmake && cmake --build build-cmake       # or: make -C platform
 On Windows, give CMake SDL2 from vcpkg or the SDL2 development zip (`-DSDL2_DIR=...\SDL2-2.x\cmake`),
 or build in MSYS2. Put the game files in `gamefiles/mm1` and `gamefiles/mm3` next to the program
 (or in the current folder), or give their folders on the command line. `mmdos-duo mm3` starts a
-game straight away.
+game straight away. Folder names may be in any letter case (`GameFiles/MM1` works on Linux too).
+
+### Portable, settings on the command line, the log
+
+The program is **portable**: while `portable.txt` (the build puts it next to the program) or a
+`mmdos-duo.ini` is next to it, the settings (`mmdos-duo.ini`), save states (`saves/`) and the log
+(`mmdos-duo.log`) go there too, so the folder can be copied anywhere. Delete `portable.txt` (and
+have no ini there) to keep them in your user folder instead: `%APPDATA%\mmdos-duo` on Windows,
+`~/.local/share/mmdos-duo` on Linux and the Steam Deck (for a program kept where it cannot write,
+such as an AppImage). `--ini FILE` uses that ini, with its folder for the rest. Folders may have
+any letters in their names (UTF-8 on Windows too) and `\` or `/` in their paths.
+
+Every setting of the ini can be given on the command line for one run (the settings menu does
+not write it into the ini): `--key value`, `--key=value`, `--section.key value` (`--keys.jump=Z`,
+`--pad.fire=b`); an on/off setting can go without a value or with `no-` (`--fullscreen`,
+`--no-interpolate`), and `-` is the same as `_` (`--music-volume 60`). `mmdos-duo --help` lists
+them with their values. For example: `mmdos-duo mm3 --fullscreen --widescreen wide --god`.
+
+`mmdos-duo.log` (next to the settings; `--log FILE` elsewhere, `--log none` for none) tells the
+system, the folders used, the games found, OpenGL, the sound and the gamepad, and what went
+wrong if something did (a crash too). An error that stops the program shows in a message box.
+Without a sound device or gamepad support the games still play (silent, or with the keyboard).
+On Android the log is in `Android/data/<package>/files`.
+
+### Steam Deck (and Linux PCs)
+
+CI builds the program in Steam's own runtime (the `steam-runtime` job's artifact). On the Deck:
+in Desktop Mode, put the folder (the program, `portable.txt`, `gamefiles/mm1`, `gamefiles/mm3`)
+somewhere such as `~/Games/mmdos-duo`, add `mmdos-duo` to Steam as a non-Steam game, and under
+its Properties > Compatibility pick "Steam Linux Runtime 3.0 (sniper)"; launch options such as
+`--fullscreen` work there. The Deck's controls are a gamepad to the program (Steam Input's
+gamepad layout), and Back (the View button) opens the settings.
 
 | | Keyboard | Gamepad |
 |---|---|---|
@@ -311,7 +342,7 @@ the settings; `<frame> host save|load|restart|back` does F5, F7, F3 or a step of
 `--wav file.wav` writes the sound, `--ini file` uses (and saves to) that ini, `--touch` shows the
 touch controls, `--state file` writes the game's state trace (as `rig -S`), `--save-at F file`
 saves a state at display frame F, `--load file` starts from a saved state (a script goes on at
-its frame), `--rewind 0|1` overrides the ini, `--seq-check file` runs the sound sequencer's
+its frame), `--rewind 0|1` overrides the ini (any setting can, as above), `--seq-check file` runs the sound sequencer's
 self-check, `--selfcheck` the Enhanced renderer's (`--selfcheck-dump prefix`;
 `--selfcheck-hd` checks the upscaling renderer's 1:1 path the same way). `--subframes n` draws
 n - 1 interpolated pictures each frame without waiting for the display (Interpolation on), and

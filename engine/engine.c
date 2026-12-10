@@ -3,6 +3,7 @@
  * The game runs on its own stack (fiber.h): the converted C keeps its loops and waits, and the
  * end of each display frame (eng_clock_service, wherever the game is) hands control back to the
  * platform: eng_frame runs exactly one display frame. */
+#include "osfile.h"
 #include "engine.h"
 #include "fiber.h"
 #include "state.h"
@@ -167,7 +168,7 @@ static int eng_load_exe(const GameModule *g, const char *dir)
     /* the EXE's size and hash, for save states */
     eng_exe_len = 0;
     eng_exe_fnv = 0xCBF29CE484222325ull;
-    FILE *f = fopen(exe, "rb");
+    FILE *f = eng_fopen(exe, "rb");
     if (f) {
         int c;
         while ((c = getc(f)) != EOF) { eng_exe_fnv = (eng_exe_fnv ^ (uint8_t)c) * 0x100000001B3ull; eng_exe_len++; }
@@ -335,7 +336,7 @@ int eng_key_held(uint8_t scancode) { return eng_cur && eng_keys_down[scancode & 
 
 int eng_log_context(const char *path)
 {
-    eng_log = fopen(path, "w");
+    eng_log = eng_fopen(path, "w");
     if (!eng_log) { perror(path); return 0; }
     return 1;
 }
@@ -348,7 +349,7 @@ void eng_log_close(void)
 
 int eng_state_log(const char *path)
 {
-    eng_state = fopen(path, "w");
+    eng_state = eng_fopen(path, "w");
     if (!eng_state) { perror(path); return 0; }
     eng_state_frames = 0;
     fprintf(eng_state, "# state trace: display-frame game-frame digest\n");

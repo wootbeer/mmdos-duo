@@ -1,5 +1,6 @@
 /* image.c - the games' memory (image.h): the machine's state (machine.h), power on, the EXE
  * loader, DOS's memory blocks, snapshots. Ported from the test rig's PC. */
+#include "osfile.h"
 #include "image.h"
 #include "machine.h"
 #include "clock.h"
@@ -105,7 +106,7 @@ int eng_mem_resize(uint16_t seg, uint16_t paras, uint16_t *largest)
 int eng_image_load(const char *path)
 {
     uint8_t *mem = M.mem;
-    FILE *f = fopen(path, "rb");
+    FILE *f = eng_fopen(path, "rb");
     if (!f) return 1;
     static uint8_t buf[0x100000];
     size_t n = fread(buf, 1, sizeof buf, f);

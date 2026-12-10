@@ -21,7 +21,7 @@ add_custom_command(
 # rig runs the games on too, with its 8086 interpreter and checker; the game modules, the scene,
 # the context, sound and music
 set(MACHINE engine/cpu.c engine/clock.c engine/image.c engine/exepack.c engine/dos.c engine/ports.c
-    engine/display/display.c engine/files.c engine/lift.c)
+    engine/display/display.c engine/files.c engine/osfile.c engine/lift.c)
 file(GLOB ENGINE_SRC CONFIGURE_DEPENDS engine/*.c engine/display/*.c engine/audio/*.c)
 
 if(MSVC)
@@ -60,6 +60,17 @@ if(TARGET SDL2::SDL2 OR TARGET PkgConfig::SDL2)
     set(THREADS_PREFER_PTHREAD_FLAG ON)
     find_package(Threads REQUIRED)
     target_link_libraries(mmdos-duo m Threads::Threads)
+  endif()
+  # portable by default: settings, saves and the log next to the program (platform/portable.txt);
+  # on Windows SDL2.dll goes there too, so the program starts from its folder
+  add_custom_command(TARGET mmdos-duo POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/platform/portable.txt $<TARGET_FILE_DIR:mmdos-duo>)
+  if(WIN32 AND TARGET SDL2::SDL2)
+    get_target_property(SDL2_KIND SDL2::SDL2 TYPE)
+    if(SDL2_KIND STREQUAL "SHARED_LIBRARY")
+      add_custom_command(TARGET mmdos-duo POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:mmdos-duo>)
+    endif()
   endif()
 else()
   message(WARNING "SDL2 not found: only the test rig is built")

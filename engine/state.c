@@ -1,4 +1,5 @@
 /* state.c - save states, quick restart and rewind (state.h) */
+#include "osfile.h"
 #include "state.h"
 #include "engine.h"
 #include "machine.h"
@@ -409,7 +410,7 @@ int eng_state_write(const EngState *s, const char *path, char *err, size_t n)
     pack(&b, s->p, s->n);
     if (b.bad) { snprintf(err, n, "out of memory"); return 0; }
     h.packed = (uint32_t)b.n;
-    FILE *f = fopen(path, "wb");
+    FILE *f = eng_fopen(path, "wb");
     if (!f) { snprintf(err, n, "cannot write %s", path); free(b.p); return 0; }
     int ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(b.p, 1, b.n, f) == b.n;
     ok = (fclose(f) == 0) && ok;
@@ -422,7 +423,7 @@ EngState *eng_state_read(const char *path, char *err, size_t n)
 {
     const GameModule *g = eng_game();
     if (!g) { snprintf(err, n, "no game"); return NULL; }
-    FILE *f = fopen(path, "rb");
+    FILE *f = eng_fopen(path, "rb");
     if (!f) { snprintf(err, n, "no state there"); return NULL; }
     StateHeader h;
     char game[9] = { 0 };

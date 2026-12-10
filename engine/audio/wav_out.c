@@ -1,4 +1,5 @@
 /* wav_out.c - the sound to a WAV file (16-bit stereo at ENG_AUDIO_RATE), for tests (--wav) */
+#include "../osfile.h"
 #include "audio.h"
 #include <string.h>
 
@@ -21,7 +22,7 @@ static void wav_header(FILE *f, long bytes)
 
 int eng_wav_open(EngWav *w, const char *path)
 {
-    w->f = fopen(path, "wb");
+    w->f = eng_fopen(path, "wb");
     w->bytes = 0;
     if (!w->f) { perror(path); return 0; }
     wav_header(w->f, 0);                /* little-endian hosts; filled in at the end */

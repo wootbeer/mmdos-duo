@@ -37,10 +37,12 @@
 #include <string.h>
 #include <math.h>
 #include <ctype.h>
+#include <signal.h>
 #include <sys/stat.h>
 #ifdef _WIN32
 #include <direct.h>
 #endif
+#include "../engine/osfile.h"
 #include "font8x16.h"
 #include "platform.h"
 #include "../engine/upscale.h"
@@ -53,21 +55,14 @@ typedef struct {
     char dir[1024];                     /* where its files were found, "" if not */
 } Game;
 
+static char data_dir[1024];             /* settings, saves, the log (data_find) */
+static int data_portable;
+
 static Game games[] = { { &mm1_module, "" }, { &mm3_module, "" } };
 #define NGAMES (int)(sizeof games / sizeof games[0])
 
-static int file_exists(const char *path)
-{
-    FILE *f = fopen(path, "rb");
-    if (f) fclose(f);
-    return f != NULL;
-}
-
-static int dir_exists(const char *path)
-{
-    struct stat st;
-    return stat(path, &st) == 0 && (st.st_mode & S_IFDIR);
-}
+#define file_exists eng_file_exists
+#define dir_exists eng_dir_exists
 
 /* a folder holds a game if its EXE is there (any letter case the file system gives us) */
 static int try_dir(Game *g, const char *dir)
@@ -94,13 +89,18 @@ static void find_games(int argc, char **argv)
         int found = 0;
         g->dir[0] = 0;
         for (int i = 1; i < argc && !found; i++) found = try_dir(g, argv[i]);
-        const char *roots[] = { base ? base : "", "", "../", own, ext };
-        for (int r = 0; r < 5 && !found; r++) {
-            if (r >= 3 && !roots[r][0]) continue;
-            char d[1100];
-            snprintf(d, sizeof d, r >= 3 ? "%s%s" : "%sgamefiles/%s", roots[r], g->m->id);
-            found = try_dir(g, d);
+        /* gamefiles/<id> next to the program, in the current folder, above it, in the data
+           folder (when it is not next to the program); Android: <id> in the app's files.
+           Folder names in any letter case (GameFiles/MM1 as well) */
+        const char *roots[] = { base ? base : ".", ".", "..", data_dir, own, ext };
+        for (int r = 0; r < 6 && !found; r++) {
+            if (!roots[r][0]) continue;
+            char gf[1100], d[1100];
+            if (r >= 4) found = eng_path_find(roots[r], g->m->id, d, sizeof d) && try_dir(g, d);
+            else found = eng_path_find(roots[r], "gamefiles", gf, sizeof gf)
+                      && eng_path_find(gf, g->m->id, d, sizeof d) && try_dir(g, d);
         }
+        if (found) SDL_Log("%s: %s", g->m->id, g->dir);
     }
     SDL_free(base);
 }
@@ -213,7 +213,7 @@ static void load_script(const char *path)
         {"esc",1},{"enter",28},{"space",57},{"j",36},{"up",72},{"left",75},{"right",77},{"down",80},
         {"f1",59},{"f2",60},{"y",21},{"n",49},{"p",25},{NULL,0}
     };
-    FILE *f = fopen(path, "r");
+    FILE *f = eng_fopen(path, "r");
     char line[256];
     if (!f) { perror(path); return; }
     while (fgets(line, sizeof line, f) && nscript < 1020) {
@@ -340,7 +340,10 @@ static void pad_open(void)
 {
     if (pad) return;
     for (int i = 0; i < SDL_NumJoysticks(); i++)
-        if (SDL_IsGameController(i) && (pad = SDL_GameControllerOpen(i)) != NULL) return;
+        if (SDL_IsGameController(i) && (pad = SDL_GameControllerOpen(i)) != NULL) {
+            SDL_Log("gamepad: %s", SDL_GameControllerName(pad) ? SDL_GameControllerName(pad) : "(no name)");
+            return;
+        }
 }
 
 /* ---------------- options: mmdos-duo.ini ----------------
@@ -427,6 +430,7 @@ static int pad_back_free = 1;           /* Back opens the settings unless [pad] 
 }
 const ClientSettings cfg_defaults = CFG_DEFAULTS;
 ClientSettings cfg_now = CFG_DEFAULTS;
+static ClientSettings cfg_ini, cfg_cli;  /* as the ini left them, and the command line */
 const char *const cfg_filter_names[FILTER_COUNT] = { "Off", "LCD", "CRT", "CRT curved", "Scanlines", "Smooth (xBR)" };
 const char *const cfg_look_names[LOOK_COUNT] = { "Default", "Vivid", "Warm", "Cool", "Cinematic", "Muted" };
 const char *const cfg_display_names[DISPLAY_COUNT] = { "Default", "Stretch", "Integer" };
@@ -610,28 +614,247 @@ static int cfg_pick(const char *v, const char *const *keys, int n, int def)
 
 static int cfg_clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-/* where the ini is: --ini, else next to the program, else the current folder (Android: the
-   app's own files). If there is none yet, the settings menu writes it to the first of those. */
-static void cfg_find(const char *given)
+/* ---------------- the data folder: settings, saves, the log ----------------
+ * Portable (the default): next to the program, when portable.txt or mmdos-duo.ini is there
+ * (the builds put portable.txt there), else in the current folder when one of them is there.
+ * Without either: the user's own folder for programs' data (Windows %APPDATA%\mmdos-duo,
+ * Linux ~/.local/share/mmdos-duo), for a program kept where it cannot write (an AppImage,
+ * Program Files). --ini FILE: that file, and its folder for the rest. Android: the app's files. */
+
+/* the folder without a separator at its end ("." for none) */
+static void dir_clean(char *d, size_t n, const char *from)
 {
-    if (given) { snprintf(cfg_path, sizeof cfg_path, "%s", given); return; }
+    snprintf(d, n, "%s", from && from[0] ? from : ".");
+    size_t len = strlen(d);
+    while (len > 1 && (d[len - 1] == '/' || d[len - 1] == '\\') && !(len == 3 && d[1] == ':')) d[--len] = 0;
+}
+
+static int dir_marked(const char *d)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/portable.txt", d);
+    if (file_exists(p)) return 1;
+    snprintf(p, sizeof p, "%s/mmdos-duo.ini", d);
+    return file_exists(p);
+}
+
+static void data_find(const char *given)
+{
+    if (given) {
+        snprintf(cfg_path, sizeof cfg_path, "%s", given);
+        char d[1024];
+        eng_path_dir(given, d, sizeof d);
+        dir_clean(data_dir, sizeof data_dir, d);
+        data_portable = 1;
+        return;
+    }
 #ifdef __ANDROID__
-    const char *in = SDL_AndroidGetInternalStoragePath();
-    snprintf(cfg_path, sizeof cfg_path, "%s/mmdos-duo.ini", in ? in : ".");
+    dir_clean(data_dir, sizeof data_dir, SDL_AndroidGetInternalStoragePath());
 #else
     char *base = SDL_GetBasePath();
-    snprintf(cfg_path, sizeof cfg_path, "%smmdos-duo.ini", base ? base : "");
+    char b[1024];
+    dir_clean(b, sizeof b, base);
     SDL_free(base);
-    if (!file_exists(cfg_path) && file_exists("mmdos-duo.ini")) snprintf(cfg_path, sizeof cfg_path, "mmdos-duo.ini");
+    data_portable = 1;
+    if (dir_marked(b)) snprintf(data_dir, sizeof data_dir, "%s", b);
+    else if (dir_marked(".")) snprintf(data_dir, sizeof data_dir, ".");
+    else {
+        char *pref = SDL_GetPrefPath("", "mmdos-duo");
+        data_portable = pref == NULL;
+        dir_clean(data_dir, sizeof data_dir, pref ? pref : b);
+        SDL_free(pref);
+    }
 #endif
+    snprintf(cfg_path, sizeof cfg_path, "%s/mmdos-duo.ini", data_dir);
+}
+
+/* a path from the ini or the command line: as it is if absolute, else in the data folder */
+static void data_path(const char *p, char *out, size_t n)
+{
+    if (eng_path_absolute(p)) snprintf(out, n, "%s", p);
+    else snprintf(out, n, "%s/%s", data_dir, p);
+}
+
+/* a folder of ours (music, packs) in any letter case: in the data folder, next to the program,
+   in the current folder, in gamefiles/ in those, or above the current folder. Not there: in the
+   data folder (Android: the app's files) */
+static void folder_find(const char *name, char *out, size_t n)
+{
+#ifdef __ANDROID__
+    snprintf(out, n, "%s/%s", data_dir, name);
+#else
+    char *base = SDL_GetBasePath();
+    char b[1024];
+    dir_clean(b, sizeof b, base);
+    SDL_free(base);
+    const char *roots[] = { data_dir, b, "." };
+    for (int r = 0; r < 3; r++)
+        if (eng_path_find(roots[r], name, out, n) && eng_dir_exists(out)) return;
+    for (int r = 0; r < 3; r++) {
+        char gf[1100];
+        if (eng_path_find(roots[r], "gamefiles", gf, sizeof gf) && eng_path_find(gf, name, out, n) && eng_dir_exists(out)) return;
+    }
+    if (eng_path_find("..", name, out, n) && eng_dir_exists(out)) return;
+    snprintf(out, n, "%s/%s", data_dir, name);
+#endif
+}
+
+/* the log: mmdos-duo.log in the data folder (--log FILE elsewhere, --log none for none), each
+   line written straight away so a crash keeps it; SDL_Log's own output (the console, Android's
+   logcat) as well */
+static FILE *log_file;
+static char log_path[1100];
+static SDL_LogOutputFunction log_prev;
+static void *log_prev_data;
+
+static void log_out(void *ud, int cat, SDL_LogPriority pri, const char *msg)
+{
+    (void)ud;
+    if (log_file) {
+        fprintf(log_file, "[%8.3f] %s\n", SDL_GetTicks() / 1000.0, msg);
+        fflush(log_file);
+    }
+    if (log_prev) log_prev(log_prev_data, cat, pri, msg);
+}
+
+static void on_crash(int sig)
+{
+    if (log_file) { fprintf(log_file, "crashed (signal %d)\n", sig); fflush(log_file); }
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+static void log_open(const char *given)
+{
+    if (given && !strcmp(given, "none")) return;
+    if (given) snprintf(log_path, sizeof log_path, "%s", given);
+    else {
+#ifdef __ANDROID__
+        /* Android/data/<package>/files: reachable over USB or with a file manager */
+        const char *e = SDL_AndroidGetExternalStoragePath();
+        snprintf(log_path, sizeof log_path, "%s/mmdos-duo.log", e ? e : data_dir);
+#else
+        snprintf(log_path, sizeof log_path, "%s/mmdos-duo.log", data_dir);
+#endif
+    }
+    log_file = eng_fopen(log_path, "w");
+    if (!log_file) log_path[0] = 0;
+    SDL_LogGetOutputFunction(&log_prev, &log_prev_data);
+    SDL_LogSetOutputFunction(log_out, NULL);
+    signal(SIGSEGV, on_crash);
+    signal(SIGFPE, on_crash);
+    signal(SIGILL, on_crash);
+    signal(SIGABRT, on_crash);
+}
+
+static long max_frames_cli;             /* --frames given: tests, no message boxes */
+
+/* an error the player must see: in the log, and in a box (a Windows program has no console) */
+static void fatal(const char *what, const char *detail)
+{
+    char m[1400];
+    snprintf(m, sizeof m, "%s: %s", what, detail ? detail : "");
+    SDL_Log("%s", m);
+    if (max_frames_cli) return;
+    if (log_path[0]) snprintf(m + strlen(m), sizeof m - strlen(m), "\n\nMore in %s", log_path);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "mmdos-duo", m, NULL);
+}
+
+/* one setting, from the ini or the command line */
+static int cfg_display_set;             /* [video] display given: the old integer = 1 is not used */
+
+static void cfg_apply(const char *sect, const char *k, char *v)
+{
+    if (!SDL_strcasecmp(sect, "keys")) {
+        int c = control_index(k);
+        SDL_Scancode sc = SDL_GetScancodeFromName(v);
+        if (c >= 0 && sc != SDL_SCANCODE_UNKNOWN) key_map[sc] = pad_key[c];
+    } else if (!SDL_strcasecmp(sect, "pad")) {
+        int c = control_index(k), n = 0;
+        if (c < 0) return;
+        if (!SDL_strcasecmp(v, "none")) { pad_btn[c][0] = pad_btn[c][1] = pad_btn[c][2] = -1; return; }
+        for (char *tok = strtok(v, ", "); tok && n < 3; tok = strtok(NULL, ", ")) {
+            SDL_GameControllerButton b = SDL_GameControllerGetButtonFromString(tok);
+            if (b != SDL_CONTROLLER_BUTTON_INVALID) pad_btn[c][n++] = b;
+        }
+        if (n) while (n < 3) pad_btn[c][n++] = -1;
+    } else if (!SDL_strcasecmp(sect, "video")) {
+        ClientSettings *s = &cfg_now;
+        if (!SDL_strcasecmp(k, "aspect")) s->square = !strcmp(v, "1:1");
+        if (!SDL_strcasecmp(k, "integer") && !cfg_display_set && atoi(v)) s->display = DISPLAY_INTEGER;
+        if (!SDL_strcasecmp(k, "display")) { s->display = cfg_pick(v, cfg_display_keys, DISPLAY_COUNT, 0); cfg_display_set = 1; }
+        if (!SDL_strcasecmp(k, "fullscreen")) s->fullscreen = atoi(v) != 0;
+        if (!SDL_strcasecmp(k, "filter")) s->filter = cfg_pick(v, cfg_filter_keys, FILTER_COUNT, 0);
+        if (!SDL_strcasecmp(k, "color")) s->look = cfg_pick(v, cfg_look_keys, LOOK_COUNT, 0);
+        if (!SDL_strcasecmp(k, "brightness")) s->brightness = cfg_clamp(atoi(v), 50, 150);
+        if (!SDL_strcasecmp(k, "opengl")) s->opengl = atoi(v) != 0;
+        if (!SDL_strcasecmp(k, "renderer")) s->renderer = !SDL_strcasecmp(v, "enhanced");
+        if (!SDL_strcasecmp(k, "smooth")) s->smooth = atoi(v) != 0;
+        if (!SDL_strcasecmp(k, "show_fps")) s->show_fps = atoi(v) != 0;
+        if (!SDL_strcasecmp(k, "widescreen"))
+            s->wide = !SDL_strcasecmp(v, "wide") ? WIDE_PLAY : !SDL_strcasecmp(v, "dimmed") ? WIDE_DIMMED : cfg_clamp(atoi(v), 0, WIDE_COUNT - 1);
+        if (!SDL_strcasecmp(k, "hud")) s->hud_edge = !SDL_strcasecmp(v, "edge");
+        if (!SDL_strcasecmp(k, "side_dim")) s->side_dim = cfg_clamp(atoi(v), 0, 100);
+        if (!SDL_strcasecmp(k, "card_colors")) s->card_colors = !SDL_strcasecmp(v, "ega");
+        if (!SDL_strcasecmp(k, "interpolate")) s->interp = atoi(v) != 0;
+        if (!SDL_strcasecmp(k, "refresh")) refresh_hz = cfg_clamp(atoi(v), 0, 1000);
+        if (!SDL_strcasecmp(k, "upscale")) s->upscale = cfg_clamp(atoi(v), 1, ENG_UPSCALE_MAX);
+        if (!SDL_strcasecmp(k, "upscale_sprites")) s->up_sprites = cfg_pick(v, cfg_upscale_keys, ENG_UPSCALE_COUNT, s->up_sprites);
+        if (!SDL_strcasecmp(k, "upscale_tiles")) s->up_tiles = cfg_pick(v, cfg_upscale_keys, ENG_UPSCALE_COUNT, s->up_tiles);
+        if (!SDL_strcasecmp(k, "packs")) s->packs = atoi(v) != 0;
+        if (!SDL_strcasecmp(k, "pack_dump")) s->pack_dump = atoi(v) != 0;
+        if (!SDL_strcasecmp(k, "packs_folder")) snprintf(packs_dir, sizeof packs_dir, "%s", v);
+    } else if (!SDL_strcasecmp(sect, "sound")) {
+        ClientSettings *s = &cfg_now;
+        if (!SDL_strcasecmp(k, "volume")) s->volume = cfg_clamp(atoi(v), 0, 100);
+        if (!SDL_strcasecmp(k, "speaker")) s->speaker = atoi(v) != 0;
+        if (!SDL_strcasecmp(k, "soft")) s->soft = atoi(v) != 0;
+        if (!SDL_strcasecmp(k, "stereo")) s->stereo = atoi(v) != 0;
+        if (!SDL_strcasecmp(k, "reverb")) s->reverb = cfg_pick(v, cfg_reverb_keys, REVERB_COUNT, 0);
+        if (!SDL_strcasecmp(k, "bass")) s->bass = atoi(v) != 0;
+        if (!SDL_strcasecmp(k, "bandlimit")) s->bandlimit = atoi(v) != 0;
+        for (int i = 0; i < ENG_KINDS; i++) {
+            char name[32];
+            snprintf(name, sizeof name, "vol_%s", eng_kind_keys[i]);
+            if (!SDL_strcasecmp(k, name)) s->kind_volume[i] = cfg_clamp(atoi(v), 0, 100);
+        }
+        if (!SDL_strcasecmp(k, "music")) s->music = atoi(v) != 0;
+        if (!SDL_strcasecmp(k, "music_volume")) s->music_volume = cfg_clamp(atoi(v), 0, 100);
+        if (!SDL_strcasecmp(k, "music_duck")) s->music_duck = cfg_clamp(atoi(v), 0, 100);
+        if (!SDL_strcasecmp(k, "music_mute_jingles")) s->music_mute_jingles = atoi(v) != 0;
+        if (!SDL_strcasecmp(k, "music_fade")) s->music_fade_ms = cfg_clamp(atoi(v), 0, 10000);
+        if (!SDL_strcasecmp(k, "enhanced")) s->enhanced = atoi(v) != 0;
+        if (!SDL_strcasecmp(k, "channels")) s->channels = cfg_clamp(atoi(v), 1, ENG_MAX_CHANNELS);
+        if (!SDL_strcasecmp(k, "instruments")) s->instruments = atoi(v) != 0;
+        for (int i = 0; i < ENG_KINDS; i++) {
+            char name[32];
+            snprintf(name, sizeof name, "inst_%s", eng_kind_keys[i]);
+            if (!SDL_strcasecmp(k, name)) s->inst[i] = cfg_pick(v, eng_inst_keys, ENG_INST_COUNT, s->inst[i]);
+        }
+        if (!SDL_strcasecmp(k, "chorus")) s->chorus = atoi(v) != 0;
+        if (!SDL_strcasecmp(k, "positional")) s->positional = atoi(v) != 0;
+    } else if (!SDL_strcasecmp(sect, "states")) {
+        ClientSettings *s = &cfg_now;
+        if (!SDL_strcasecmp(k, "rewind")) s->rewind = atoi(v) != 0;
+        if (!SDL_strcasecmp(k, "rewind_seconds")) s->rewind_seconds = cfg_clamp(atoi(v), 5, 120);
+    } else if (!SDL_strcasecmp(sect, "game")) {
+        if (!SDL_strcasecmp(k, "slowdown")) cfg_now.slowdown = cfg_clamp(atoi(v), 0, SLOWDOWN_STEPS);
+        if (!SDL_strcasecmp(k, "god")) cfg_now.god = atoi(v) != 0;
+    } else if (!SDL_strcasecmp(sect, "music")) {
+        if (!SDL_strcasecmp(k, "folder")) snprintf(music_dir, sizeof music_dir, "%s", v);
+        else if (n_music_lines < 256) {     /* mapped after music.ini (music_find) */
+            snprintf(music_lines[n_music_lines][0], 64, "%s", k);
+            snprintf(music_lines[n_music_lines][1], 300, "%s", v);
+            n_music_lines++;
+        }
+    }
 }
 
 static void config_load(void)
 {
-    FILE *f = fopen(cfg_path, "r");
+    FILE *f = eng_fopen(cfg_path, "r");
     if (!f) return;
-    char line[256], sect[32] = "";
-    int display_set = 0;
+    char line[1100], sect[32] = "";
     while (fgets(line, sizeof line, f)) {
         char *t = trim(line);
         if (*t == '#' || *t == ';' || !*t) continue;
@@ -639,91 +862,7 @@ static void config_load(void)
         char *eq = strchr(t, '=');
         if (!eq) continue;
         *eq = 0;
-        char *k = trim(t), *v = trim(eq + 1);
-        v = uncomment(v);
-        if (!SDL_strcasecmp(sect, "keys")) {
-            int c = control_index(k);
-            SDL_Scancode sc = SDL_GetScancodeFromName(v);
-            if (c >= 0 && sc != SDL_SCANCODE_UNKNOWN) key_map[sc] = pad_key[c];
-        } else if (!SDL_strcasecmp(sect, "pad")) {
-            int c = control_index(k), n = 0;
-            if (c < 0) continue;
-            if (!SDL_strcasecmp(v, "none")) { pad_btn[c][0] = pad_btn[c][1] = pad_btn[c][2] = -1; continue; }
-            for (char *tok = strtok(v, ", "); tok && n < 3; tok = strtok(NULL, ", ")) {
-                SDL_GameControllerButton b = SDL_GameControllerGetButtonFromString(tok);
-                if (b != SDL_CONTROLLER_BUTTON_INVALID) pad_btn[c][n++] = b;
-            }
-            if (n) while (n < 3) pad_btn[c][n++] = -1;
-        } else if (!SDL_strcasecmp(sect, "video")) {
-            ClientSettings *s = &cfg_now;
-            if (!SDL_strcasecmp(k, "aspect")) s->square = !strcmp(v, "1:1");
-            if (!SDL_strcasecmp(k, "integer") && !display_set && atoi(v)) s->display = DISPLAY_INTEGER;
-            if (!SDL_strcasecmp(k, "display")) { s->display = cfg_pick(v, cfg_display_keys, DISPLAY_COUNT, 0); display_set = 1; }
-            if (!SDL_strcasecmp(k, "fullscreen")) s->fullscreen = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "filter")) s->filter = cfg_pick(v, cfg_filter_keys, FILTER_COUNT, 0);
-            if (!SDL_strcasecmp(k, "color")) s->look = cfg_pick(v, cfg_look_keys, LOOK_COUNT, 0);
-            if (!SDL_strcasecmp(k, "brightness")) s->brightness = cfg_clamp(atoi(v), 50, 150);
-            if (!SDL_strcasecmp(k, "opengl")) s->opengl = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "renderer")) s->renderer = !SDL_strcasecmp(v, "enhanced");
-            if (!SDL_strcasecmp(k, "smooth")) s->smooth = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "show_fps")) s->show_fps = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "widescreen"))
-                s->wide = !SDL_strcasecmp(v, "wide") ? WIDE_PLAY : !SDL_strcasecmp(v, "dimmed") ? WIDE_DIMMED : cfg_clamp(atoi(v), 0, WIDE_COUNT - 1);
-            if (!SDL_strcasecmp(k, "hud")) s->hud_edge = !SDL_strcasecmp(v, "edge");
-            if (!SDL_strcasecmp(k, "side_dim")) s->side_dim = cfg_clamp(atoi(v), 0, 100);
-            if (!SDL_strcasecmp(k, "card_colors")) s->card_colors = !SDL_strcasecmp(v, "ega");
-            if (!SDL_strcasecmp(k, "interpolate")) s->interp = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "refresh")) refresh_hz = cfg_clamp(atoi(v), 0, 1000);
-            if (!SDL_strcasecmp(k, "upscale")) s->upscale = cfg_clamp(atoi(v), 1, ENG_UPSCALE_MAX);
-            if (!SDL_strcasecmp(k, "upscale_sprites")) s->up_sprites = cfg_pick(v, cfg_upscale_keys, ENG_UPSCALE_COUNT, s->up_sprites);
-            if (!SDL_strcasecmp(k, "upscale_tiles")) s->up_tiles = cfg_pick(v, cfg_upscale_keys, ENG_UPSCALE_COUNT, s->up_tiles);
-            if (!SDL_strcasecmp(k, "packs")) s->packs = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "pack_dump")) s->pack_dump = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "packs_folder")) snprintf(packs_dir, sizeof packs_dir, "%s", v);
-        } else if (!SDL_strcasecmp(sect, "sound")) {
-            ClientSettings *s = &cfg_now;
-            if (!SDL_strcasecmp(k, "volume")) s->volume = cfg_clamp(atoi(v), 0, 100);
-            if (!SDL_strcasecmp(k, "speaker")) s->speaker = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "soft")) s->soft = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "stereo")) s->stereo = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "reverb")) s->reverb = cfg_pick(v, cfg_reverb_keys, REVERB_COUNT, 0);
-            if (!SDL_strcasecmp(k, "bass")) s->bass = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "bandlimit")) s->bandlimit = atoi(v) != 0;
-            for (int i = 0; i < ENG_KINDS; i++) {
-                char name[32];
-                snprintf(name, sizeof name, "vol_%s", eng_kind_keys[i]);
-                if (!SDL_strcasecmp(k, name)) s->kind_volume[i] = cfg_clamp(atoi(v), 0, 100);
-            }
-            if (!SDL_strcasecmp(k, "music")) s->music = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "music_volume")) s->music_volume = cfg_clamp(atoi(v), 0, 100);
-            if (!SDL_strcasecmp(k, "music_duck")) s->music_duck = cfg_clamp(atoi(v), 0, 100);
-            if (!SDL_strcasecmp(k, "music_mute_jingles")) s->music_mute_jingles = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "music_fade")) s->music_fade_ms = cfg_clamp(atoi(v), 0, 10000);
-            if (!SDL_strcasecmp(k, "enhanced")) s->enhanced = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "channels")) s->channels = cfg_clamp(atoi(v), 1, ENG_MAX_CHANNELS);
-            if (!SDL_strcasecmp(k, "instruments")) s->instruments = atoi(v) != 0;
-            for (int i = 0; i < ENG_KINDS; i++) {
-                char name[32];
-                snprintf(name, sizeof name, "inst_%s", eng_kind_keys[i]);
-                if (!SDL_strcasecmp(k, name)) s->inst[i] = cfg_pick(v, eng_inst_keys, ENG_INST_COUNT, s->inst[i]);
-            }
-            if (!SDL_strcasecmp(k, "chorus")) s->chorus = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "positional")) s->positional = atoi(v) != 0;
-        } else if (!SDL_strcasecmp(sect, "states")) {
-            ClientSettings *s = &cfg_now;
-            if (!SDL_strcasecmp(k, "rewind")) s->rewind = atoi(v) != 0;
-            if (!SDL_strcasecmp(k, "rewind_seconds")) s->rewind_seconds = cfg_clamp(atoi(v), 5, 120);
-        } else if (!SDL_strcasecmp(sect, "game")) {
-            if (!SDL_strcasecmp(k, "slowdown")) cfg_now.slowdown = cfg_clamp(atoi(v), 0, SLOWDOWN_STEPS);
-            if (!SDL_strcasecmp(k, "god")) cfg_now.god = atoi(v) != 0;
-        } else if (!SDL_strcasecmp(sect, "music")) {
-            if (!SDL_strcasecmp(k, "folder")) snprintf(music_dir, sizeof music_dir, "%s", v);
-            else if (n_music_lines < 256) {     /* mapped after music.ini (music_find) */
-                snprintf(music_lines[n_music_lines][0], 64, "%s", k);
-                snprintf(music_lines[n_music_lines][1], 300, "%s", v);
-                n_music_lines++;
-            }
-        }
+        cfg_apply(sect, trim(t), uncomment(trim(eq + 1)));
     }
     fclose(f);
     bind_back_check();
@@ -732,9 +871,8 @@ static void config_load(void)
 /* the settings menu's keys, as they go in the ini */
 typedef struct { const char *sect, *key; char val[24]; int done; } CfgKey;
 
-static int cfg_keys(CfgKey *k)
+static int cfg_keys(const ClientSettings *s, CfgKey *k)
 {
-    const ClientSettings *s = &cfg_now;
     int n = 0;
 #define CFG_PUT(sec, name, ...) do { k[n].sect = sec; k[n].key = name; k[n].done = 0; snprintf(k[n].val, sizeof k[n].val, __VA_ARGS__); n++; } while (0)
     CFG_PUT("video", "display", "%s", cfg_display_keys[cfg_clamp(s->display, 0, DISPLAY_COUNT - 1)]);
@@ -796,11 +934,18 @@ static int cfg_keys(CfgKey *k)
    (comments, [keys], [pad], other settings) stays as it was */
 void cfg_save(void)
 {
-    CfgKey keys[64];
-    int nk = cfg_keys(keys);
-    static char lines[512][256];
+    CfgKey keys[64], ini_keys[64], cli_keys[64];
+    int nk = cfg_keys(&cfg_now, keys);
+    /* a setting the command line changed is not written while it is as the command line left
+       it: the ini keeps its own */
+    cfg_keys(&cfg_ini, ini_keys);
+    cfg_keys(&cfg_cli, cli_keys);
+    for (int k = 0; k < nk; k++)
+        if (strcmp(cli_keys[k].val, ini_keys[k].val) && !strcmp(keys[k].val, cli_keys[k].val))
+            memcpy(keys[k].val, ini_keys[k].val, sizeof keys[k].val);
+    static char lines[512][1100];
     int nl = 0;
-    FILE *f = fopen(cfg_path, "r");
+    FILE *f = eng_fopen(cfg_path, "r");
     if (f) {
         while (nl < 512 && fgets(lines[nl], sizeof lines[nl], f)) {
             size_t len = strlen(lines[nl]);
@@ -814,7 +959,7 @@ void cfg_save(void)
     int ins_after[512];
     char sect[32] = "";
     for (int i = 0; i < nl; i++) {
-        char buf[256];
+        char buf[1100];
         memcpy(buf, lines[i], sizeof buf);
         char *t = trim(buf);
         ins_after[i] = 0;
@@ -829,11 +974,11 @@ void cfg_save(void)
             ins_after[i] = 1;
         }
     }
-    FILE *o = fopen(cfg_path, "w");
+    FILE *o = eng_fopen(cfg_path, "w");
     if (!o) { SDL_Log("cannot write %s", cfg_path); return; }
     int bind_done = 0;
     for (int i = 0; i < nl; i++) {
-        char buf[256];
+        char buf[1100];
         memcpy(buf, lines[i], sizeof buf);
         char *t = trim(buf);
         char *eq = *t != '#' && *t != ';' && *t != '[' ? strchr(t, '=') : NULL;
@@ -875,6 +1020,120 @@ void cfg_save(void)
     fclose(o);
 }
 
+/* ---------------- settings on the command line ----------------
+ * Every ini setting: --key value, --key=value, or --section.key value when a key is in more than
+ * one section (--keys.jump=Z, --pad.fire=b). A setting that is on or off can go without a value
+ * (--fullscreen) or with no- (--no-fullscreen); - and _ are the same (--music-volume 60). They
+ * hold for this run only: the settings menu does not write them into the ini. */
+static const struct { const char *sect, *key, *what; } cli_extra[] = {
+    { "video", "opengl", "0 for no OpenGL (no screen filters)" },
+    { "video", "refresh", "the display's refresh rate, 0 as the system says" },
+    { "video", "packs_folder", "the texture packs folder" },
+    { "music", "folder", "the custom music folder (also --music_folder)" },
+};
+/* the test tools' own options and how many values they take */
+static const struct { const char *name; int args; } cli_tools[] = {
+    { "frames", 1 }, { "shot", 1 }, { "script", 1 }, { "ini", 1 }, { "wav", 1 }, { "log-context", 1 },
+    { "selfcheck-dump", 1 }, { "state", 1 }, { "seq-check", 1 }, { "subframes", 1 }, { "shot-sub", 1 },
+    { "load", 1 }, { "save-at", 2 }, { "timing", 1 }, { "log", 1 },
+    { "touch", 0 }, { "pokes", 0 }, { "fast", 0 }, { "selfcheck", 0 }, { "selfcheck-hd", 0 },
+    { "help", 0 }, { "h", 0 },
+};
+
+static int cli_is_game(const char *a)
+{
+    for (int k = 0; k < NGAMES; k++) if (!SDL_strcasecmp(a, games[k].m->id)) return 1;
+    return 0;
+}
+
+/* the section a key is in (the first that has it); NULL if none */
+static const char *cli_section(const char *key)
+{
+    static CfgKey k[64];
+    int n = cfg_keys(&cfg_now, k);
+    for (int i = 0; i < n; i++) if (!SDL_strcasecmp(k[i].key, key)) return k[i].sect;
+    for (size_t i = 0; i < sizeof cli_extra / sizeof cli_extra[0]; i++)
+        if (!SDL_strcasecmp(cli_extra[i].key, key)) return cli_extra[i].sect;
+    return NULL;
+}
+
+static void cli_help(void)
+{
+    CfgKey k[64];
+    int n = cfg_keys(&cfg_now, k);
+    char line[200];
+    printf("mmdos-duo [mm1|mm3] [game folder] [--setting value ...]\n\n"
+           "  mm1, mm3         start that game straight away\n"
+           "  --ini FILE       the settings file (its folder holds the saves and the log)\n"
+           "  --log FILE       the log file (--log none: no log file)\n\n"
+           "Settings (as in mmdos-duo.ini; for this run only), with their values now:\n");
+    for (int i = 0; i < n; i++) {
+        snprintf(line, sizeof line, "  --%-20s %s   [%s]", k[i].key, k[i].val, k[i].sect);
+        printf("%s\n", line);
+    }
+    for (size_t i = 0; i < sizeof cli_extra / sizeof cli_extra[0]; i++)
+        printf("  --%s.%-14s %s\n", cli_extra[i].sect, cli_extra[i].key, cli_extra[i].what);
+    printf("  --keys.<control> KEY, --pad.<control> BUTTONS   controls: up down left right jump fire\n"
+           "                   enter esc weapon (as in [keys] and [pad])\n");
+}
+
+/* 1 to go on, 0 to stop (--help) */
+static int cli_settings(int argc, char **argv)
+{
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if (a[0] != '-' || a[1] != '-' || !a[2]) {
+            if (a[0] == '-' && a[1] == 'h' && !a[2]) { cli_help(); return 0; }
+            continue;                   /* a game or a folder */
+        }
+        char name[64], val[1100];
+        const char *eq = strchr(a + 2, '=');
+        size_t len = eq ? (size_t)(eq - (a + 2)) : strlen(a + 2);
+        if (len >= sizeof name) { SDL_Log("unknown option %s", a); continue; }
+        memcpy(name, a + 2, len);
+        name[len] = 0;
+        int tool = -1;
+        for (size_t t = 0; t < sizeof cli_tools / sizeof cli_tools[0]; t++)
+            if (!strcmp(name, cli_tools[t].name)) tool = (int)t;
+        if (tool >= 0) {
+            if (!strcmp(name, "help") || !strcmp(name, "h")) { cli_help(); return 0; }
+            if (!eq) i += cli_tools[tool].args;
+            continue;
+        }
+        for (char *c = name; *c; c++) if (*c == '-') *c = '_';
+        int off = 0;
+        if (!strncmp(name, "no_", 3)) off = 1;
+        char sect[32] = "", *key = name + (off ? 3 : 0), *dot = strchr(key, '.');
+        if (dot) {
+            *dot = 0;
+            snprintf(sect, sizeof sect, "%s", key);
+            key = dot + 1;
+        } else if (!SDL_strcasecmp(key, "music_folder")) { strcpy(sect, "music"); key = "folder"; }
+        else {
+            const char *s = cli_section(key);
+            if (s) snprintf(sect, sizeof sect, "%s", s);
+        }
+        int known_sect = !SDL_strcasecmp(sect, "keys") || !SDL_strcasecmp(sect, "pad")
+                      || (sect[0] && cli_section(key) && !SDL_strcasecmp(sect, cli_section(key)))
+                      || (!SDL_strcasecmp(sect, "music") && !SDL_strcasecmp(key, "folder"));
+        if (!sect[0] || !known_sect) {
+            SDL_Log("unknown option %s (mmdos-duo --help lists them)", a);
+            continue;
+        }
+        if (off) snprintf(val, sizeof val, "0");
+        else if (eq) snprintf(val, sizeof val, "%s", eq + 1);
+        else if (i + 1 < argc && strncmp(argv[i + 1], "--", 2) && !cli_is_game(argv[i + 1]))
+            snprintf(val, sizeof val, "%s", argv[++i]);
+        else snprintf(val, sizeof val, "1");
+        if (!SDL_strcasecmp(val, "on") || !SDL_strcasecmp(val, "yes") || !SDL_strcasecmp(val, "true")) strcpy(val, "1");
+        if (!SDL_strcasecmp(val, "no") || !SDL_strcasecmp(val, "false")) strcpy(val, "0");
+        SDL_Log("command line: [%s] %s = %s", sect, key, val);
+        cfg_apply(sect, key, val);
+    }
+    bind_back_check();
+    return 1;
+}
+
 /* where the custom music is: [music] folder (relative to the ini's folder if not absolute), else
    music/ next to the program, in the current folder, or in gamefiles/ there (Android: the app's
    own files/music, where the folder picker copies a music folder it finds) */
@@ -885,7 +1144,7 @@ static void music_load_map(const char *dir)
     /* music.ini in the folder: key = value lines (as in [music]); the ini's own [music] wins */
     char p[1300];
     snprintf(p, sizeof p, "%s/music.ini", dir);
-    FILE *f = fopen(p, "r");
+    FILE *f = eng_fopen(p, "r");
     if (f) {
         char line[512];
         while (fgets(line, sizeof line, f)) {
@@ -902,29 +1161,10 @@ static void music_load_map(const char *dir)
 static void music_find(void)
 {
     char d[1200];
-    if (music_dir[0]) {
-        const char *slash = strrchr(cfg_path, '/');
-        if (music_dir[0] == '/' || (music_dir[0] && music_dir[1] == ':') || !slash) snprintf(d, sizeof d, "%s", music_dir);
-        else snprintf(d, sizeof d, "%.*s/%s", (int)(slash - cfg_path), cfg_path, music_dir);
-        music_load_map(d);
-        return;
-    }
-#ifdef __ANDROID__
-    const char *in = SDL_AndroidGetInternalStoragePath();
-    snprintf(d, sizeof d, "%s/music", in ? in : ".");
+    if (music_dir[0]) data_path(music_dir, d, sizeof d);
+    else folder_find("music", d, sizeof d);
+    SDL_Log("music folder: %s%s", d, eng_dir_exists(d) ? "" : " (not there)");
     music_load_map(d);
-#else
-    char *base = SDL_GetBasePath();
-    const char *tries[] = { "%smusic", "music", "%sgamefiles/music", "gamefiles/music", "../music" };
-    snprintf(d, sizeof d, "music");
-    for (int i = 0; i < 5; i++) {
-        char t[1200];
-        snprintf(t, sizeof t, tries[i], base ? base : "");
-        if (dir_exists(t)) { memcpy(d, t, sizeof d); break; }
-    }
-    SDL_free(base);
-    music_load_map(d);
-#endif
 }
 
 static SDL_Window *win;
@@ -1213,7 +1453,7 @@ static void menu_activate(int k)
 int state_slot = 1;
 static char msg[80];                    /* shown over the game for a moment */
 static Uint64 msg_until;
-static int rewinding, rewind_cli = -1;  /* --rewind 0|1 over the ini */
+static int rewinding;
 static long save_at = -1;               /* --save-at F file: the state at frame F into file (tests) */
 static const char *save_at_file, *load_file;
 
@@ -1225,21 +1465,9 @@ static void say(const char *fmt, const char *arg)
 
 static void slot_path(char *out, size_t n)
 {
-    const char *slash = strrchr(cfg_path, '/');
-#ifdef _WIN32
-    const char *bs = strrchr(cfg_path, '\\');
-    if (!slash || (bs && bs > slash)) slash = bs;
-#endif
     char dir[1200];
-    if (slash) snprintf(dir, sizeof dir, "%.*s/saves", (int)(slash - cfg_path), cfg_path);
-    else snprintf(dir, sizeof dir, "saves");
-    if (!dir_exists(dir)) {
-#ifdef _WIN32
-        _mkdir(dir);
-#else
-        mkdir(dir, 0755);
-#endif
-    }
+    snprintf(dir, sizeof dir, "%s/saves", data_dir);
+    eng_mkdir(dir);
     snprintf(out, n, "%s/%s-%d.state", dir, cur ? cur->m->id : "game", state_slot);
 }
 
@@ -1302,7 +1530,7 @@ static void slot_move(int d)
    seconds of them (the ring keeps at least one: off is a ring of one, never gone back to) */
 static void rewind_setup(void)
 {
-    int on = rewind_cli >= 0 ? rewind_cli : cfg_now.rewind;
+    int on = cfg_now.rewind;
     eng_rewind_setup(6, on ? cfg_now.rewind_seconds * 12 : 1);
 }
 
@@ -1560,26 +1788,8 @@ static void packs_sync(void)
     int rep = cfg_now.packs, dump = cfg_now.pack_dump;
     if (cur && (rep || dump)) {
         char d[1200];
-        if (packs_dir[0]) {
-            const char *slash = strrchr(cfg_path, '/');
-            if (packs_dir[0] == '/' || packs_dir[1] == ':' || !slash) snprintf(d, sizeof d, "%s", packs_dir);
-            else snprintf(d, sizeof d, "%.*s/%s", (int)(slash - cfg_path), cfg_path, packs_dir);
-        } else {
-#ifdef __ANDROID__
-            const char *in = SDL_AndroidGetInternalStoragePath();
-            snprintf(d, sizeof d, "%s/packs", in ? in : ".");
-#else
-            char *base = SDL_GetBasePath();
-            const char *tries[] = { "%spacks", "packs", "%sgamefiles/packs", "gamefiles/packs", "../packs" };
-            snprintf(d, sizeof d, "packs");
-            for (int i = 0; i < 5; i++) {
-                char t[1200];
-                snprintf(t, sizeof t, tries[i], base ? base : "");
-                if (dir_exists(t)) { memcpy(d, t, sizeof d); break; }
-            }
-            SDL_free(base);
-#endif
-        }
+        if (packs_dir[0]) data_path(packs_dir, d, sizeof d);
+        else folder_find("packs", d, sizeof d);
         snprintf(want, sizeof want, "%s/%s", d, cur->m->id);
     }
     if (!strcmp(want, now) && rep == now_rep && dump == now_dump) return;
@@ -1746,18 +1956,30 @@ static void game_frame(void)
     present();
 }
 
+/* what the log should say about the system, for reports */
+static void log_system(void)
+{
+    SDL_version v;
+    SDL_GetVersion(&v);
+    SDL_Log("mmdos-duo on %s, SDL %d.%d.%d, video %s, audio %s", SDL_GetPlatform(), v.major, v.minor, v.patch,
+            SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "none",
+            SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "none");
+    char *base = SDL_GetBasePath();
+    SDL_Log("program folder: %s", base ? base : "(unknown)");
+    SDL_free(base);
+    SDL_Log("data folder: %s (%s)", data_dir, data_portable ? "portable" : "the user's own");
+    SDL_Log("settings: %s%s", cfg_path, file_exists(cfg_path) ? "" : " (not there yet)");
+}
+
 int main(int argc, char **argv)
 {
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
-        fprintf(stderr, "SDL: %s\n", SDL_GetError());
-        return 1;
-    }
-    const char *ini = NULL, *wav = NULL, *log_ctx = NULL, *state = NULL, *seq_check = NULL;
+    const char *ini = NULL, *wav = NULL, *log_ctx = NULL, *state = NULL, *seq_check = NULL, *log_given = NULL;
     for (int i = 1; i + 1 < argc; i++) {
-        if (!strcmp(argv[i], "--frames")) max_frames = atol(argv[i + 1]);
+        if (!strcmp(argv[i], "--frames")) max_frames = max_frames_cli = atol(argv[i + 1]);
         if (!strcmp(argv[i], "--shot")) shot = argv[i + 1];
         if (!strcmp(argv[i], "--script")) load_script(argv[i + 1]);
         if (!strcmp(argv[i], "--ini")) ini = argv[i + 1];
+        if (!strcmp(argv[i], "--log")) log_given = argv[i + 1];
         if (!strcmp(argv[i], "--wav")) wav = argv[i + 1];
         if (!strcmp(argv[i], "--log-context")) log_ctx = argv[i + 1];
         if (!strcmp(argv[i], "--selfcheck-dump")) { selfcheck = 1; selfcheck_dump = argv[i + 1]; }
@@ -1767,12 +1989,20 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--shot-sub")) shot_sub = atoi(argv[i + 1]);
         if (!strcmp(argv[i], "--load")) load_file = argv[i + 1];
         if (!strcmp(argv[i], "--save-at") && i + 2 < argc) { save_at = atol(argv[i + 1]); save_at_file = argv[i + 2]; }
-        if (!strcmp(argv[i], "--rewind")) rewind_cli = atoi(argv[i + 1]) != 0;
-        if (!strcmp(argv[i], "--timing")) timing_out = fopen(argv[i + 1], "w");
+        if (!strcmp(argv[i], "--timing")) timing_out = eng_fopen(argv[i + 1], "w");
     }
+    data_find(ini);
+    log_open(log_given);
+    /* the picture is a must; sound and gamepads are not (a system without them still plays) */
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) { fatal("Cannot start the video", SDL_GetError()); return 1; }
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) SDL_Log("no sound: %s", SDL_GetError());
+    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) SDL_Log("no gamepads: %s", SDL_GetError());
+    log_system();
     find_games(argc, argv);
-    cfg_find(ini);
     config_load();
+    cfg_ini = cfg_now;
+    if (!cli_settings(argc, argv)) { SDL_Quit(); return 0; }
+    cfg_cli = cfg_now;
     music_find();
     if (log_ctx) eng_log_context(log_ctx);
     if (state) eng_state_log(state);
@@ -1782,7 +2012,11 @@ int main(int argc, char **argv)
     if (cfg_now.fullscreen) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
 #endif
     win = scr_open("mmdos-duo", 960, 720, flags);
-    if (!win) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+    if (!win && (flags & SDL_WINDOW_FULLSCREEN_DESKTOP)) {     /* some systems: not full screen straight away */
+        SDL_Log("full screen window failed (%s): windowed", SDL_GetError());
+        win = scr_open("mmdos-duo", 960, 720, flags & ~SDL_WINDOW_FULLSCREEN_DESKTOP);
+    }
+    if (!win) { fatal("Cannot open the window", SDL_GetError()); return 1; }
     aud_open();
     if (wav) aud_wav_open(wav);
     pad_open();
@@ -1814,7 +2048,7 @@ int main(int argc, char **argv)
             view_extra_sync();
             if (load_file) {                /* --load: from that state on (the input before it is in it) */
                 char err[160];
-                if (!eng_state_load(load_file, err, sizeof err)) { fprintf(stderr, "%s: %s\n", load_file, err); return 1; }
+                if (!eng_state_load(load_file, err, sizeof err)) { fatal(load_file, err); return 1; }
                 frame = (long)eng_clock_frame();
                 keys_after_load(0);
                 load_file = NULL;
@@ -1869,6 +2103,9 @@ int main(int argc, char **argv)
     eng_state_close();
     if (seq_check) eng_seq_check_close(NULL);
     scr_close();
+    SDL_Log("closed");
+    if (log_file) fclose(log_file);
+    log_file = NULL;
     SDL_Quit();
     return 0;
 }

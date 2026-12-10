@@ -47,6 +47,8 @@ void aud_open(void)
     want.freq = ENG_AUDIO_RATE; want.format = AUDIO_S16SYS; want.channels = 2; want.samples = 1024;
     aud_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
     if (aud_dev) SDL_PauseAudioDevice(aud_dev, 0);
+    if (aud_dev) SDL_Log("sound: %d Hz, %d channels", have.freq, have.channels);
+    else SDL_Log("no sound device: %s", SDL_GetError());
 }
 
 void aud_close(void)
