@@ -148,6 +148,7 @@ static void smenu_build(void)
     smenu_choice("Screen filter", &cfg_now.filter, cfg_filter_names, FILTER_COUNT);
     smenu_choice("Color", &cfg_now.look, cfg_look_names, LOOK_COUNT);
     smenu_number("Brightness", &cfg_now.brightness, 50, 5, 21, "%");
+    smenu_choice("Show frame rate", &cfg_now.show_fps, smenu_onoff, 2);
     smenu_action("Enhanced video...", DO_PAGE_VIDEO);
     smenu_number("Volume", &cfg_now.volume, 0, 5, 21, "");
     smenu_choice("Speaker tone", &cfg_now.speaker, smenu_onoff, 2);

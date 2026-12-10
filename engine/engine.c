@@ -109,8 +109,11 @@ static void eng_routine(const Lifted *l)
     if (eng_cur && eng_cur->context) eng_cur->context->routine(l);
 }
 
+unsigned long eng_game_frames;          /* game frames ended so far (engine.h): for the frame rate shown */
+
 static void eng_game_frame(void)
 {
+    eng_game_frames++;
     if (eng_cur && eng_cur->context) eng_cur->context->game_frame();
     if (eng_replay_on) { eng_state_frames++; return; }
     if (eng_state && eng_cur && eng_cur->digest)

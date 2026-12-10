@@ -54,6 +54,7 @@ typedef struct GameModule {
 } GameModule;
 
 extern const GameModule mm1_module, mm3_module;
+extern unsigned long eng_game_frames;   /* game frames ended so far (the frame rate shown) */
 extern const GameModule *const eng_games[];
 #define ENG_NGAMES 2
 

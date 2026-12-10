@@ -27,6 +27,9 @@
 # 1 = the same as display = integer (older setting)
 #integer = 0
 #fullscreen = 0
+# the frame rates in the top right corner: pictures and game frames a second, the display's
+# refresh rate, and whether the picture waits for it (vsync)
+#show_fps = 0
 # screen filter: off, lcd, crt, crt-curved, scanlines or xbr (smooth). Needs OpenGL
 #filter = off
 # colour look: default, vivid, warm, cool, cinematic or muted

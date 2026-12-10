@@ -57,6 +57,7 @@ typedef struct {
     int pack_dump;      /* Enhanced: write the images on the screen to packs/<game>/dump/ */
     int rewind;         /* save states: keep the last seconds for rewind (Backspace) */
     int rewind_seconds; /* how many */
+    int show_fps;       /* the frame rates in a corner */
 } ClientSettings;
 
 extern ClientSettings cfg_now;
