@@ -576,9 +576,9 @@ static void draw(const Shown *sh, const EngSceneView *v)
 
 int eng_scene_force_hd;
 
-void eng_scene_latch(void)
+int eng_scene_latch(void)
 {
-    if (L.any && L.seq == S.show_seq) { L.from = L.now; return; }      /* nothing new: hold */
+    if (L.any && L.seq == S.show_seq) return 0;     /* nothing new: still between the same two */
     L.from = L.now;
     L.now.ok = eng_scene_ready() && S.shown.lines_done >= S.lines;
     L.now.sh = S.shown;
@@ -586,6 +586,7 @@ void eng_scene_latch(void)
     L.now.cut = S.cut_seq;
     L.seq = S.show_seq;
     L.any = 1;
+    return 1;
 }
 
 /* where the camera is, on the map: the page's map pixel at the screen's top left */

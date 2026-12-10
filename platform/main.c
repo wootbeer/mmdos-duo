@@ -1608,21 +1608,39 @@ static int enhanced_picture(double behind)
     return 1;
 }
 
-/* the high-refresh interpolation: pictures between this game frame and the one before, each
-   shown at the display's next refresh (vsync), until this frame's own; --subframes n (tests)
-   draws n - 1 of them, without waiting */
+/* the high-refresh interpolation: pictures between the game frame before and this one, each at
+   the display's next refresh (vsync). A game frame can take several retraces (F2's slowdown:
+   2 from 8, 3 from 20): the pictures go from the frame before to this one over all of them,
+   each drawn where its time falls, not at a fixed step, so motion is even at any refresh rate.
+   --subframes n (tests) draws n - 1 of them a retrace, at fixed steps, without waiting */
+static unsigned long interp_at, interp_gap = 1;     /* the retrace of the last new frame; retraces since the one before */
+
+static void interp_latch(void)
+{
+    unsigned long r = (unsigned long)eng_clock_frame();
+    if (!eng_scene_latch()) return;
+    unsigned long g = r - interp_at;
+    interp_gap = g < 1 ? 1 : g > 4 ? 4 : g;          /* a longer wait (a pause) is not a pace */
+    interp_at = r;
+}
+
+/* how far back toward the frame before: f is how far into this retrace (0 its start, 1 its end) */
+static double interp_behind(double f)
+{
+    double into = (double)((unsigned long)eng_clock_frame() - interp_at) + (f < 0 ? 0 : f > 1 ? 1 : f);
+    return into >= interp_gap ? 0 : 1.0 - into / interp_gap;
+}
+
 static void interpolate(void)
 {
     int hz = refresh_hz ? refresh_hz : scr_refresh_hz();
-    int k = subframes ? subframes : (hz + 3) / 60;        /* pictures a game frame, this one's included */
-    if (k < 2) return;
-    if (k > 8) k = 8;
-    Uint64 t0 = SDL_GetPerformanceCounter(), step = freq / 60 / (Uint64)k, per = freq / (Uint64)(hz > 0 ? hz : 60);
-    for (int i = 1; i < k; i++) {
-        /* each picture waits for a refresh: only if this one and the frame's own still fit in
-           the frame's time (the game's pace stays 60 frames a second) */
-        if (!subframes && SDL_GetPerformanceCounter() + (Uint64)(k - i + 1) * per > next + freq / 60 + per / 4) return;
-        if (!enhanced_picture(1.0 - (double)i / k)) return;
+    Uint64 slot = freq / 60, per = freq / (Uint64)(hz > 0 ? hz : 60), end = next + slot;
+    for (int i = 1; i < (subframes ? subframes : 9); i++) {
+        Uint64 now = SDL_GetPerformanceCounter();
+        /* room for this picture and the retrace's own before the retrace's time is up */
+        if (!subframes && now + 2 * per > end + per / 4) return;
+        double f = subframes ? (double)i / subframes : (double)(now + per - (end - slot)) / (double)slot;
+        if (!enhanced_picture(interp_behind(f))) return;
         scr_picture_scaled(wide_rgb, (320 + 2 * wide_now) * scale_now, 200 * scale_now, scale_now);
         touch_draw(cur != NULL);
         int w, h;
@@ -1632,7 +1650,8 @@ static void interpolate(void)
         scr_present(last && shot && shot_sub == i ? shot : NULL);
         if (subframes) continue;
         /* without vsync the swap does not wait: wait here for the next picture's time */
-        Uint64 due = t0 + step * (Uint64)i, now = SDL_GetPerformanceCounter();
+        Uint64 due = now + per;
+        now = SDL_GetPerformanceCounter();
         if (now < due) SDL_Delay((Uint32)((due - now) * 1000 / freq));
     }
 }
@@ -1646,12 +1665,13 @@ static void present(void)
         eng_image_picture(gfx_rgb);
         if (selfcheck) eng_scene_check(gfx_rgb, (long)eng_clock_frame(), selfcheck_dump);
     }
+    int interp = !text && cfg_now.renderer && cfg_now.interp && !smenu_is_open();
     if (!text && cfg_now.renderer) {
-        eng_scene_latch();
-        if (cfg_now.interp && !smenu_is_open()) interpolate();
+        interp_latch();
+        if (interp) interpolate();
     }
     if (text) scr_picture(text_rgb, 640, 400);
-    else if (cfg_now.renderer && enhanced_picture(0)) scr_picture_scaled(wide_rgb, (320 + 2 * wide_now) * scale_now, 200 * scale_now, scale_now);
+    else if (cfg_now.renderer && enhanced_picture(interp ? interp_behind(1) : 0)) scr_picture_scaled(wide_rgb, (320 + 2 * wide_now) * scale_now, 200 * scale_now, scale_now);
     else scr_picture(gfx_rgb, 320, 200);
     touch_draw(cur != NULL);
     if (cur) msg_draw();

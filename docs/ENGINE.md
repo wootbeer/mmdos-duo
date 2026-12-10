@@ -189,7 +189,9 @@ from main-memory buffers copied to interleaved banks; MM1's Tandy mode 9; the se
 - **Locked:** one game frame per refresh at 60 (or 70) Hz. Offered only after Phase 0 measures how often
   the original takes more than one retrace a frame. Changes speed, not logic.
 - **Display:** shown at the game's rate; Enhanced can interpolate to the monitor's refresh from the last
-  two frames' sprite positions (matched by source object) and camera.
+  two frames' sprite positions (matched by source object) and camera. The two stay latched until the
+  next frame is shown (`eng_scene_latch` returns 1 then), and the pictures go between them over all the
+  retraces the frame takes, by time (`interp_behind` in `platform/main.c`).
 - **The picture:** taken at the end of the retrace, not at its start. MM1 on EGA sets the pel panning
   during the retrace and the start address after it, so a picture taken at the retrace's start paired
   a new start address with an old panning: the screen jumped 4 pixels when scrolling began.
