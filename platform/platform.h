@@ -58,6 +58,8 @@ typedef struct {
     int rewind;         /* save states: keep the last seconds for rewind (Backspace) */
     int rewind_seconds; /* how many */
     int show_fps;       /* the frame rates in a corner */
+    int slowdown;       /* the games' F1/F2 slowdown, kept: 0 the original's pace */
+#define SLOWDOWN_STEPS 64               /* the games' own top (F2 stops there) */
 } ClientSettings;
 
 extern ClientSettings cfg_now;

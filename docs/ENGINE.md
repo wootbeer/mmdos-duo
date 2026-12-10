@@ -190,6 +190,10 @@ from main-memory buffers copied to interleaved banks; MM1's Tandy mode 9; the se
   the original takes more than one retrace a frame. Changes speed, not logic.
 - **Display:** shown at the game's rate; Enhanced can interpolate to the monitor's refresh from the last
   two frames' sprite positions (matched by source object) and camera.
+- **The picture:** taken at the end of the retrace, not at its start. MM1 on EGA sets the pel panning
+  during the retrace and the start address after it, so a picture taken at the retrace's start paired
+  a new start address with an old panning: the screen jumped 4 pixels when scrolling began.
+  `eng_picture` runs the game to that point (`eng_clock_picture_arm`, 1.3 ms after the frame end).
 
 ### Control flow
 

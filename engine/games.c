@@ -30,7 +30,7 @@ const GameModule mm1_module = {
     /* MM1 counts the one-shots in a loop of 255 rounds (6 instructions each) and takes 32
        counts either side of the centre as still: at rest about 128 counts, pushed about 16 or
        240 (40 and 30 give 27 at rest, under its dead zone, so it saw left held for good) */
-    .joy_mid = 192, .joy_reach = 168,
+    .joy_mid = 192, .joy_reach = 168, .slowdown_loc = 0x1206,
 };
 
 const GameModule mm3_module = {
@@ -40,6 +40,7 @@ const GameModule mm3_module = {
     .sound_lists = 0x0256, .nsounds = 13, .sound_kinds = eng_sound_kinds, .jingles = ENG_JINGLES,
     .context = &mm3_context_hooks, .video = &mm3_video_ops,
     .lifted = mm3_lifted, .nlifted = &mm3_nlifted, .code_para = 0x0000, .data_para = 0x0000,
+    .slowdown_loc = 0x5390,
 };
 
 const GameModule *const eng_games[ENG_NGAMES] = { &mm1_module, &mm3_module };
