@@ -95,6 +95,8 @@ or a tap) change; Esc, B or F12 closes. They are saved to `mmdos-duo.ini` (`[vid
 - Screen filter: Off, LCD, CRT, CRT curved, Scanlines or Smooth (xBR). Off is a sharp scale:
   square pixels, smoothed only where a pixel edge falls between two screen pixels
 - Color: Default, Vivid, Warm, Cool, Cinematic or Muted; Brightness
+- Show frame rate: pictures and game frames a second, the display's refresh rate and whether the
+  picture waits for it (vsync), in the top right corner. EGA plays at 60 game frames a second
 - Volume
 - Speaker tone: a small speaker's gentle low pass
 - Soft tone: the square rounded toward a warmer, rounder wave

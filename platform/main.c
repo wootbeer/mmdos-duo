@@ -417,7 +417,7 @@ static int pad_back_free = 1;           /* Back opens the settings unless [pad] 
     .renderer = 0, .smooth = 0, .wide = WIDE_OFF, .hud_edge = 0, .side_dim = 50, .card_colors = 0, \
     .interp = 0, .upscale = 1, .up_sprites = ENG_UPSCALE_SCALENX, .up_tiles = ENG_UPSCALE_SCALENX, \
     .packs = 0, .pack_dump = 0, \
-    .rewind = 0, .rewind_seconds = 30, \
+    .rewind = 0, .rewind_seconds = 30, .show_fps = 0, \
 }
 const ClientSettings cfg_defaults = CFG_DEFAULTS;
 ClientSettings cfg_now = CFG_DEFAULTS;
@@ -659,6 +659,7 @@ static void config_load(void)
             if (!SDL_strcasecmp(k, "opengl")) s->opengl = atoi(v) != 0;
             if (!SDL_strcasecmp(k, "renderer")) s->renderer = !SDL_strcasecmp(v, "enhanced");
             if (!SDL_strcasecmp(k, "smooth")) s->smooth = atoi(v) != 0;
+            if (!SDL_strcasecmp(k, "show_fps")) s->show_fps = atoi(v) != 0;
             if (!SDL_strcasecmp(k, "widescreen"))
                 s->wide = !SDL_strcasecmp(v, "wide") ? WIDE_PLAY : !SDL_strcasecmp(v, "dimmed") ? WIDE_DIMMED : cfg_clamp(atoi(v), 0, WIDE_COUNT - 1);
             if (!SDL_strcasecmp(k, "hud")) s->hud_edge = !SDL_strcasecmp(v, "edge");
@@ -773,6 +774,7 @@ static int cfg_keys(CfgKey *k)
     CFG_PUT("sound", "positional", "%d", s->positional);
     CFG_PUT("states", "rewind", "%d", s->rewind);
     CFG_PUT("states", "rewind_seconds", "%d", s->rewind_seconds);
+    CFG_PUT("video", "show_fps", "%d", s->show_fps);
 #undef CFG_PUT
     return n;
 }
@@ -1270,6 +1272,32 @@ static void rewind_setup(void)
     eng_rewind_setup(6, on ? cfg_now.rewind_seconds * 12 : 1);
 }
 
+/* the frame rates, top right: pictures shown and game frames a second (each over the last
+   second), the display's refresh and whether the swap waits for it */
+static void fps_draw(void)
+{
+    static Uint64 t0;
+    static unsigned long shown, games0;
+    static char txt[96];
+    Uint64 now = SDL_GetPerformanceCounter();
+    shown++;
+    if (!t0 || now < t0) { t0 = now; shown = 0; games0 = eng_game_frames; }
+    Uint64 hz = SDL_GetPerformanceFrequency();
+    if (now - t0 >= hz) {
+        double s = (double)(now - t0) / (double)hz;
+        snprintf(txt, sizeof txt, "%.1f fps  game %.1f/s  %d Hz%s", shown / s, (eng_game_frames - games0) / s,
+                 scr_refresh_hz(), scr_is_gl() ? (SDL_GL_GetSwapInterval() ? " vsync" : " no vsync") : "");
+        t0 = now; shown = 0; games0 = eng_game_frames;
+    }
+    if (!txt[0]) return;
+    int w, h;
+    scr_output_size(&w, &h);
+    int sc = h / 240 > 1 ? h / 240 : 1;
+    float x = w - (float)(strlen(txt) * 8 + 8) * sc, y = 8.0f * sc;
+    olay_rect(x - 2 * sc, y - 2 * sc, (float)(strlen(txt) * 8 + 4) * sc, 20.0f * sc, 0, 0, 0, 140);
+    olay_text(x, y, txt, (float)sc, 255, 255, 160, 230);
+}
+
 /* the message, over the game */
 static void msg_draw(void)
 {
@@ -1579,6 +1607,7 @@ static void present(void)
     else scr_picture(gfx_rgb, 320, 200);
     touch_draw(cur != NULL);
     if (cur) msg_draw();
+    if (cfg_now.show_fps) fps_draw();
     int w, h;
     scr_output_size(&w, &h);
     smenu_draw(w, h);
