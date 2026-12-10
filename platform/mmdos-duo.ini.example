@@ -4,7 +4,7 @@
 [keys]
 # extra keys for the game's controls, by SDL key name. The games' own keys keep working.
 # The settings menu's Controls page sets these (and [pad]), and writes both sections whole.
-# controls: up, down, left, right, jump, fire, enter, esc
+# controls: up, down, left, right, jump, fire, enter, esc, weapon (the next weapon; Tab)
 #jump = Z
 #fire = X
 
@@ -16,6 +16,7 @@
 #fire = b, x
 #enter = start
 #esc = y
+#weapon = rightshoulder
 
 [video]
 # The settings menu (F12, Back on a gamepad, MENU on the touch controls) writes these.

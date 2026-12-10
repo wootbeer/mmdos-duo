@@ -33,6 +33,8 @@ enum {
     KEY_ENTER_UP = 0x9C, KEY_SPACE_UP = 0xB9, KEY_F4_UP = 0xBE, KEY_F10_UP = 0xC4,
     KEY_C_UP = 0xAE, KEY_S_UP = 0x9F, KEY_V_UP = 0xAF, KEY_D_UP = 0xA0, KEY_P_UP = 0x99,
     KEY_E_UP = 0x92, KEY_N_UP = 0xB1,
+    /* the client's gamepad keys (platform/main.c): A is J, Start Enter, the right shoulder Tab */
+    KEY_ENTER = 0x1C, KEY_J_UP = 0xA4, KEY_TAB_UP = 0x8F,
 };
 
 /* the converted routines, by their address (see above) */
@@ -169,6 +171,9 @@ int mm1_death_frame(void);
 enum { BOSS_GOES_ON, BOSS_OVER, BOSS_AT_ONCE };
 int mm1_boss_frame(void);
 uint16_t mm1_weapon_choose(void);
+#if !GAME_LIFT
+void mm1_weapon_next(int dir);          /* the client: the weapon got after (1) or before (-1) this one */
+#endif
 /* setup_text.c */
 void mm1_setup_menu_draw(void);
 

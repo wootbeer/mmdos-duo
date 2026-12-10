@@ -63,6 +63,20 @@ was let go (gamepad Y), the weapon kept (`mm1_weapon_choose`); the rig keeps the
 middle again), and the button picks, even the press that left the title if it is still down.
 The client (plain build, `mm1_stage_choose`) moves the cursor a step at each push and keeps it,
 picks only after the button was let go once, and takes Enter too; the rig keeps the original.
+
+**Every screen with a gamepad.** The gamepad (and the touch controls) send fixed keys
+(`pad_key` in `platform/main.c`: the D-pad the arrows, A J, B/X Space, Start Enter, Y Esc, the
+right shoulder Tab), so a screen that waits for any other key cannot be left with one. The plain
+build therefore also takes, in both games (`#if !GAME_LIFT`, the rig keeps the originals):
+the setup screen, A or Space steps the line's choice and starts on "Start Game"; the title and
+picture waits, J as well as Space (in the joystick's branch too); the stage select, J picks (MM3
+with the joystick: a step a push, the original steps again at each redraw while it is held);
+in play, Enter pauses as F9 does and again goes on (MM3: the release, then any key), and Tab (a
+control of its own, Weapon) changes to the next weapon got (`mm1_weapon_next`, `weapon_next`,
+which clear the shots as the weapon menu does); the weapon menu, Left/Right/Tab change to the
+weapon got before or after and close it, Space uses an energy tank as E does, each only if
+pressed while the menu is open; game over, J or Enter continue (C), Esc goes to the stage select
+(S). The client's runs of scripts that press these keys there differ from the rig's.
 | Video driver interface | `Mm1VideoDriver`, 17 operations | `Mm3VideoDriver`, 19 operations | Same operations |
 | Files | `.STA .FRM .BLK .SCN .BIN`, own packing | `.STA .VFR .ZBL .ZSC`, 12-bit LZW | **Different** |
 | Main loop | `main_loop.c` | `main_loop.c` | Same shape |
