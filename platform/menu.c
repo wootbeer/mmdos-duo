@@ -141,6 +141,7 @@ static void smenu_build(void)
     smenu_action("Save states...", DO_PAGE_STATES);
     smenu_action("Controls...", DO_PAGE_CONTROLS);
     smenu_number("Game slowdown", &cfg_now.slowdown, 0, 1, SLOWDOWN_STEPS + 1, "");
+    smenu_choice("God mode", &cfg_now.god, smenu_onoff, 2);
     smenu_choice("Display", &cfg_now.display, cfg_display_names, DISPLAY_COUNT);
     smenu_choice("Aspect", &cfg_now.square, smenu_aspect, 2);
 #ifndef __ANDROID__

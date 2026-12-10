@@ -12,6 +12,7 @@
 #include <string.h>
 #include "menus.h"
 #include "input_timer.h"
+#include "../shared/vtap.h"
 
 /* death and victory: eight pieces flying out from a point (code segment) */
 GAME_VIEW_BEGIN
@@ -131,6 +132,7 @@ int mm1_death_frame(void)
         for (int i = 0; i < 8; i++)                 /* the CONTINUE / STAGES sign */
             mm1_vid_screen_tile(V8(GAME_OVER_SIGN + i), (uint16_t)(0xA0 + 0x20 * (i / 4)), (uint16_t)(8 + i % 4));
         REGS(si = 8);
+        vtap_hold(1);                               /* (the Enhanced picture: the stage stays under the sign) */
         for (;;) {                                  /* C to continue, S for the stage select */
             REGS(al = 1);
 #if !GAME_LIFT
@@ -139,12 +141,14 @@ int mm1_death_frame(void)
             if (last_scancode == KEY_ESC) last_scancode = KEY_S_UP;
 #endif
             if (last_scancode == KEY_C_UP) {
+                vtap_hold(0);
                 last_scancode = 0;
                 back_to_start(1);                   /* the weapons refilled */
                 death_timer++;                      /* and he beams in */
                 return DEATH_BACK_IN;
             }
             if (!(stage_now & (STAGE_INTRO | STAGE_WILY)) && last_scancode == KEY_S_UP) {
+                vtap_hold(0);
                 last_scancode = 0;
                 input_bits = 0;
                 screen_state = 0;

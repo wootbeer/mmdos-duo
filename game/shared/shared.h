@@ -121,4 +121,12 @@ GAME_VIEW_END
 _Static_assert(sizeof(ShFrameSprite) == 0x0A, "ShFrameSprite");
 _Static_assert(sizeof(ShSpriteImage) == 5, "ShSpriteImage");
 _Static_assert(sizeof(ShSprite) == 0x14, "ShSprite");
+/* God mode (the client's settings; game/shared/keyboard.c): the player takes no damage, as with
+   the setup screens' N, D cheat, and in MM3 not even from spikes. Never in the rig */
+#if GAME_LIFT
+#define GOD_MODE 0
+#else
+extern int game_god_mode;
+#define GOD_MODE game_god_mode
+#endif
 #endif

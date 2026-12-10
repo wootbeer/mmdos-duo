@@ -7,6 +7,7 @@
  * a frame runs go through call_asm (main_loop.h: that is where the verifier checks them); the
  * ones that wait for keys are nocheck. */
 #include "main_loop.h"
+#include "../shared/vtap.h"
 
 /* the sprite sets loaded at the start: each into a memory block (its segment and size are
    the two words at block), from a list of (file name, record table) pairs ending in 0 */
@@ -49,6 +50,7 @@ static void main_slow_down(void)
 /* F9: pause until F9 is let go and then any key; "PAUSE" on the screen meanwhile */
 static void main_pause(void)
 {
+    vtap_hold(1);                           /* (the Enhanced picture: the stage stays under it) */
     if (game_resume_at(MM3_AT_PAUSED)) goto paused;
     game_resume_at(MM3_AT_PAUSE);
 #if GAME_LIFT
@@ -66,6 +68,7 @@ paused:
         game_safe_point(MM3_AT_PAUSED);
         idle();
     }
+    vtap_hold(0);
     last_scancode = 0;
 }
 
@@ -148,7 +151,9 @@ static void main_play_stage(void)
                 objects_frame_end();
                 if (last_scancode == SC_ESC) {
                 weapons:
+                    vtap_hold(1);                   /* (the Enhanced picture: the stage stays under it) */
                     weapon_menu_run();
+                    vtap_hold(0);
                 }
 #if !GAME_LIFT
                 if (last_scancode == RELEASED(SC_TAB)) {    /* the client: Tab (right shoulder), the next weapon */

@@ -67,6 +67,8 @@
 [game]
 # The games' own F1/F2 slowdown, 0 (the original speed) to 64; F1/F2 in a game change it.
 slowdown = 0
+# God mode: the player takes no damage (0 off, 1 on)
+god = 0
 
 [sound]
 # PC speaker volume, 0 to 100
