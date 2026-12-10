@@ -70,6 +70,9 @@ game straight away.
 On a touch screen (always on Android) a d-pad, jump and fire buttons, Esc, Enter and MENU appear
 over the game. Android: see [android/README.md](android/README.md); CI builds the APK.
 
+On Mega Man 3's setup screen the D-pad picks a line and changes it, A or B (as J and Space) also
+changes the line's choice and starts the game on "Start Game" (Start, as Enter, does too; Y is Esc,
+which leaves the game, as on DOS).
 The keyboard and the gamepad also work the PC joystick, so the games' own "Joystick ON" setting
 plays the same (then fire picks a stage). In Mega Man (1990) the stage select's cursor follows
 the original's stick only while it is pushed; here each push moves it a step and it stays, as

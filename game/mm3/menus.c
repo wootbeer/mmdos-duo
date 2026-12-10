@@ -40,6 +40,18 @@ int setup_choose(void)
         if (redraw) VIA(call_asm(SETUP_DRAW), setup_draw, setup_lines_draw());
         redraw = 1;
         uint16_t pair = V16(SETUP_CHOICES + 2 * setup_line);   /* (choice, last choice) */
+#if !GAME_LIFT
+        /* the client: a gamepad's A (J) or B (Space) changes the line's choice, round to the
+           first after the last, and on "Start Game" starts it, as Enter does */
+        if (last_scancode == RELEASED(SC_J) || last_scancode == RELEASED(SC_SPACE)) {
+            if (setup_line == SETUP_LINES - 1) last_scancode = RELEASED(SC_ENTER);
+            else {
+                last_scancode = 0;
+                V8(pair) = V8(pair) == V8(pair + 1) ? 0 : (uint8_t)(V8(pair) + 1);
+                continue;
+            }
+        }
+#endif
         switch (last_scancode) {
         case RELEASED(SC_UP):
             last_scancode = 0;
