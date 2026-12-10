@@ -1272,6 +1272,27 @@ static void rewind_setup(void)
     eng_rewind_setup(6, on ? cfg_now.rewind_seconds * 12 : 1);
 }
 
+/* --timing FILE: each second of real time, the pictures shown, the game frames and the
+   emulated PC's clock (engine/clock.c), to compare a machine's pace with another's */
+static FILE *timing_out;
+
+static void timing_line(void)
+{
+    static Uint64 t0;
+    static unsigned long shown, games0;
+    if (!timing_out || !cur) return;
+    Uint64 now = SDL_GetPerformanceCounter(), hz = SDL_GetPerformanceFrequency();
+    shown++;
+    if (!t0) { t0 = now; shown = 0; games0 = eng_game_frames; return; }
+    if (now - t0 < hz) return;
+    char c[160];
+    eng_clock_report(c, sizeof c);
+    fprintf(timing_out, "%.3f s: shown %lu game %lu  %s  refresh %d vsync %d\n", (double)(now - t0) / hz, shown,
+            eng_game_frames - games0, c, scr_refresh_hz(), scr_is_gl() ? SDL_GL_GetSwapInterval() : -1);
+    fflush(timing_out);
+    t0 = now; shown = 0; games0 = eng_game_frames;
+}
+
 /* the frame rates, top right: pictures shown and game frames a second (each over the last
    second), the display's refresh and whether the swap waits for it */
 static void fps_draw(void)
@@ -1608,6 +1629,7 @@ static void present(void)
     touch_draw(cur != NULL);
     if (cur) msg_draw();
     if (cfg_now.show_fps) fps_draw();
+    timing_line();
     int w, h;
     scr_output_size(&w, &h);
     smenu_draw(w, h);
@@ -1673,6 +1695,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--load")) load_file = argv[i + 1];
         if (!strcmp(argv[i], "--save-at") && i + 2 < argc) { save_at = atol(argv[i + 1]); save_at_file = argv[i + 2]; }
         if (!strcmp(argv[i], "--rewind")) rewind_cli = atoi(argv[i + 1]) != 0;
+        if (!strcmp(argv[i], "--timing")) timing_out = fopen(argv[i + 1], "w");
     }
     find_games(argc, argv);
     cfg_find(ini);

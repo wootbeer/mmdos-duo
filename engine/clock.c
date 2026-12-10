@@ -5,6 +5,7 @@
 #include "clock.h"
 #include "machine.h"
 #include <string.h>
+#include <stdio.h>
 
 #define M eng_m
 
@@ -153,4 +154,13 @@ int eng_clock_run_frame(void)
         eng_clock_service();
     }
     return !M.exited;
+}
+
+/* the clock's state in a line (the client's --timing): display frames, instructions, timer
+   interrupts taken, the timer's divisor and its mask */
+void eng_clock_report(char *out, int n)
+{
+    snprintf(out, n, "frame %llu icount %llu irqs %llu pit0 %u mask %02X",
+             (unsigned long long)M.frame_no, (unsigned long long)eng_icount,
+             (unsigned long long)irqs_taken, (unsigned)M.pit_div[0], (unsigned)M.pic_mask);
 }
