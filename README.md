@@ -113,6 +113,9 @@ or a tap) change; Esc, B or F12 closes. They are saved to `mmdos-duo.ini` (`[vid
 - Game slowdown: the games' own F1/F2 slowdown, 0 (none, the original speed) to 64. The game resets it
   at startup; here it is set again, and F1/F2 in a game change and save it. Mega Man on EGA is fast at 0
   (60 game frames a second); about 5 is comfortable
+- God mode: the player takes no damage, at once and until it is turned off (the setup screens'
+  hidden N then D does the same for a whole game, as on DOS; in Mega Man 3 God mode also keeps off
+  spikes). Falling into a pit still loses a life
 - Volume
 - Speaker tone: a small speaker's gentle low pass
 - Soft tone: the square rounded toward a warmer, rounder wave

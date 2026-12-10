@@ -59,6 +59,7 @@ typedef struct {
     int rewind_seconds; /* how many */
     int show_fps;       /* the frame rates in a corner */
     int slowdown;       /* the games' F1/F2 slowdown, kept: 0 the original's pace */
+    int god;            /* God mode: the player takes no damage ([game] god) */
 #define SLOWDOWN_STEPS 64               /* the games' own top (F2 stops there) */
 } ClientSettings;
 

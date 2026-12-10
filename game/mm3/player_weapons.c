@@ -384,7 +384,7 @@ uint8_t touch_player(Mm3Obj *e, uint8_t type)
 {
     Mm3Obj *p = player_obj();
     touch_type = type;
-    if (((type & 0x3F) || (!(cheats & CHEAT_INVINCIBLE) && !(p->flags & OBJ_HURT))) && boxes_meet(p, e)) {
+    if (((type & 0x3F) || (!(cheats & CHEAT_INVINCIBLE) && !GOD_MODE && !(p->flags & OBJ_HURT))) && boxes_meet(p, e)) {
         if (type & 0x3F) { item_take(type); return 1; }
         if (!(weapon == 2 && (shot_obj(0)->flags & OBJ_ACTIVE))) {
             sound_start(SOUND_HURT);
@@ -422,7 +422,7 @@ static void box_regs(const Mm3Obj *o)
 uint8_t touch_player_regs(Mm3Obj *e, uint8_t type)
 {
     Mm3Obj *p = player_obj();
-    int tests_player = (type & 0x3F) || (!(cheats & CHEAT_INVINCIBLE) && !(p->flags & OBJ_HURT));
+    int tests_player = (type & 0x3F) || (!(cheats & CHEAT_INVINCIBLE) && !GOD_MODE && !(p->flags & OBJ_HURT));
     int meets = tests_player && boxes_meet(p, e);
     int shield = weapon == 2 && (shot_obj(0)->flags & OBJ_ACTIVE);
     int active[SHOTS];

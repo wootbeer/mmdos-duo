@@ -4,6 +4,7 @@
  * and what it calls the rig calls through its address, for the verifier (see menus.h). */
 #include "menus.h"
 #include "input_timer.h"
+#include "../shared/vtap.h"
 
 /* the original main loop's own instructions in a frame of play (measured: the routines it
    calls charge their own time, see tools/gen_costs.py, but this loop never returns) */
@@ -155,7 +156,11 @@ static int play(void)
 #endif
             int r = stage_frame(&played);
             if (r == FRAME_OVER) break;
-            if (r == FRAME_ON && last_scancode == KEY_ESC) CHARGED_AT(weapons, weapon_menu, mm1_weapon_choose());
+            if (r == FRAME_ON && last_scancode == KEY_ESC) {
+                vtap_hold(1);                       /* (the Enhanced picture: the stage stays under it) */
+                CHARGED_AT(weapons, weapon_menu, mm1_weapon_choose());
+                vtap_hold(0);
+            }
 #if !GAME_LIFT
             if (r == FRAME_ON && last_scancode == KEY_TAB_UP) {     /* the client: Tab (right shoulder), the next weapon */
                 last_scancode = 0;
@@ -171,6 +176,7 @@ static int play(void)
                 last_scancode = 0;
             pause:
                 game_resume_at(MM1_AT_PAUSE);
+                vtap_hold(1);
 #if GAME_LIFT
                 while (last_scancode != KEY_F9) {
 #else
@@ -179,6 +185,7 @@ static int play(void)
                     game_safe_point(MM1_AT_PAUSE);
                     idle();
                 }
+                vtap_hold(0);
                 last_scancode = 0;
             }
             if (last_scancode == KEY_F10_UP) return 0;

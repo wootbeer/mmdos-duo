@@ -77,6 +77,17 @@ which clear the shots as the weapon menu does); the weapon menu, Left/Right/Tab 
 weapon got before or after and close it, Space uses an energy tank as E does, each only if
 pressed while the menu is open; game over, J or Enter continue (C), Esc goes to the stage select
 (S). The client's runs of scripts that press these keys there differ from the rig's.
+
+**Widescreen under the menus.** The weapon menus, the pause, MM1's Continue sign and MM3's "Exit
+to DOS" question are drawn straight on the screen, which the scene cannot describe, so the
+Enhanced picture used to fall back to the original's 4:3 while they were up. The games mark them
+(`vtap_hold`, VT_HOLD: a no-op in the rig) and, while one is up and the scene is not ready, the
+client keeps its last Enhanced picture and puts the original's play area (menu and all) in its
+middle (`enhanced_picture`): the stage does not change under them.
+
+**God mode** (the settings, `[game] god`): `GOD_MODE` (`game/shared/shared.h`, 0 in the rig) is
+read beside the N, D cheat's flag where the player takes damage (MM1 `player_touch`,
+`player_update`; MM3 `player_hurt`, where it also keeps off spikes, and the touch tests).
 | Video driver interface | `Mm1VideoDriver`, 17 operations | `Mm3VideoDriver`, 19 operations | Same operations |
 | Files | `.STA .FRM .BLK .SCN .BIN`, own packing | `.STA .VFR .ZBL .ZSC`, 12-bit LZW | **Different** |
 | Main loop | `main_loop.c` | `main_loop.c` | Same shape |

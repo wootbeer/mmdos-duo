@@ -37,6 +37,8 @@ enum {
     VT_MAP,             /* page: the whole view drawn from the map (a redraw), as VT_TILEs follow */
     VT_SOURCE,          /* the next VT_SPRITE's source: key the object queued it (0: not known), mx, my its
                            position on the map (for the Enhanced picture's interpolation) */
+    VT_HOLD,            /* flags 1: a screen drawn over a stage that waits (the weapon menu, pause, a
+                           question): the stage under it stays as it is; 0: it is gone */
 };
 #define VT_CLEAR    0xFF            /* a sprite pixel that shows the background */
 #define VT_ALL      0xFFFF          /* VT_FOREIGN: every page */
@@ -97,6 +99,10 @@ static inline void vtap_tile(uint16_t page, uint32_t at, int tile, int masked)
 static inline void vtap_foreign(uint16_t page)
 {
     if (vtap_hook) { VtEvent e = { 0 }; e.op = VT_FOREIGN; e.page = page; vtap_hook(&e); }
+}
+static inline void vtap_hold(int on)
+{
+    if (vtap_hook) { VtEvent e = { 0 }; e.op = VT_HOLD; e.flags = on; vtap_hook(&e); }
 }
 static inline void vtap_copy(uint16_t from, uint16_t to, int dcol, int drow, int masked)
 {

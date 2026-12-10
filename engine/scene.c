@@ -133,8 +133,14 @@ static Spr *spr_find(uint32_t key, int make)
     return NULL;
 }
 
+static int hold;                        /* VT_HOLD: a screen over a stage that waits (not in S: save states keep their size) */
+
+int eng_scene_holding(void) { return hold; }
+int eng_scene_lines(void) { return S.lines > 0 && S.lines <= SC_H ? S.lines : SC_H; }
+
 void eng_scene_reset(const EngVideoOps *ops)
 {
+    hold = 0;
     for (int i = 0; i < SC_SPRS; i++) { free(S.spr[i].pix); free(S.spr[i].sc); }
     for (int i = 0; i < 256; i++) free(S.tile_sc[i]);
     memset(&S, 0, sizeof S);
@@ -362,6 +368,9 @@ void eng_scene_tap(const VtEvent *e)
         break;
     case VT_MAP:
         S.cut_seq++;
+        break;
+    case VT_HOLD:
+        hold = e->flags != 0;
         break;
     case VT_FOREIGN:
         S.cut_seq++;

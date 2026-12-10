@@ -423,7 +423,7 @@ static int pad_back_free = 1;           /* Back opens the settings unless [pad] 
     .renderer = 0, .smooth = 0, .wide = WIDE_OFF, .hud_edge = 0, .side_dim = 50, .card_colors = 0, \
     .interp = 0, .upscale = 1, .up_sprites = ENG_UPSCALE_SCALENX, .up_tiles = ENG_UPSCALE_SCALENX, \
     .packs = 0, .pack_dump = 0, \
-    .rewind = 0, .rewind_seconds = 30, .show_fps = 0, .slowdown = 0, \
+    .rewind = 0, .rewind_seconds = 30, .show_fps = 0, .slowdown = 0, .god = 0, \
 }
 const ClientSettings cfg_defaults = CFG_DEFAULTS;
 ClientSettings cfg_now = CFG_DEFAULTS;
@@ -715,6 +715,7 @@ static void config_load(void)
             if (!SDL_strcasecmp(k, "rewind_seconds")) s->rewind_seconds = cfg_clamp(atoi(v), 5, 120);
         } else if (!SDL_strcasecmp(sect, "game")) {
             if (!SDL_strcasecmp(k, "slowdown")) cfg_now.slowdown = cfg_clamp(atoi(v), 0, SLOWDOWN_STEPS);
+            if (!SDL_strcasecmp(k, "god")) cfg_now.god = atoi(v) != 0;
         } else if (!SDL_strcasecmp(sect, "music")) {
             if (!SDL_strcasecmp(k, "folder")) snprintf(music_dir, sizeof music_dir, "%s", v);
             else if (n_music_lines < 256) {     /* mapped after music.ini (music_find) */
@@ -784,6 +785,7 @@ static int cfg_keys(CfgKey *k)
     CFG_PUT("states", "rewind", "%d", s->rewind);
     CFG_PUT("states", "rewind_seconds", "%d", s->rewind_seconds);
     CFG_PUT("game", "slowdown", "%d", s->slowdown);
+    CFG_PUT("game", "god", "%d", s->god);
     CFG_PUT("video", "show_fps", "%d", s->show_fps);
 #undef CFG_PUT
     return n;
@@ -1590,7 +1592,7 @@ static void packs_sync(void)
    cannot rebuild this frame (the Original picture is shown). behind: the interpolation, 0 the
    frame now, toward 1 the frame before */
 static uint8_t *wide_rgb;
-static int wide_now, scale_now;
+static int wide_now, scale_now, wide_ok;     /* wide_ok: wide_rgb holds an Enhanced picture */
 static int enhanced_picture(double behind)
 {
     EngSceneView v;
@@ -1607,9 +1609,22 @@ static int enhanced_picture(double behind)
     v.behind = behind;
     packs_sync();
     if (!wide_rgb && !(wide_rgb = (uint8_t *)malloc((size_t)(320 + 2 * 160) * 200 * 3 * ENG_UPSCALE_MAX * ENG_UPSCALE_MAX))) return 0;
-    if (!eng_scene_picture(wide_rgb, &v)) return 0;
+    if (!eng_scene_picture(wide_rgb, &v)) {
+        /* a screen over a stage that waits (the weapon menu, pause, a question; the game says so:
+           eng_scene_holding): the stage does not change under it, so the last Enhanced picture
+           stays around the original one (in the middle, menu and all), and widescreen stays */
+        if (!wide_ok || !eng_scene_holding() || v.wide != wide_now || v.scale != scale_now) return 0;
+        int n = scale_now, row = (320 + 2 * wide_now) * n * 3;
+        for (int y = 0; y < eng_scene_lines() * n; y++) {
+            uint8_t *o = wide_rgb + (size_t)y * row + (size_t)wide_now * n * 3;
+            const uint8_t *in = gfx_rgb + (size_t)(y / n) * 320 * 3;
+            for (int x = 0; x < 320 * n; x++) memcpy(o + 3 * x, in + 3 * (x / n), 3);
+        }
+        return 1;
+    }
     wide_now = v.wide;
     scale_now = v.scale;
+    wide_ok = 1;
     return 1;
 }
 
@@ -1720,6 +1735,7 @@ static void game_frame(void)
             } else game_key(script[i].code);
         }
     slowdown_sync();
+    game_god_mode = cfg_now.god;           /* God mode (the settings): no damage */
     if (pokes_on && (long)eng_clock_frame() == now)
         for (int i = 0; i < npokes; i++) if (pokes[i].frame == now) eng_poke(pokes[i].off, pokes[i].val, pokes[i].word);
     pad_poll();

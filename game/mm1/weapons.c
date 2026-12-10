@@ -613,7 +613,7 @@ static void touch_args(uint8_t damage, uint8_t kind, Mm1Box b)
 static int player_touch(void)
 {
     Mm1Obj *p = mm1_player();
-    if (!(touch_kind & TOUCH_ITEM) && ((vid_flags & VF_INVINCIBLE) || (p->flags & OBJ_HURT))) return TOUCH_NONE;
+    if (!(touch_kind & TOUCH_ITEM) && ((vid_flags & VF_INVINCIBLE) || GOD_MODE || (p->flags & OBJ_HURT))) return TOUCH_NONE;
     if (!box_touches(obj_box(p))) return TOUCH_MISSED;
     if (touch_kind & TOUCH_ITEM) { mm1_item_take(touch_kind); return TOUCH_TAKEN; }
     if (weapon == 2 && (mm1_shot(0)->flags & OBJ_ACTIVE)) return TOUCH_SHIELDED;

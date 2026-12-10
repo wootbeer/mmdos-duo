@@ -52,6 +52,12 @@ void eng_scene_tap(const VtEvent *e);
    before it becomes the frame EngSceneView.behind draws toward, and 1 is returned; else 0, and
    the two stay (a game frame that takes several retraces is drawn between them throughout) */
 int eng_scene_latch(void);
+/* 1 while the game shows a screen over a stage that waits (VT_HOLD: the weapon menu, pause, a
+   question): the stage under it does not change, so the client can keep its last Enhanced
+   picture around the original one */
+int eng_scene_holding(void);
+/* the lines of the play area the Enhanced picture draws (the rest of its 200 is black) */
+int eng_scene_lines(void);
 /* testing: the scaled path (scale 1) for every picture, the self-check included */
 extern int eng_scene_force_hd;
 /* 1 if the frame on the screen can be rebuilt */

@@ -9,6 +9,7 @@
  * checked there (main_loop.h). */
 #include <string.h>
 #include "main_loop.h"
+#include "../shared/vtap.h"
 
 /* wait for Space to be let go (with the joystick on: for its fire button). Keys are left as
    they are */
@@ -402,9 +403,11 @@ void mm3_weapon_menu(void)
 /* F10 in a stage: show "Exit to DOS? (Y/N)" and wait for Y (1) or N (0) */
 int quit_asked(void)
 {
+    vtap_hold(1);                           /* (the Enhanced picture: the stage stays under it) */
     put_message(MSG_QUIT);
     last_scancode = 0;
     while (last_scancode != RELEASED(SC_Y) && last_scancode != RELEASED(SC_N)) idle();
+    vtap_hold(0);
     int yes = last_scancode == RELEASED(SC_Y);
     last_scancode = 0;
     return yes;

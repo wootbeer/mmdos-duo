@@ -2,6 +2,10 @@
  * kb_isr (system.c). */
 #include "keyboard.h"
 
+#if !GAME_LIFT
+int game_god_mode;                      /* shared.h: set by the client */
+#endif
+
 #define PORT_B          0x61            /* 8255 port B: 80h acknowledges the keyboard */
 #define PIC_CMD         0x20
 #define PIC_EOI         0x20

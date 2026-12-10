@@ -699,6 +699,7 @@ void ground_control(void)
 int player_hurt(Mm3Obj *p, uint8_t damage)
 {
     if (damage < 0x20 && ((p->flags & OBJ_HURT) || (cheats & CHEAT_INVINCIBLE))) return 0;
+    if (GOD_MODE) return 0;                 /* (the client's God mode: spikes too) */
     sound_start(SOUND_HURT);
     sh_sound_at(SOUND_HURT, p->x);
     p->flags |= OBJ_HURT;
