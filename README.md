@@ -168,13 +168,16 @@ them, a screen at a time. In the settings (Enhanced video...) or in `[video]`:
   the picture's edge. Only the picture changes.
 - Colors (`card_colors = ega`): a game run with the CGA driver shown in EGA's colours (the
   tiles and sprites are loaded in 16 colours whatever the card).
-- Interpolation (`interpolate = 1`): on a display faster than 60 Hz (with vsync), pictures are
-  drawn between the game's frames at the display's refresh: the camera and each sprite between
+- Interpolation (`interpolate = 1`): pictures are drawn between the game's frames, at the
+  display's refresh on a display faster than 60 Hz (with vsync), each where its time falls; a game
+  frame that takes several retraces (F2's slowdown: from 8 every second retrace) is spread over
+  all of them, so the motion stays even: the camera and each sprite between
   where they were in the last two frames (a sprite is followed by the object that queued it).
   A camera jump, a room change or a redraw, and a sprite that appears, disappears, turns into
   something else or jumps, are shown where they are (no sliding). The game runs at its own pace
-  as before; the picture lags a sixtieth of a second behind it. `refresh = 144` gives the
-  display's rate when SDL does not know it. Best with Smooth scrolling.
+  as before; the picture lags one game frame behind it. `refresh = 144` gives the display's rate
+  when SDL does not know it. Best with Smooth scrolling and Upscale 2 or more (at 1 the camera
+  moves in whole pixels).
 - Upscale (`upscale = 2`, 3 or 4): the picture made that many times bigger before the screen
   filter, each layer scaled on its own so nothing blends across a sprite's or the background's
   edge: Sprites (`upscale_sprites`) and Tiles (`upscale_tiles`) each `scalenx` (Scale2x /

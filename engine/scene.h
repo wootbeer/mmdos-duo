@@ -49,8 +49,9 @@ uint8_t *eng_scene_save(size_t *n);
 int eng_scene_load(const uint8_t *p, size_t n);
 void eng_scene_tap(const VtEvent *e);
 /* at each display frame, before drawing: if a new frame was shown since the last call, the one
-   before it becomes the frame EngSceneView.behind draws toward (else both are this one) */
-void eng_scene_latch(void);
+   before it becomes the frame EngSceneView.behind draws toward, and 1 is returned; else 0, and
+   the two stay (a game frame that takes several retraces is drawn between them throughout) */
+int eng_scene_latch(void);
 /* testing: the scaled path (scale 1) for every picture, the self-check included */
 extern int eng_scene_force_hd;
 /* 1 if the frame on the screen can be rebuilt */
