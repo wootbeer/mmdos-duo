@@ -156,12 +156,26 @@ static int play(void)
             int r = stage_frame(&played);
             if (r == FRAME_OVER) break;
             if (r == FRAME_ON && last_scancode == KEY_ESC) CHARGED_AT(weapons, weapon_menu, mm1_weapon_choose());
+#if !GAME_LIFT
+            if (r == FRAME_ON && last_scancode == KEY_TAB_UP) {     /* the client: Tab (right shoulder), the next weapon */
+                last_scancode = 0;
+                mm1_weapon_next(1);
+            }
+#endif
             if (joystick_on) VIA(call_asm(A_JOYSTICK_POLL), joystick_poll, mm1_joystick_read());
+#if GAME_LIFT
             if (last_scancode == KEY_F9) {          /* pause until F9 again */
+#else
+            if (last_scancode == KEY_F9 || last_scancode == KEY_ENTER) {    /* the client: Enter (Start) too */
+#endif
                 last_scancode = 0;
             pause:
                 game_resume_at(MM1_AT_PAUSE);
+#if GAME_LIFT
                 while (last_scancode != KEY_F9) {
+#else
+                while (last_scancode != KEY_F9 && last_scancode != KEY_ENTER) {
+#endif
                     game_safe_point(MM1_AT_PAUSE);
                     idle();
                 }

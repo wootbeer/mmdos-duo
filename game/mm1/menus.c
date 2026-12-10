@@ -131,8 +131,14 @@ int mm1_wait_for_space(void)
         if (joystick_on) {
             buttons = poll_joystick();
             if (input_bits & INPUT_FIRE) return buttons;
+#if !GAME_LIFT
+            if (last_scancode == KEY_J_UP) return buttons;      /* the client: a gamepad's A too */
+#endif
         } else {
             if (last_scancode == KEY_SPACE_UP) return buttons;
+#if !GAME_LIFT
+            if (last_scancode == KEY_J_UP) return buttons;      /* the client: a gamepad's A too */
+#endif
             idle();
         }
     }
@@ -163,6 +169,19 @@ int mm1_setup_run(void)
         uint8_t line = setup_cursor;
         uint16_t choice = setup_choice_ptr(line);
         int redraw = 0;
+#if !GAME_LIFT
+        /* the client: a gamepad's A or B (J or Space) steps the line's choice round, and on the
+           last line starts the game, as Enter does */
+        if (last_scancode == KEY_J_UP || last_scancode == KEY_SPACE_UP) {
+            if (line == SETUP_LINES - 1) last_scancode = KEY_ENTER_UP;
+            else {
+                last_scancode = 0;
+                V8(choice) = V8(choice) == V8(choice + 1) ? 0 : (uint8_t)(V8(choice) + 1);
+                setup_draw();
+                continue;
+            }
+        }
+#endif
         switch (last_scancode) {
         case KEY_UP_UP:
             last_scancode = 0;
@@ -313,7 +332,7 @@ int mm1_stage_choose(void)
             if (!chosen) fire_let_go = 1;
             else if (!fire_let_go) chosen = 0;
         }
-        if (last_scancode == KEY_ENTER_UP) chosen = 1;
+        if (last_scancode == KEY_ENTER_UP || last_scancode == KEY_J_UP) chosen = 1;   /* Enter, a gamepad's A */
 #endif
         if (!chosen) {
             if (!joystick_on && !moved) idle();

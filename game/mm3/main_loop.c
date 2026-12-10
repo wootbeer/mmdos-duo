@@ -51,7 +51,11 @@ static void main_pause(void)
 {
     if (game_resume_at(MM3_AT_PAUSED)) goto paused;
     game_resume_at(MM3_AT_PAUSE);
+#if GAME_LIFT
     while (last_scancode != RELEASED(SC_F9)) {
+#else
+    while (last_scancode != RELEASED(SC_F9) && last_scancode != RELEASED(SC_ENTER)) {  /* the client: Enter (Start) too */
+#endif
         game_safe_point(MM3_AT_PAUSE);
         idle();
     }
@@ -146,10 +150,20 @@ static void main_play_stage(void)
                 weapons:
                     weapon_menu_run();
                 }
+#if !GAME_LIFT
+                if (last_scancode == RELEASED(SC_TAB)) {    /* the client: Tab (right shoulder), the next weapon */
+                    last_scancode = 0;
+                    weapon_next(1);
+                }
+#endif
             }
         }
         if (joystick_on) VIA(call_asm(JOY_POLL), joy_poll, sys_joy_poll());
+#if GAME_LIFT
         if (last_scancode == SC_F9) {
+#else
+        if (last_scancode == SC_F9 || last_scancode == SC_ENTER) {     /* the client: Enter (Start) too */
+#endif
         pause:
             main_pause();
         }

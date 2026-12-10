@@ -7,6 +7,7 @@
  * Each is a plain function, which the main loop calls; its @lift wrapper gives the
  * original's results in registers. The routines they call go through call_asm and are
  * checked there (main_loop.h). */
+#include <string.h>
 #include "main_loop.h"
 
 /* wait for Space to be let go (with the joystick on: for its fire button). Keys are left as
@@ -17,8 +18,14 @@ void wait_for_fire(void)
         if (joystick_on) {
             VIA(call_asm(JOY_POLL), joy_poll, sys_joy_poll());     /* takes its time reading the stick */
             if (input_bits & INPUT_FIRE_PRESSED) return;
+#if !GAME_LIFT
+            if (last_scancode == RELEASED(SC_J)) return;    /* the client: a gamepad's A too */
+#endif
         } else {
             if (last_scancode == RELEASED(SC_SPACE)) return;
+#if !GAME_LIFT
+            if (last_scancode == RELEASED(SC_J)) return;    /* the client: a gamepad's A too */
+#endif
             idle();
         }
     }
@@ -180,12 +187,25 @@ static int select_open(void)
 static const uint16_t select_view_vars[8] = { 0x5962, 0x5966, 0x5968, 0x596C, 0x5950, 0x5954, 0x5956, 0x595A };
 
 /* what moves the choice: -1 left, 1 right, 0 nothing (with the joystick on: polls it) */
+#if !GAME_LIFT
+static int stick_was;                   /* the client: the stick's last side (-1, 0, 1) */
+#endif
+
 static int select_move(void)
 {
     if (joystick_on) {
         VIA(call_asm(JOY_POLL), joy_poll, sys_joy_poll());
+#if GAME_LIFT
         if (!(input_bits & INPUT_SIDEWAYS)) return 0;
         return input_bits & INPUT_RIGHT ? 1 : -1;
+#else
+        /* the client: a step a push (the original steps again at each redraw while it is held,
+           which whirls round the stages) */
+        int dir = !(input_bits & INPUT_SIDEWAYS) ? 0 : input_bits & INPUT_RIGHT ? 1 : -1;
+        int move = dir != stick_was ? dir : 0;
+        stick_was = dir;
+        return move;
+#endif
     }
     if (last_scancode == RELEASED(SC_RIGHT)) { last_scancode = 0; return 1; }
     if (last_scancode == RELEASED(SC_LEFT)) { last_scancode = 0; return -1; }
@@ -200,6 +220,9 @@ int stage_choose(void)
 {
     if (game_resume_at(MM3_AT_SELECT)) goto wait;   /* a run taken up again (game/resume.h) */
     stage_index = WILY;                     /* the middle */
+#if !GAME_LIFT
+    stick_was = 1;                          /* a stick still held from before is not a push */
+#endif
     keys_clear();
     for (int k = 0; k < 8; k++) V16(select_view_vars[k]) = 0;
     for (;;) {
@@ -220,7 +243,11 @@ int stage_choose(void)
                 quit_code = QUIT_NORMAL;
                 return 1;
             }
-            if (joystick_on ? (input_bits & INPUT_FIRE_PRESSED) : last_scancode == RELEASED(SC_ENTER)) {
+            int chosen = joystick_on ? (input_bits & INPUT_FIRE_PRESSED) != 0 : last_scancode == RELEASED(SC_ENTER);
+#if !GAME_LIFT
+            if (last_scancode == RELEASED(SC_ENTER) || last_scancode == RELEASED(SC_J)) chosen = 1;  /* Enter, a gamepad's A */
+#endif
+            if (chosen) {
                 last_scancode = 0;
                 if (select_open()) {
                     sound_asm(SOUND_SELECT);
@@ -294,8 +321,28 @@ static void menu_draw(void)
 /* the weapon menu (Esc in a stage): draw it, then wait for a weapon key, E (an energy tank
    fills the health), F10 (leave the stage: the player dies) or Esc. F4 calibrates the
    joystick (while it is held). The player's shots are stopped */
+#if !GAME_LIFT
+/* the client: the weapon got after (dir 1) or before (-1) this one, round (the buster, then
+   the weapons of the bosses beaten), its shots gone as the weapon menu leaves them */
+void weapon_next(int dir)
+{
+    uint16_t w = weapon;
+    for (int n = 0; n < 7; n++) {
+        w = (uint16_t)((w + 7 + dir) % 7);
+        if (w == 0 || bosses_beaten & stage_bit((uint16_t)(2 * (w - 1)))) break;
+    }
+    if (w == weapon) return;
+    weapon = w;
+    for (int i = 0; i < SHOTS; i++) shot_obj(i)->flags &= (uint8_t)~OBJ_ACTIVE;
+}
+#endif
+
 void weapon_menu_run(void)
 {
+#if !GAME_LIFT
+    static uint8_t down_here[128];          /* keys pressed since it opened */
+    memset(down_here, 0, sizeof down_here);
+#endif
     if (game_resume_at(MM3_AT_WEAPONS)) goto wait;  /* a run taken up again (game/resume.h) */
     sound_asm(SOUND_WEAPON_MENU);
     menu_draw();
@@ -310,6 +357,18 @@ void weapon_menu_run(void)
             break;
         }
         if (last_scancode == SC_ESC) break;
+#if !GAME_LIFT
+        /* the client: Left/Right (a gamepad's D-pad) choose the weapon got before or after this
+           one, Space (B or X) uses an energy tank as E does; each only when pressed here (not a
+           key held from play let go) */
+        if (last_scancode && !(last_scancode & 0x80)) down_here[last_scancode] = 1;
+        int here = last_scancode & 0x80 && down_here[last_scancode & 0x7F];
+        if (here && last_scancode == RELEASED(SC_SPACE)) last_scancode = RELEASED(SC_E);
+        if (here && (last_scancode == RELEASED(SC_LEFT) || last_scancode == RELEASED(SC_RIGHT) || last_scancode == RELEASED(SC_TAB))) {
+            weapon_next(last_scancode == RELEASED(SC_LEFT) ? -1 : 1);
+            break;
+        }
+#endif
         if (last_scancode == RELEASED(SC_E) && player_obj()->health != FULL_HEALTH && energy_tanks != 0) {
             last_scancode = 0;
             energy_tanks--;

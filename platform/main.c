@@ -242,8 +242,10 @@ static void load_script(const char *path)
 }
 
 /* ---------------- gamepad: pressed buttons become key presses ---------------- */
-enum { PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_JUMP, PAD_FIRE, PAD_START, PAD_BACK, PAD_N };
-static const uint8_t pad_key[PAD_N] = { 72, 80, 75, 77, 36, 57, 28, 1 };
+/* the game's controls, each as the key the games know: Weapon is Tab, which the games do not use;
+   the client's game code takes it as the next weapon (and the gamepad's right shoulder sends it) */
+enum { PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_JUMP, PAD_FIRE, PAD_START, PAD_BACK, PAD_WEAPON, PAD_N };
+static const uint8_t pad_key[PAD_N] = { 72, 80, 75, 77, 36, 57, 28, 1, 15 };
 static int pad_held[PAD_N];
 static int key_held[PAD_N];             /* the same controls held on the keyboard */
 static uint8_t sc_down[128];            /* the scancodes the game has seen go down and not up */
@@ -254,6 +256,7 @@ static int pad_btn[PAD_N][3] = {
     { SDL_CONTROLLER_BUTTON_DPAD_LEFT, -1, -1 }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, -1, -1 },
     { SDL_CONTROLLER_BUTTON_A, -1, -1 }, { SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, -1 },
     { SDL_CONTROLLER_BUTTON_START, -1, -1 }, { SDL_CONTROLLER_BUTTON_Y, -1, -1 },
+    { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, -1, -1 },
 };
 static int pad_pressed(int b)
 {
@@ -465,8 +468,9 @@ static const int pad_btn_default[PAD_N][3] = {
     { SDL_CONTROLLER_BUTTON_DPAD_LEFT, -1, -1 }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, -1, -1 },
     { SDL_CONTROLLER_BUTTON_A, -1, -1 }, { SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, -1 },
     { SDL_CONTROLLER_BUTTON_START, -1, -1 }, { SDL_CONTROLLER_BUTTON_Y, -1, -1 },
+    { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, -1, -1 },
 };
-static const char *const control_keys[PAD_N] = { "up", "down", "left", "right", "jump", "fire", "enter", "esc" };
+static const char *const control_keys[PAD_N] = { "up", "down", "left", "right", "jump", "fire", "enter", "esc", "weapon" };
 static int bind_wait = -1;              /* the control waiting for a key or button, -1 none */
 static int bind_dirty;                  /* [keys] and [pad] to be written by cfg_save */
 
@@ -479,7 +483,7 @@ static void bind_back_check(void)
 
 const char *bind_name(int c)
 {
-    static const char *const n[PAD_N] = { "Up", "Down", "Left", "Right", "Jump", "Fire", "Enter", "Esc" };
+    static const char *const n[PAD_N] = { "Up", "Down", "Left", "Right", "Jump", "Fire", "Enter", "Esc", "Weapon" };
     return c >= 0 && c < PAD_N ? n[c] : "";
 }
 
@@ -1134,7 +1138,8 @@ static void draw_menu(int sel)
     menu_put(16, 15, "Enter or Start: play      Esc: quit", 0x07);
     menu_put(18, 15, "F12 or Back: settings (in a game too, and back here)", 0x07);
     menu_put(19, 15, "F11 or Alt+Enter: full screen", 0x07);
-    menu_put(20, 15, "Gamepad: A jump, B/X fire, Start = Enter, Y = Esc", 0x07);
+    menu_put(20, 15, "Gamepad: A jump, B/X fire, Start = Enter (pause), Y = Esc,", 0x07);
+    menu_put(21, 15, "         right shoulder: next weapon", 0x07);
 #ifdef __ANDROID__
     menu_put(22, 4, "Tap a game to play. The original game files are needed: pick the folder", 0x08);
     menu_put(23, 4, "that holds MM.EXE or MM3.EXE and their files (or a folder with both", 0x08);

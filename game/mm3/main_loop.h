@@ -25,6 +25,7 @@ enum {
     SC_P = 0x19, SC_ENTER = 0x1C, SC_S = 0x1F, SC_D = 0x20, SC_F = 0x21, SC_J = 0x24, SC_L = 0x26,
     SC_C = 0x2E, SC_B = 0x30, SC_N = 0x31, SC_SPACE = 0x39, SC_F4 = 0x3E, SC_F9 = 0x43,
     SC_F10 = 0x44, SC_UP = 0x48, SC_LEFT = 0x4B, SC_RIGHT = 0x4D, SC_DOWN = 0x50,
+    SC_TAB = 0x0F,                      /* the client's Weapon control (a gamepad's right shoulder) */
 };
 #define RELEASED(sc)    ((sc) | 0x80)
 /* no key and no button pending */
@@ -305,6 +306,9 @@ void wait_for_fire(void);
 int setup_choose(void);                 /* the graphics card chosen, or SETUP_ESC */
 int stage_choose(void);                 /* 1: F10 (quit) */
 void weapon_menu_run(void);
+#if !GAME_LIFT
+void weapon_next(int dir);              /* the client: the weapon got after (1) or before (-1) this one */
+#endif
 int quit_asked(void);                   /* 1: Y */
 /* stage_flow.c: how a frame of the sequences ended */
 enum { DYING_GOES_ON, DYING_OVER, DYING_CONTINUE, DYING_TO_SELECT };

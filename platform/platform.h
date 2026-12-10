@@ -120,7 +120,7 @@ void smenu_draw(int w, int h);
 int smenu_take_request(void);           /* SMENU_TO_LIST, SMENU_QUIT or SMENU_FULLSCREEN, once */
 
 /* the game's controls, for the menu's Controls page (main.c): 8 of them, Up to Esc */
-enum { BIND_COUNT = 8 };
+enum { BIND_COUNT = 9 };
 const char *bind_name(int c);
 void bind_describe(int c, char *out, int n);    /* "Left,A / dpleft": keys, then gamepad buttons */
 int bind_held(int c);                   /* held now on the keyboard or the gamepad */

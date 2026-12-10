@@ -58,6 +58,11 @@ int dying_frame(void)
         keys_clear();
         int r;
         for (;;) {
+#if !GAME_LIFT
+            /* the client: a gamepad's A or Start continues, Y (Esc) goes to the stage select */
+            if (last_scancode == RELEASED(SC_J) || last_scancode == RELEASED(SC_ENTER)) last_scancode = RELEASED(SC_C);
+            if (last_scancode == SC_ESC) last_scancode = RELEASED(SC_S);
+#endif
             if (last_scancode == RELEASED(SC_C)) { r = DYING_CONTINUE; break; }
             if (stage_index != WILY && last_scancode == RELEASED(SC_S)) { r = DYING_TO_SELECT; break; }
             idle();

@@ -59,6 +59,8 @@ game straight away.
 | Jump | J | A |
 | Fire | Space | B, X |
 | Enter / Esc | Enter / Esc | Start / Y |
+| Pause | F9, Enter | Start |
+| Next weapon | Tab | right shoulder |
 | Game speed | F1 / F2 | |
 | Full screen | F11, Alt+Enter | |
 | Settings, and back to the game list | F12 (Android: Back) | Back (Select) |
@@ -70,15 +72,23 @@ game straight away.
 On a touch screen (always on Android) a d-pad, jump and fire buttons, Esc, Enter and MENU appear
 over the game. Android: see [android/README.md](android/README.md); CI builds the APK.
 
-On Mega Man 3's setup screen the D-pad picks a line and changes it, A or B (as J and Space) also
-changes the line's choice and starts the game on "Start Game" (Start, as Enter, does too; Y is Esc,
-which leaves the game, as on DOS).
-The keyboard and the gamepad also work the PC joystick, so the games' own "Joystick ON" setting
-plays the same (then fire picks a stage). In Mega Man (1990) the stage select's cursor follows
-the original's stick only while it is pushed; here each push moves it a step and it stays, as
-with Joystick OFF, and Enter picks too. The weapon screen (Esc) closes with Esc
-again (gamepad: Y), the weapon kept, or by choosing one: P (the buster), then the weapons' letters.
-In Mega Man (1990) the original closed it only by a letter; here Esc closes it too. F1 and F2 are the games' own slowdown (F2 slower, F1 back); the setting is kept (Game slowdown in the settings). Extra keys and gamepad buttons can be set
+Every screen works with the gamepad (and the touch controls), as well as with the games' own keys:
+
+- Setup screen: the D-pad picks a line and changes it; A or B also steps the line's choice, and on
+  "Start Game" starts, as Start (Enter) does. Y is Esc, which leaves the game, as on DOS.
+- Title and picture screens: B (Space), or A.
+- Stage select: the D-pad moves, Start (Enter) or A picks. The keyboard and the gamepad also work
+  the PC joystick, so the games' own "Joystick ON" setting plays the same (then fire picks too);
+  there the original moves the cursor with the stick only while it is pushed (Mega Man) or again
+  and again while it is held (Mega Man 3); here each push moves it a step.
+- In play: Start (Enter) pauses as F9 does, and again goes on; the right shoulder (Tab) changes
+  to the next weapon got.
+- Weapon screen (Esc): Left/Right change to the weapon got before or after and close it, B (Space)
+  uses an energy tank as E does, Y (Esc) closes it, the weapon kept; the letters work as on DOS
+  (P the buster, then the weapons'). Mega Man (1990) closed it only by a letter.
+- Game over: A or Start continues (C), Y (Esc) goes to the stage select (S).
+
+F1 and F2 are the games' own slowdown (F2 slower, F1 back); the setting is kept (Game slowdown in the settings). Extra keys and gamepad buttons can be set
 in the settings, on the Controls page: pick a control, press Enter (or A), then the key or button
 for it (Esc cancels); Left takes the extra key away again, and the game's own key always works.
 Each control shows "held" while it is pressed, and the page names the gamepad in use, so the

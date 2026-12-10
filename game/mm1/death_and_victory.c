@@ -9,6 +9,7 @@
  * driver and the overlay are reached as register code: before each call into them the registers
  * are what the original has there (what queue_sprite and play_sound left: mm1_queue_regs,
  * mm1_sound_regs), since they keep some and those are what the routines leave. */
+#include <string.h>
 #include "menus.h"
 #include "input_timer.h"
 
@@ -132,6 +133,11 @@ int mm1_death_frame(void)
         REGS(si = 8);
         for (;;) {                                  /* C to continue, S for the stage select */
             REGS(al = 1);
+#if !GAME_LIFT
+            /* the client: a gamepad's A or Start continues, Y (Esc) goes to the stage select */
+            if (last_scancode == KEY_J_UP || last_scancode == KEY_ENTER_UP) last_scancode = KEY_C_UP;
+            if (last_scancode == KEY_ESC) last_scancode = KEY_S_UP;
+#endif
             if (last_scancode == KEY_C_UP) {
                 last_scancode = 0;
                 back_to_start(1);                   /* the weapons refilled */
@@ -279,15 +285,34 @@ void mm1_boss_beaten(void)
    sets weapon); the shots are gone.
    The client also closes it on Esc pressed again (gamepad Y), the weapon kept: the original has
    no way out but a weapon's letter, which a gamepad cannot press (the rig keeps the original) */
+#if !GAME_LIFT
+/* the client: the weapon got after (dir 1) or before (-1) this one, round (P, S, V, D: the
+   buster, then the weapons of the bosses beaten), its shots gone as the weapon menu leaves them */
+void mm1_weapon_next(int dir)
+{
+    static const uint8_t got_by[4] = { 0, STAGE_SONIC, STAGE_VOLT, STAGE_DYNA };
+    uint16_t w = weapon;
+    for (int n = 0; n < 4; n++) {
+        w = (uint16_t)((w + 4 + dir) % 4);
+        if (w == 0 || (bosses_beaten & got_by[w])) break;
+    }
+    if (w == weapon) return;
+    weapon = w;
+    for (int i = 0; i < SHOT_COUNT; i++) mm1_shot(i)->flags &= ~OBJ_ACTIVE;
+}
+#endif
+
 uint16_t mm1_weapon_choose(void)
 {
     Mm1Obj *p = mm1_player();
 #if !GAME_LIFT
     static int esc_let_go;                          /* the Esc that opened it has been let go */
+    static uint8_t down_here[128];                  /* keys pressed since it opened */
 #endif
     if (game_resume_at(MM1_AT_WEAPONS)) goto wait;  /* a run taken up again (game/resume.h) */
 #if !GAME_LIFT
     esc_let_go = 0;
+    memset(down_here, 0, sizeof down_here);
 #endif
     mm1_sound_start(SND_PAUSE);
     REGS(mm1_sound_regs(SND_PAUSE));
@@ -331,6 +356,18 @@ uint16_t mm1_weapon_choose(void)
         else if (esc_let_go) {
             last_scancode = 0;                      /* else the main loop opens it again */
             for (int i = 0; i < SHOT_COUNT; i++) mm1_shot(i)->flags &= ~OBJ_ACTIVE;
+            return weapon;
+        }
+        /* the client: Left/Right (a gamepad's D-pad) choose the weapon got before or after this
+           one, Space (B or X) uses an energy tank as E does; each only when pressed here (not a
+           key held from play let go) */
+        if (last_scancode && !(last_scancode & 0x80)) down_here[last_scancode] = 1;
+        int here = last_scancode & 0x80 && down_here[last_scancode & 0x7F];
+        if (here && last_scancode == KEY_SPACE_UP) last_scancode = KEY_E_UP;
+        if (here && (last_scancode == KEY_LEFT_UP || last_scancode == KEY_RIGHT_UP || last_scancode == KEY_TAB_UP)) {
+            int dir = last_scancode == KEY_LEFT_UP ? -1 : 1;
+            last_scancode = 0;
+            mm1_weapon_next(dir);
             return weapon;
         }
 #endif
