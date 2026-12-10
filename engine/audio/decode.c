@@ -2,6 +2,7 @@
  * (dr_flac) and WAV (dr_wav), single-file decoders in vendor/ (public domain, or MIT /
  * MIT-0: licenses/stb_vorbis-LICENSE.txt, licenses/dr_libs-LICENSE.txt). Streamed from the file:
  * a few thousand frames at a time, always as stereo floats. */
+#include "../osfile.h"
 #include "decode.h"
 #include <stdlib.h>
 #include <string.h>
@@ -51,7 +52,7 @@ struct MusDecoder {
 static int mdec_kind(const char *path)
 {
     /* by the first bytes, else by the name */
-    FILE *f = fopen(path, "rb");
+    FILE *f = eng_fopen(path, "rb");
     unsigned char h[12] = { 0 };
     if (!f) return -1;
     size_t n = fread(h, 1, sizeof h, f);
@@ -75,6 +76,17 @@ MusDecoder *mdec_open(const char *path)
 {
     int kind = mdec_kind(path);
     if (kind < 0) return NULL;
+#ifdef _WIN32
+    /* the decoders open the file themselves: in Windows' wide characters, so UTF-8 folder
+       names (a user folder with letters outside the system's code page) work there too */
+    wchar_t wpath[1024];
+    if (!eng_wide(path, wpath, 1024)) return NULL;
+#define MDEC_FILE wpath
+#define MDEC_W(f) f##_w
+#else
+#define MDEC_FILE path
+#define MDEC_W(f) f
+#endif
     MusDecoder *d = calloc(1, sizeof *d);
     if (!d) return NULL;
     d->kind = kind;
@@ -82,7 +94,8 @@ MusDecoder *mdec_open(const char *path)
     switch (kind) {
     case MDEC_OGG: {
         int err = 0;
-        d->ogg = stb_vorbis_open_filename(path, &err, NULL);
+        FILE *f = eng_fopen(path, "rb");
+        d->ogg = f ? stb_vorbis_open_file(f, 1, &err, NULL) : NULL;
         if (!d->ogg) break;
         stb_vorbis_info i = stb_vorbis_get_info(d->ogg);
         d->rate = (int)i.sample_rate;
@@ -91,14 +104,14 @@ MusDecoder *mdec_open(const char *path)
         ok = 1;
         break; }
     case MDEC_MP3:
-        if (!drmp3_init_file(&d->mp3, path, NULL)) break;
+        if (!MDEC_W(drmp3_init_file)(&d->mp3, MDEC_FILE, NULL)) break;
         d->rate = (int)d->mp3.sampleRate;
         d->channels = (int)d->mp3.channels;
         d->frames = 0;                  /* (counting them would read the whole file) */
         ok = 1;
         break;
     case MDEC_FLAC:
-        d->flac = drflac_open_file(path, NULL);
+        d->flac = MDEC_W(drflac_open_file)(MDEC_FILE, NULL);
         if (!d->flac) break;
         d->rate = (int)d->flac->sampleRate;
         d->channels = d->flac->channels;
@@ -106,7 +119,7 @@ MusDecoder *mdec_open(const char *path)
         ok = 1;
         break;
     case MDEC_WAV:
-        if (!drwav_init_file(&d->wav, path, NULL)) break;
+        if (!MDEC_W(drwav_init_file)(&d->wav, MDEC_FILE, NULL)) break;
         d->rate = (int)d->wav.sampleRate;
         d->channels = d->wav.channels;
         d->frames = (long long)d->wav.totalPCMFrameCount;

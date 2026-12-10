@@ -13,6 +13,7 @@
  * (EngSceneView) draw the same scene with the camera and sprites at whole pixels, the map past
  * the page at the sides (from the game's map, EngVideoOps), and the sprites the queue left out
  * there (VT_CULLED). */
+#include "osfile.h"
 #include "scene.h"
 #include "upscale.h"
 #include "packs.h"
@@ -925,7 +926,7 @@ int eng_scene_picture(uint8_t *rgb, const EngSceneView *v)
 
 static void ppm(const char *path, const uint8_t *rgb)
 {
-    FILE *f = fopen(path, "wb");
+    FILE *f = eng_fopen(path, "wb");
     if (!f) return;
     fprintf(f, "P6\n%d %d\n255\n", SC_W, SC_H);
     fwrite(rgb, 1, SC_W * SC_H * 3, f);

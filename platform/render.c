@@ -14,11 +14,15 @@
  * The overlay (touch controls, settings menu) is rectangles in output pixels, drawn over the
  * picture in a batch (OpenGL) or with SDL_RenderFillRectF.
  */
+#include "../engine/osfile.h"
 #include "platform.h"
 #include "font8x16.h"
 #include "gl_api.h"
 #include <stdio.h>
 #include <stdlib.h>
+#ifndef GLAPIENTRY
+#define GLAPIENTRY GL_APIENTRY                 /* GLES (Android) */
+#endif
 #include <string.h>
 #include <math.h>
 
@@ -182,7 +186,7 @@ static GLuint glr_compile(GLenum type, const char *src)
         static int n;
         char name[1100];
         snprintf(name, sizeof name, "%s/shader%03d.%s", glr_dump_dir, n++, type == GL_VERTEX_SHADER ? "vert" : "frag");
-        FILE *f = fopen(name, "w");
+        FILE *f = eng_fopen(name, "w");
         if (f) { fprintf(f, "#version 100\nprecision mediump float;\n%s", src); fclose(f); }
     }
     GLuint s = glCreateShader(type);
@@ -487,6 +491,9 @@ SDL_Window *scr_open(const char *title, int w, int h, Uint32 flags)
         if (scr_ctx && glr_load() && glr_setup()) {
             scr_gl = 1;
             SDL_GL_SetSwapInterval(1);
+            typedef const GLubyte *(GLAPIENTRY *GetString)(GLenum);
+            GetString gs = (GetString)SDL_GL_GetProcAddress("glGetString");
+            if (gs) SDL_Log("OpenGL: %s, %s", (const char *)gs(GL_RENDERER), (const char *)gs(GL_VERSION));
             return scr_win;
         }
         SDL_Log("OpenGL not available (%s): plain picture, no screen filters", SDL_GetError());
@@ -501,6 +508,8 @@ SDL_Window *scr_open(const char *title, int w, int h, Uint32 flags)
     scr_ren = SDL_CreateRenderer(scr_win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!scr_ren) scr_ren = SDL_CreateRenderer(scr_win, -1, 0);
     if (!scr_ren) { SDL_DestroyWindow(scr_win); scr_win = NULL; return NULL; }
+    SDL_RendererInfo ri;
+    if (SDL_GetRendererInfo(scr_ren, &ri) == 0) SDL_Log("renderer: %s", ri.name);
     scr_tex_text = SDL_CreateTexture(scr_ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, 640, 400);
     scr_tex_gfx = SDL_CreateTexture(scr_ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, 320, 200);
     sdl_gfx_w = 320; sdl_gfx_h = 200;

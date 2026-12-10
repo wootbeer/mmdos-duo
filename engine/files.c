@@ -1,4 +1,5 @@
 /* files.c - the games' files in any letter case (files.h) */
+#include "osfile.h"
 #include "files.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -19,10 +20,7 @@ int eng_file_find(const char *dir, const char *dosname, char *path, size_t n)
 #ifdef _WIN32
     /* file names are not case sensitive here: it is there or not */
     snprintf(path, n, "%s/%s", dir, want);
-    FILE *f = fopen(path, "rb");
-    if (!f) return 0;
-    fclose(f);
-    return 1;
+    return eng_file_exists(path);
 #else
     DIR *d = opendir(dir);
     if (!d) return 0;
@@ -40,7 +38,7 @@ int eng_file_find(const char *dir, const char *dosname, char *path, size_t n)
 }
 
 /* ---------------- the open files ---------------- */
-static char files_dir[512];
+static char files_dir[1024];
 static FILE *files[ENG_FILES];
 static char files_name[ENG_FILES][64], files_mode[ENG_FILES][4];    /* as opened (snapshots) */
 
@@ -48,12 +46,13 @@ void eng_files_dir(const char *dir) { snprintf(files_dir, sizeof files_dir, "%s"
 
 int eng_files_open(const char *dosname, const char *mode)
 {
-    char path[1024];
+    char path[1200];
     int i;
     if (!eng_file_find(files_dir, dosname, path, sizeof path)) return -1;
-    FILE *f = fopen(path, mode);
+    FILE *f = eng_fopen(path, mode);
     if (!f) return -1;
-    for (i = 5; i < ENG_FILES - 1 && files[i]; i++) ;
+    for (i = 5; i < ENG_FILES && files[i]; i++) ;
+    if (i == ENG_FILES) { fclose(f); return -1; }   /* all in use: not a slot taken over */
     files[i] = f;
     snprintf(files_name[i], sizeof files_name[i], "%s", dosname);
     snprintf(files_mode[i], sizeof files_mode[i], "%s", mode);
@@ -74,10 +73,10 @@ void eng_files_close_all(void)
 
 int eng_files_reopen(int h, const char *dosname, const char *mode)
 {
-    char path[1024];
+    char path[1200];
     if (h < 0 || h >= ENG_FILES || !eng_file_find(files_dir, dosname, path, sizeof path)) return 0;
     eng_files_close(h);
-    if (!(files[h] = fopen(path, mode))) return 0;
+    if (!(files[h] = eng_fopen(path, mode))) return 0;
     snprintf(files_name[h], sizeof files_name[h], "%s", dosname);
     snprintf(files_mode[h], sizeof files_mode[h], "%s", mode);
     return 1;

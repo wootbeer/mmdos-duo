@@ -1,0 +1,7 @@
+mmdos-duo keeps its settings (mmdos-duo.ini), saved states (saves/) and log (mmdos-duo.log)
+next to the program while this file is here: the whole folder can be copied or moved.
+
+Delete this file to keep them in your user folder instead (once there is no mmdos-duo.ini
+next to the program either):
+  Windows: %APPDATA%\mmdos-duo
+  Linux, Steam Deck: ~/.local/share/mmdos-duo

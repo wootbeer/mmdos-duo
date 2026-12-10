@@ -1,5 +1,8 @@
 # mmdos-duo options. Copy to mmdos-duo.ini next to the program (or in the folder you start it
-# from). Everything is optional; without this file the games play as they did on DOS.
+# from; without portable.txt next to the program: %APPDATA%\mmdos-duo on Windows,
+# ~/.local/share/mmdos-duo on Linux). Everything is optional; without this file the games play
+# as they did on DOS. Any setting can also be given on the command line for one run:
+# --key value, --key=value or --section.key value (mmdos-duo --help lists them).
 
 [keys]
 # extra keys for the game's controls, by SDL key name. The games' own keys keep working.

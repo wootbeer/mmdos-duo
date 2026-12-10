@@ -15,6 +15,23 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
       - run: cmake -B build-cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build-cmake -j
       - run: make -C platform -j && make -C rig -j
+  # Steam Deck and other Linux PCs: built in Steam's own runtime (sniper), so it runs under
+  # "Steam Linux Runtime 3.0" on any of them with that runtime's SDL2
+  steam-runtime:
+    runs-on: ubuntu-latest
+    container: registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build-cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build-cmake -j
+      - run: |
+          mkdir -p dist/mmdos-duo
+          cp build-cmake/mmdos-duo platform/portable.txt platform/mmdos-duo.ini.example dist/mmdos-duo/
+          mkdir -p dist/mmdos-duo/gamefiles/mm1 dist/mmdos-duo/gamefiles/mm3
+          ldd build-cmake/mmdos-duo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mmdos-duo-linux-steam-runtime
+          path: dist
   platform-windows:
     runs-on: windows-latest
     steps:

@@ -22,6 +22,7 @@
  * be heard: the speaker's state after all the changes at one time (a divisor is written a
  * byte at a time), only when it changes, with the divisor of an off speaker left out.
  */
+#include "../osfile.h"
 #include "audio_int.h"
 #include <stdio.h>
 #include <string.h>
@@ -117,7 +118,7 @@ static void chk_event(int side, double t, int on, uint16_t div)
 int eng_seq_check_open(const char *path)
 {
     memset(&chk, 0, sizeof chk);
-    if (path && !(chk.out = fopen(path, "w"))) { perror(path); return 0; }
+    if (path && !(chk.out = eng_fopen(path, "w"))) { perror(path); return 0; }
     chk.on = 1;
     return 1;
 }

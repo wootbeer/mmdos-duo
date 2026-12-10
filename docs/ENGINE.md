@@ -88,6 +88,20 @@ middle (`enhanced_picture`): the stage does not change under them.
 **God mode** (the settings, `[game] god`): `GOD_MODE` (`game/shared/shared.h`, 0 in the rig) is
 read beside the N, D cheat's flag where the player takes damage (MM1 `player_touch`,
 `player_update`; MM3 `player_hurt`, where it also keeps off spikes, and the touch tests).
+
+**Files, folders and the command line** (`engine/osfile.c`, `platform/main.c`). Every file the
+program opens goes through `eng_fopen` (UTF-8 paths, so Windows opens folders with any letters;
+the music decoders get wide-character paths there). Folders of ours (`gamefiles`, the game's,
+`music`, `packs`) are found in any letter case (`eng_path_find`), as the games' own files are
+(`eng_file_find`), and paths may use `\` or `/`. `data_find` picks the data folder (settings,
+saves, log): next to the program when `portable.txt` or `mmdos-duo.ini` is there, else the current
+folder when one is there, else `SDL_GetPrefPath`; `--ini` gives it. Relative `[music] folder` and
+`packs_folder` are in it. The ini's lines go through `cfg_apply`, and so do the command line's
+settings (`cli_settings`, after the ini: `cfg_ini` and `cfg_cli` keep both, and `cfg_save` writes
+the ini's value back for a setting still as the command line left it). The log (`log_open`) takes
+SDL_Log's lines, flushed each, and a crash signal; `fatal` puts what stops the program in a
+message box. Sound and gamepads are started on their own, so a system without them still plays.
+
 | Video driver interface | `Mm1VideoDriver`, 17 operations | `Mm3VideoDriver`, 19 operations | Same operations |
 | Files | `.STA .FRM .BLK .SCN .BIN`, own packing | `.STA .VFR .ZBL .ZSC`, 12-bit LZW | **Different** |
 | Main loop | `main_loop.c` | `main_loop.c` | Same shape |
