@@ -113,6 +113,20 @@ void eng_clock_reset(void)
     M.pit0_next = pit_period_us(0);
 }
 
+/* the picture: a stop at the end of the retrace, once asked for (eng_clock_picture_arm). The
+   EGA takes the start address at the retrace's start and the pixel panning as it is set, so
+   the games set the panning in the retrace (MM1 at its start): the picture is the one of the
+   retrace's end. Only a stop: nothing of the machine changes */
+static double picture_due;
+static int picture_armed;
+static void (*on_picture)(void);
+void eng_clock_on_picture(void (*fn)(void)) { on_picture = fn; }
+void eng_clock_picture_arm(void)
+{
+    picture_due = M.next_frame_us - FRAME_US + RETRACE_US;
+    picture_armed = 1;
+}
+
 void eng_clock_service(void)
 {
     double t = now_us();
@@ -126,6 +140,10 @@ void eng_clock_service(void)
         M.next_frame_us += FRAME_US;
         M.frame_no++;
         if (on_frame) on_frame();
+    }
+    if (picture_armed && t >= picture_due) {
+        picture_armed = 0;
+        if (on_picture) on_picture();
     }
 }
 

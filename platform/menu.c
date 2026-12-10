@@ -25,7 +25,7 @@ typedef struct {
 } SmenuItem;
 
 static int smenu_shown, smenu_in_game, smenu_sel, smenu_changed, smenu_request, smenu_page;
-static SmenuItem smenu_items[24];
+static SmenuItem smenu_items[32];
 static int smenu_n;
 static const char *const smenu_onoff[] = { "Off", "On" };
 static const char *const smenu_aspect[] = { "4:3", "Square pixels" };
@@ -140,6 +140,7 @@ static void smenu_build(void)
     smenu_action("Resume", DO_RESUME);
     smenu_action("Save states...", DO_PAGE_STATES);
     smenu_action("Controls...", DO_PAGE_CONTROLS);
+    smenu_number("Game slowdown", &cfg_now.slowdown, 0, 1, SLOWDOWN_STEPS + 1, "");
     smenu_choice("Display", &cfg_now.display, cfg_display_names, DISPLAY_COUNT);
     smenu_choice("Aspect", &cfg_now.square, smenu_aspect, 2);
 #ifndef __ANDROID__

@@ -147,6 +147,15 @@ static void eng_display_frame(void)
     }
 }
 
+/* the end of the retrace: back to the platform for the picture (eng_picture) */
+static void eng_picture_point(void)
+{
+    if (eng_fiber_on()) {
+        eng_fiber_yield();
+        if (eng_abort) longjmp(eng_task_jb, 1);
+    }
+}
+
 /* the DOS EXE from dir into memory, unpacked, at its entry; the converted routines in */
 static int eng_load_exe(const GameModule *g, const char *dir)
 {
@@ -263,6 +272,7 @@ int eng_start(const GameModule *g, const char *dir)
     sh_sound_tap = eng_sound_tap;
     eng_clock_speaker = eng_speaker;
     eng_clock_on_frame(eng_display_frame);
+    eng_clock_on_picture(eng_picture_point);
     eng_audio_reset(eng_clock_us());
     eng_scene_reset(g->video);
     vtap_hook = eng_scene_tap;
@@ -275,10 +285,24 @@ int eng_start(const GameModule *g, const char *dir)
     return 1;
 }
 
+static int eng_between_done;            /* eng_picture took the frame's turn of eng_state_between */
+
 int eng_frame(void)
 {
     if (!eng_cur || !eng_task_running) return 0;
+    if (!eng_between_done) eng_state_between();
+    eng_between_done = 0;
+    eng_fiber_resume();
+    if (eng_fiber_done()) { eng_finish(); return 0; }
+    return 1;
+}
+
+int eng_picture(void)
+{
+    if (!eng_cur || !eng_task_running) return 0;
     eng_state_between();
+    eng_between_done = 1;
+    eng_clock_picture_arm();
     eng_fiber_resume();
     if (eng_fiber_done()) { eng_finish(); return 0; }
     return 1;
@@ -304,6 +328,8 @@ void eng_poke(uint16_t off, uint16_t val, int word)
     if (word) V16(off) = val;
     else V8(off) = (uint8_t)val;
 }
+
+uint16_t eng_peek16(uint16_t off) { return eng_cur ? V16(off) : 0; }
 
 int eng_key_held(uint8_t scancode) { return eng_cur && eng_keys_down[scancode & 0x7F]; }
 

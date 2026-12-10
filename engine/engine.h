@@ -51,6 +51,7 @@ typedef struct GameModule {
     /* the PC joystick's travel (ports.c): the one-shot's length at rest and how much the stick
        moves it either way, in 4-instruction steps; 0, 0: 40 and 30 */
     int joy_mid, joy_reach;
+    uint16_t slowdown_loc;              /* the F1/F2 slowdown (word, data segment) */
 } GameModule;
 
 extern const GameModule mm1_module, mm3_module;
@@ -67,6 +68,10 @@ const GameModule *eng_game(void);       /* the one running, or NULL */
    (eng_audio_render) and give input (eng_key, eng_joystick); 0: it went back to DOS (it is
    stopped) */
 int eng_frame(void);
+/* after eng_frame (and the input for the next frame): run on to the end of the retrace, where
+   the picture is as the display shows it (the EGA's panning is set in the retrace); 0 if the
+   game ended. The game's own course is the same either way */
+int eng_picture(void);
 /* stop the game where it is (between two frames) */
 void eng_stop(void);
 
@@ -80,6 +85,7 @@ void eng_joystick(int x, int y, int b1, int b2);
 /* tests (--pokes): a byte or a word into the game's data segment, as the rig's script pokes do
    (logged with the input, so a state's replay makes it too) */
 void eng_poke(uint16_t off, uint16_t val, int word);
+uint16_t eng_peek16(uint16_t off);     /* a word of the game's data segment */
 
 /* Widescreen "Wide" (game/shared/view.h; it changes play): the pixels the play area reaches
    beyond the original view on each side, 0 for the original. The game takes it at its next safe

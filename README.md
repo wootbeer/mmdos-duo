@@ -75,7 +75,7 @@ plays the same (then fire picks a stage). In Mega Man (1990) the stage select's 
 the original's stick only while it is pushed; here each push moves it a step and it stays, as
 with Joystick OFF, and Enter picks too. The weapon screen (Esc) closes with Esc
 again (gamepad: Y), the weapon kept, or by choosing one: P (the buster), then the weapons' letters.
-In Mega Man (1990) the original closed it only by a letter; here Esc closes it too. F1 and F2 are the games' own slowdown (F2 slower, F1 back). Extra keys and gamepad buttons can be set
+In Mega Man (1990) the original closed it only by a letter; here Esc closes it too. F1 and F2 are the games' own slowdown (F2 slower, F1 back); the setting is kept (Game slowdown in the settings). Extra keys and gamepad buttons can be set
 in the settings, on the Controls page: pick a control, press Enter (or A), then the key or button
 for it (Esc cancels); Left takes the extra key away again, and the game's own key always works.
 Each control shows "held" while it is pressed, and the page names the gamepad in use, so the
@@ -86,7 +86,7 @@ controls can be tried there. They are saved in `mmdos-duo.ini` ([keys] and [pad]
 
 F12, Back (Select) on a gamepad, or MENU on the touch controls opens the settings, in a game or
 on the game list. The game waits while they are open. Up and Down pick, Left and Right (or Enter,
-or a tap) change; Esc, B or F12 closes. They are saved to `mmdos-duo.ini` (`[video]` and
+or a tap) change; Esc, B or F12 closes. They are saved to `mmdos-duo.ini` (`[video]`, `[game]` and
 `[sound]`). Everything is as on DOS by default.
 
 - Display: Default (4:3, as on a monitor of the time), Stretch (fill the window) or Integer
@@ -97,6 +97,9 @@ or a tap) change; Esc, B or F12 closes. They are saved to `mmdos-duo.ini` (`[vid
 - Color: Default, Vivid, Warm, Cool, Cinematic or Muted; Brightness
 - Show frame rate: pictures and game frames a second, the display's refresh rate and whether the
   picture waits for it (vsync), in the top right corner. EGA plays at 60 game frames a second
+- Game slowdown: the games' own F1/F2 slowdown, 0 (none, the original speed) to 64. The game resets it
+  at startup; here it is set again, and F1/F2 in a game change and save it. Mega Man on EGA is fast at 0
+  (60 game frames a second); about 5 is comfortable
 - Volume
 - Speaker tone: a small speaker's gentle low pass
 - Soft tone: the square rounded toward a warmer, rounder wave

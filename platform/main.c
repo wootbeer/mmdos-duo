@@ -295,8 +295,11 @@ static void key_track(uint8_t code)
 static int touch_held[PAD_N];           /* the on-screen controls */
 
 /* a key press or release for the game, from the keyboard or a script */
+static int slow_key;
+
 static void game_key(uint8_t code)
 {
+    if (code == 0x3B || code == 0x3C) slow_key = 30;    /* F1, F2: the slowdown, changed in the next frames */
     eng_key(code);
     key_track(code);
     sc_down[code & 0x7F] = !(code & 0x80);
@@ -417,7 +420,7 @@ static int pad_back_free = 1;           /* Back opens the settings unless [pad] 
     .renderer = 0, .smooth = 0, .wide = WIDE_OFF, .hud_edge = 0, .side_dim = 50, .card_colors = 0, \
     .interp = 0, .upscale = 1, .up_sprites = ENG_UPSCALE_SCALENX, .up_tiles = ENG_UPSCALE_SCALENX, \
     .packs = 0, .pack_dump = 0, \
-    .rewind = 0, .rewind_seconds = 30, .show_fps = 0, \
+    .rewind = 0, .rewind_seconds = 30, .show_fps = 0, .slowdown = 0, \
 }
 const ClientSettings cfg_defaults = CFG_DEFAULTS;
 ClientSettings cfg_now = CFG_DEFAULTS;
@@ -706,6 +709,8 @@ static void config_load(void)
             ClientSettings *s = &cfg_now;
             if (!SDL_strcasecmp(k, "rewind")) s->rewind = atoi(v) != 0;
             if (!SDL_strcasecmp(k, "rewind_seconds")) s->rewind_seconds = cfg_clamp(atoi(v), 5, 120);
+        } else if (!SDL_strcasecmp(sect, "game")) {
+            if (!SDL_strcasecmp(k, "slowdown")) cfg_now.slowdown = cfg_clamp(atoi(v), 0, SLOWDOWN_STEPS);
         } else if (!SDL_strcasecmp(sect, "music")) {
             if (!SDL_strcasecmp(k, "folder")) snprintf(music_dir, sizeof music_dir, "%s", v);
             else if (n_music_lines < 256) {     /* mapped after music.ini (music_find) */
@@ -774,6 +779,7 @@ static int cfg_keys(CfgKey *k)
     CFG_PUT("sound", "positional", "%d", s->positional);
     CFG_PUT("states", "rewind", "%d", s->rewind);
     CFG_PUT("states", "rewind_seconds", "%d", s->rewind_seconds);
+    CFG_PUT("game", "slowdown", "%d", s->slowdown);
     CFG_PUT("video", "show_fps", "%d", s->show_fps);
 #undef CFG_PUT
     return n;
@@ -1150,8 +1156,29 @@ static void view_extra_sync(void)
     eng_set_view_extra(cfg_now.renderer && cfg_now.wide == WIDE_PLAY ? scr_wide_sides() : 0);
 }
 
+/* the games' slowdown (F1/F2: a delay each frame) kept as a setting: put in the game when it
+   starts (and again when the game resets it, or a state brings another), and F1/F2 in the game
+   change the setting */
+static int slow_seen = -1;              /* the value last put in or taken, -1: not yet */
+                                        /* slow_key (above): frames left for F1 or F2 to change it */
+static int slow_unsaved;                /* changed by F1/F2: the ini written when the game stops */
+
+static void slowdown_sync(void)
+{
+    uint16_t loc = cur ? cur->m->slowdown_loc : 0;
+    if (!loc) return;
+    int v = eng_peek16(loc);
+    if (slow_key && slow_seen >= 0 && v != slow_seen) {
+        cfg_now.slowdown = cfg_clamp(v, 0, SLOWDOWN_STEPS);
+        slow_unsaved = 1;
+    } else if (v != cfg_now.slowdown && (!slow_key || v != slow_seen)) eng_poke(loc, (uint16_t)cfg_now.slowdown, 1);
+    slow_seen = cfg_now.slowdown;
+    if (slow_key) slow_key--;
+}
+
 static int start_game(Game *g)
 {
+    slow_seen = -1;
     view_extra_sync();
     if (!eng_start(g->m, g->dir)) return 0;
     memset(pad_held, 0, sizeof pad_held);
@@ -1647,7 +1674,6 @@ static void present(void)
 static void game_frame(void)
 {
     aud_flush();
-    present();
     handle_events();
     while (smenu_is_open() && cur && !quit) {   /* the settings are open: the game waits */
         present();
@@ -1668,9 +1694,15 @@ static void game_frame(void)
                 if ((long)eng_clock_frame() != now) break;     /* another time now */
             } else game_key(script[i].code);
         }
+    slowdown_sync();
     if (pokes_on && (long)eng_clock_frame() == now)
         for (int i = 0; i < npokes; i++) if (pokes[i].frame == now) eng_poke(pokes[i].off, pokes[i].val, pokes[i].word);
     pad_poll();
+    /* the input is in: on to the end of the retrace, where the EGA shows the frame (its panning
+       is set in the retrace, after the start address: taken at the retrace's start, the picture
+       jumped a few pixels when the scrolling started or stopped), then show it */
+    if (!eng_picture()) return;
+    present();
 }
 
 int main(int argc, char **argv)
@@ -1769,6 +1801,8 @@ int main(int argc, char **argv)
                 }
             }
             eng_stop();
+            if (slow_unsaved && !max_frames) cfg_save();    /* F1/F2 changed the slowdown */
+            slow_unsaved = 0;
             cur = NULL;                 /* back to the list from the settings, quit, or the game went back to DOS */
             continue;
         }

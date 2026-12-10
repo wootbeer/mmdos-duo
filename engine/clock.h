@@ -14,7 +14,10 @@ extern uint64_t eng_icount;             /* instructions charged so far */
 
 double eng_clock_us(void);              /* machine time now, in microseconds */
 uint64_t eng_clock_frame(void);
-void eng_clock_report(char *out, int n);   /* frames, instructions, interrupts, timer divisor */         /* display frames so far (60 a second of machine time) */
+void eng_clock_report(char *out, int n);
+/* a stop at the end of this frame's retrace, for the picture (engine.c's eng_picture) */
+void eng_clock_on_picture(void (*fn)(void));
+void eng_clock_picture_arm(void);   /* frames, instructions, interrupts, timer divisor */         /* display frames so far (60 a second of machine time) */
 uint64_t eng_clock_irqs(void);          /* hardware interrupts taken so far */
 /* called at the end of each display frame, wherever the game is (deep in its C, too) */
 void eng_clock_on_frame(void (*fn)(void));
