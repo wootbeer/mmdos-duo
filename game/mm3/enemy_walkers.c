@@ -10,8 +10,8 @@
 #include "enemy.h"
 
 #define FLYER_GUARD_FRAMES      0x1EF7
-#define WALKER_2071_FRAMES      0x2071
-#define WALKER_21B5_FRAMES      0x21B5
+#define PINCERS_FRAMES          0x2071
+#define SQUID_FRAMES            0x21B5
 #define MINE_LAYER_FRAMES       0x2149
 #define WALKER_SHOOTER_FRAMES   0x1FBD
 #define TURRET_FRAMES           0x1AAD
@@ -22,8 +22,8 @@
 #define WANDERER_FAST_FRAMES    0x1ED3
 /* damage tables */
 #define FLYER_GUARD_DAMAGE      0x19A9
-#define WALKER_2071_DAMAGE      0x19CC
-#define WALKER_21B5_DAMAGE      0x19E1
+#define PINCERS_DAMAGE          0x19CC
+#define SQUID_DAMAGE            0x19E1
 #define MINE_LAYER_DAMAGE       0x19DA
 #define WALKER_DAMAGE           0x19B7
 #define TURRET_DAMAGE           0x196A
@@ -143,8 +143,8 @@ static int walker_frame(Mm3Obj *o, uint16_t frames, uint8_t health)
         obj_face_player(o);
         uint16_t table;
         switch (o->anim) {                          /* what it leaves behind */
-        case WALKER_2071_FRAMES: table = WALKER_2071_DAMAGE; break;
-        case WALKER_21B5_FRAMES: table = WALKER_21B5_DAMAGE; break;
+        case PINCERS_FRAMES: table = PINCERS_DAMAGE; break;
+        case SQUID_FRAMES:   table = SQUID_DAMAGE; break;
         case MINE_LAYER_FRAMES:  table = MINE_LAYER_DAMAGE; break;
         default:                 table = WALKER_DAMAGE; break;
         }
@@ -170,13 +170,13 @@ static int walker_robot_run(Mm3Obj *o, uint16_t frames, uint8_t health)
 }
 
 #if GAME_LIFT
-// @lift 9E7C near plain=walker_2071_frame
-/* walker, frames 2071h, 1 hit */
-void walker_2071(void) { ENEMY_RUN(walker_robot_run(obj_at(si), WALKER_2071_FRAMES, 1)); }
+// @lift 9E7C near plain=walker_pincers_frame
+/* the refinery's walker with raised pincers (frames 2071h), 1 hit */
+void walker_pincers(void) { ENEMY_RUN(walker_robot_run(obj_at(si), PINCERS_FRAMES, 1)); }
 
-// @lift 9E87 near plain=walker_21b5_frame
-/* walker, frames 21B5h, 3 hits */
-void walker_21b5(void) { ENEMY_RUN(walker_robot_run(obj_at(si), WALKER_21B5_FRAMES, 3)); }
+// @lift 9E87 near plain=walker_squid_frame
+/* the ocean's squid-like walker (frames 21B5h), 3 hits */
+void walker_squid(void) { ENEMY_RUN(walker_robot_run(obj_at(si), SQUID_FRAMES, 3)); }
 
 // @lift 9E92 near plain=walker_mine_layer_frame
 /* walker, frames 2149h, 5 hits, drops mines when the player is ahead */
@@ -616,16 +616,16 @@ void piece_hop(void) { ENEMY_RUN(piece_hop_frame(obj_at(si))); }
 
 #if !GAME_LIFT
 /* the client's handlers, by the routine's address (platform_contact.c runs them) */
-static int walker_2071_frame(Mm3Obj *o) { return walker_robot_run(o, WALKER_2071_FRAMES, 1); }
-static int walker_21b5_frame(Mm3Obj *o) { return walker_robot_run(o, WALKER_21B5_FRAMES, 3); }
+static int walker_pincers_frame(Mm3Obj *o) { return walker_robot_run(o, PINCERS_FRAMES, 1); }
+static int walker_squid_frame(Mm3Obj *o) { return walker_robot_run(o, SQUID_FRAMES, 3); }
 static int walker_mine_layer_frame(Mm3Obj *o) { return walker_robot_run(o, MINE_LAYER_FRAMES, 5); }
 static int walker_shooter_frame(Mm3Obj *o) { return walker_robot_run(o, WALKER_SHOOTER_FRAMES, 5); }
 static int wanderer_slow_frame(Mm3Obj *o) { return wanderer_frame(o, WANDERER_SLOW_FRAMES, mm3_handler_cx); }
 static int wanderer_fast_frame(Mm3Obj *o) { return wanderer_frame(o, WANDERER_FAST_FRAMES, mm3_handler_cx); }
 const Mm3Handler mm3_walkers_handlers[] = {
     { 0x9D45, flyer_guard_frame },
-    { 0x9E7C, walker_2071_frame },
-    { 0x9E87, walker_21b5_frame },
+    { 0x9E7C, walker_pincers_frame },
+    { 0x9E87, walker_squid_frame },
     { 0x9E92, walker_mine_layer_frame },
     { 0x9E9D, walker_shooter_frame },
     { 0x9FC3, turret_frame },

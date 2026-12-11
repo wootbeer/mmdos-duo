@@ -417,6 +417,10 @@ The program's text font is drawn from DejaVu Sans Mono, see [platform/FONT-LICEN
 Credits
 -------
 
+mmdos-duo is by [wootbeer](https://github.com/wootbeer). The settings menu's About page (About...)
+has the credits below in short, and opens that page. Mega Man is a trademark of Capcom; this
+project is not affiliated with Capcom or Hi Tech Expressions.
+
 The renderer, the screen filters as used here, the colour looks and the settings menu follow
 the port of [Operation Carnage](https://github.com/wootbeer/opcarnagedecomp) by the same author. Screen filters
 (`platform/screen_filters.h`, with their notices):
