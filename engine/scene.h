@@ -56,6 +56,9 @@ int eng_scene_latch(void);
    question): the stage under it does not change, so the client can keep its last Enhanced
    picture around the original one */
 int eng_scene_holding(void);
+/* HUD Edge: take the bars moved out to the edge off the last picture (rgb, ow pixels wide),
+   putting back what they covered */
+void eng_scene_hud_erase(uint8_t *rgb, int ow);
 /* the lines of the play area the Enhanced picture draws (the rest of its 200 is black) */
 int eng_scene_lines(void);
 /* testing: the scaled path (scale 1) for every picture, the self-check included */
