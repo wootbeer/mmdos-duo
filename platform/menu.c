@@ -11,8 +11,10 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { DO_NONE, DO_RESUME, DO_RESET, DO_LIST, DO_QUIT, DO_STATE_SAVE, DO_STATE_LOAD, DO_RESTART, DO_PAGE_MAIN, DO_PAGE_VOLUMES, DO_PAGE_MUSIC, DO_PAGE_VOICES, DO_PAGE_VIDEO, DO_PAGE_STATES, DO_PAGE_CONTROLS, DO_BIND, DO_BIND_RESET };
-enum { PAGE_MAIN, PAGE_VOLUMES, PAGE_MUSIC, PAGE_VOICES, PAGE_VIDEO, PAGE_STATES, PAGE_CONTROLS };
+enum { DO_NONE, DO_RESUME, DO_RESET, DO_LIST, DO_QUIT, DO_STATE_SAVE, DO_STATE_LOAD, DO_RESTART, DO_PAGE_MAIN, DO_PAGE_VOLUMES, DO_PAGE_MUSIC, DO_PAGE_VOICES, DO_PAGE_VIDEO, DO_PAGE_STATES, DO_PAGE_CONTROLS, DO_BIND, DO_BIND_RESET, DO_PAGE_ABOUT, DO_OPEN_URL };
+enum { PAGE_MAIN, PAGE_VOLUMES, PAGE_MUSIC, PAGE_VOICES, PAGE_VIDEO, PAGE_STATES, PAGE_CONTROLS, PAGE_ABOUT };
+
+#define ABOUT_URL "https://github.com/wootbeer"
 
 typedef struct {
     const char *label;
@@ -22,6 +24,7 @@ typedef struct {
     int action;
     const char *suffix;
     int control;                        /* DO_BIND: which control (main.c, bind_*) */
+    int text;                           /* a line of text: not picked (the About page); 2 bright */
 } SmenuItem;
 
 static int smenu_shown, smenu_in_game, smenu_sel, smenu_changed, smenu_request, smenu_page;
@@ -61,6 +64,19 @@ static void smenu_number(const char *label, int *v, int first, int step, int cou
 static void smenu_action(const char *label, int what)
 {
     smenu_add(label)->action = what;
+}
+
+static void smenu_text(const char *line, int bright)
+{
+    smenu_add(line)->text = 1 + bright;
+}
+
+/* the first row that can be picked from i on, going dir */
+static int smenu_pickable(int i, int dir)
+{
+    for (int k = 0; k < smenu_n; k++, i = (i + dir + smenu_n) % smenu_n)
+        if (!smenu_items[i].text) return i;
+    return 0;
 }
 
 static void smenu_build(void)
@@ -137,6 +153,28 @@ static void smenu_build(void)
         smenu_action("Back", DO_PAGE_MAIN);
         return;
     }
+    if (smenu_page == PAGE_ABOUT) {
+        smenu_text("mmdos-duo", 1);
+        smenu_text("by wootbeer", 1);
+        smenu_text("github.com/wootbeer", 0);
+        smenu_text("", 0);
+        smenu_text("Mega Man and Mega Man 3 for DOS, rebuilt", 0);
+        smenu_text("in C from the original games. Mega Man is", 0);
+        smenu_text("a trademark of Capcom; not affiliated.", 0);
+        smenu_text("", 0);
+        smenu_text("Thanks to:", 1);
+        smenu_text("SDL2 (the SDL team)", 0);
+        smenu_text("stb_image, stb_vorbis (Sean Barrett)", 0);
+        smenu_text("dr_mp3, dr_flac, dr_wav (David Reid)", 0);
+        smenu_text("minimp3 (lieff), DejaVu Sans Mono", 0);
+        smenu_text("CRT (Timothy Lottes), LCD3x (Gigaherz)", 0);
+        smenu_text("xBR-lv2 (Hyllian), Freeverb (Jezar)", 0);
+        smenu_text("Scale2x/3x (Andrea Mazzoleni)", 0);
+        smenu_text("", 0);
+        smenu_action("Open github.com/wootbeer", DO_OPEN_URL);
+        smenu_action("Back", DO_PAGE_MAIN);
+        return;
+    }
     smenu_action("Resume", DO_RESUME);
     smenu_action("Save states...", DO_PAGE_STATES);
     smenu_action("Controls...", DO_PAGE_CONTROLS);
@@ -161,6 +199,7 @@ static void smenu_build(void)
     smenu_action("Sound volumes...", DO_PAGE_VOLUMES);
     smenu_action("Custom music...", DO_PAGE_MUSIC);
     smenu_action("Enhanced sound...", DO_PAGE_VOICES);
+    smenu_action("About...", DO_PAGE_ABOUT);
     smenu_action("Reset to defaults", DO_RESET);
     if (smenu_in_game) smenu_action("Back to the game list", DO_LIST);
 #ifndef __ANDROID__
@@ -235,19 +274,24 @@ static void smenu_do(SmenuItem *it)
     case DO_RESTART: smenu_close(); smenu_request = SMENU_RESTART; break;
     case DO_BIND: bind_start(it->control); break;
     case DO_BIND_RESET: bind_reset(); break;
+    case DO_OPEN_URL:
+        if (SDL_OpenURL(ABOUT_URL) != 0) SDL_Log("cannot open %s: %s", ABOUT_URL, SDL_GetError());
+        break;
     case DO_PAGE_MAIN: case DO_PAGE_VOLUMES: case DO_PAGE_MUSIC: case DO_PAGE_VOICES: case DO_PAGE_VIDEO: case DO_PAGE_STATES:
-    case DO_PAGE_CONTROLS: {
+    case DO_PAGE_CONTROLS: case DO_PAGE_ABOUT: {
         int from = smenu_page;
         smenu_page = it->action == DO_PAGE_MAIN ? PAGE_MAIN : it->action == DO_PAGE_VOLUMES ? PAGE_VOLUMES :
                      it->action == DO_PAGE_VOICES ? PAGE_VOICES : it->action == DO_PAGE_VIDEO ? PAGE_VIDEO :
-                     it->action == DO_PAGE_STATES ? PAGE_STATES : it->action == DO_PAGE_CONTROLS ? PAGE_CONTROLS : PAGE_MUSIC;
+                     it->action == DO_PAGE_STATES ? PAGE_STATES : it->action == DO_PAGE_CONTROLS ? PAGE_CONTROLS :
+                     it->action == DO_PAGE_ABOUT ? PAGE_ABOUT : PAGE_MUSIC;
         smenu_build();
-        smenu_sel = 0;
+        smenu_sel = smenu_pickable(0, 1);
         if (smenu_page == PAGE_MAIN)    /* back on the entry of the page left */
             for (int i = 0; i < smenu_n; i++)
                 if (smenu_items[i].action == (from == PAGE_VOLUMES ? DO_PAGE_VOLUMES : from == PAGE_VOICES ? DO_PAGE_VOICES :
                                               from == PAGE_VIDEO ? DO_PAGE_VIDEO : from == PAGE_STATES ? DO_PAGE_STATES :
-                                              from == PAGE_CONTROLS ? DO_PAGE_CONTROLS : DO_PAGE_MUSIC)) smenu_sel = i;
+                                              from == PAGE_CONTROLS ? DO_PAGE_CONTROLS : from == PAGE_ABOUT ? DO_PAGE_ABOUT :
+                                              DO_PAGE_MUSIC)) smenu_sel = i;
         break; }
     default: break;
     }
@@ -259,8 +303,8 @@ void smenu_input(int what)
     if (bind_waiting() >= 0) { bind_start(-1); return; }      /* not a key or button: stop waiting */
     SmenuItem *it = &smenu_items[smenu_sel];
     switch (what) {
-    case SMENU_UP: smenu_sel = (smenu_sel + smenu_n - 1) % smenu_n; break;
-    case SMENU_DOWN: smenu_sel = (smenu_sel + 1) % smenu_n; break;
+    case SMENU_UP: smenu_sel = smenu_pickable((smenu_sel + smenu_n - 1) % smenu_n, -1); break;
+    case SMENU_DOWN: smenu_sel = smenu_pickable((smenu_sel + 1) % smenu_n, 1); break;
     case SMENU_LEFT: if (it->value) smenu_change(it, -1); else if (it->action == DO_BIND) bind_clear_key(it->control); break;
     case SMENU_RIGHT: if (it->value) smenu_change(it, 1); break;
     case SMENU_OK: if (it->value) smenu_change(it, 1); else smenu_do(it); break;
@@ -281,7 +325,7 @@ void smenu_tap(float x, float y)
         if (row > smenu_n + 2) smenu_close();           /* below the panel */
         return;
     }
-    if (row < 0) return;
+    if (row < 0 || smenu_items[row].text) return;
     smenu_sel = row;
     SmenuItem *it = &smenu_items[row];
     if (!it->value) { smenu_do(it); return; }
@@ -307,7 +351,7 @@ void smenu_draw(int w, int h)
     olay_rect(0, 0, (float)w, (float)h, 0, 0, 0, 120);
     olay_rect(x, y, pw, ph, 16, 18, 34, 235);
     olay_rect(x, y, pw, 2 * s, 90, 110, 200, 255);
-    olay_text(x + 2 * cw, y + ty + row * 0.4f, smenu_page == PAGE_VOLUMES ? "Settings: sound volumes" : smenu_page == PAGE_MUSIC ? "Settings: custom music" : smenu_page == PAGE_VOICES ? "Settings: enhanced sound" : smenu_page == PAGE_VIDEO ? "Settings: enhanced video" : smenu_page == PAGE_STATES ? "Save states" : smenu_page == PAGE_CONTROLS ? "Settings: controls" : "Settings", s, 255, 255, 255, 255);
+    olay_text(x + 2 * cw, y + ty + row * 0.4f, smenu_page == PAGE_VOLUMES ? "Settings: sound volumes" : smenu_page == PAGE_MUSIC ? "Settings: custom music" : smenu_page == PAGE_VOICES ? "Settings: enhanced sound" : smenu_page == PAGE_VIDEO ? "Settings: enhanced video" : smenu_page == PAGE_STATES ? "Save states" : smenu_page == PAGE_CONTROLS ? "Settings: controls" : smenu_page == PAGE_ABOUT ? "About" : "Settings", s, 255, 255, 255, 255);
     for (int i = 0; i < smenu_n; i++) {
         const SmenuItem *it = &smenu_items[i];
         float ry = y + (i + 2) * row;
@@ -324,6 +368,11 @@ void smenu_draw(int w, int h)
             if (wait) snprintf(v, sizeof v, "Press a key or button...");
             else bind_describe(it->control, v, sizeof v);
             olay_text(smenu_val_x - 6 * cw, ry + ty, v, s, 255, 255, wait ? 100 : 160, 255);
+            continue;
+        }
+        if (it->text) {
+            if (it->text == 2) olay_text(x + 2 * cw, ry + ty, it->label, s, 255, 255, 160, 255);
+            else olay_text(x + 2 * cw, ry + ty, it->label, s, 190, 190, 205, 255);
             continue;
         }
         olay_text(x + 2 * cw, ry + ty, it->label, s, c, c, c, 255);

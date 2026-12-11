@@ -101,8 +101,8 @@ FFFF:99E5 - walker_b_run 126 0
 FFFF:99F0 - walker_a_run 124 0
 FFFF:9C12 - ambusher_run 44 0
 FFFF:9D45 - robot_flyer_guard 113 0
-FFFF:9E7C - walker_2071 97 0
-FFFF:9E87 - walker_21b5 97 0
+FFFF:9E7C - walker_pincers 97 0
+FFFF:9E87 - walker_squid 97 0
 FFFF:9E92 - walker_mine_layer 108 0
 FFFF:9E9D - walker_shooter 110 0
 FFFF:9FC3 - turret_four_way 121 0

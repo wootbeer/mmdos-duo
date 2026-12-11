@@ -11,6 +11,13 @@
  * offset. The @lift functions are the rig's (#if GAME_LIFT). */
 #include "overlay.h"
 
+/* the Sonic stage's map: 200 tiles a row (76 rows); a tile by its column and row. The events
+   write 13h to close a way (a wall), 9Ch and 9Eh to open it again (the background: 9Ch its top
+   row, 9Eh the rows under it), 8 and 16h for the ladder (16h its top) */
+#define SONIC_MAP_W         200
+#define SONIC_AT(col, row)  ((row) * SONIC_MAP_W + (col))
+#define SONIC_TILE(col, row) MAP8(SONIC_AT(col, row))
+
 /* the overlay's objects */
 #define ITEMS           0x02BA          /* items: 02BA-030E dropped, to 039A placed */
 #define ITEMS_DROPPED   0x030E
@@ -267,10 +274,10 @@ static void sonic_first_ends(Mm1Transition *t)
     h[0].flags &= ~OBJ_ACTIVE;
     h[1].flags &= ~OBJ_ACTIVE;
     REGS(flags_zc(h[1].flags == 0, 0));
-    MAP8(0x147B) = MAP8(0x147C) = 0x9C;
-    MAP8(0x1543) = MAP8(0x1544) = 0x9E;
-    MAP8(0x160B) = MAP8(0x160C) = 0x9E;
-    MAP8(0x16D3) = MAP8(0x16D4) = 0x9E;
+    SONIC_TILE(43, 26) = SONIC_TILE(44, 26) = 0x9C;
+    SONIC_TILE(43, 27) = SONIC_TILE(44, 27) = 0x9E;
+    SONIC_TILE(43, 28) = SONIC_TILE(44, 28) = 0x9E;
+    SONIC_TILE(43, 29) = SONIC_TILE(44, 29) = 0x9E;
     sonic_block(0)->energy = 8;
     sonic_block(1)->energy = 8;
     ovl_answer(t, 0x9E9C);                          /* (as the original leaves it: ax) */
@@ -294,7 +301,7 @@ static void sonic_second_ends(Mm1Transition *t)
     Mm1Obj *w = ovl_obj(WALKERS);
     w->flags &= ~OBJ_ACTIVE;
     REGS(flags_zc(w->flags == 0, 0));
-    MAP8(0x10B4) = MAP8(0x13CA) = MAP8(0x13DC) = 1;
+    SONIC_TILE(76, 21) = SONIC_TILE(66, 25) = SONIC_TILE(84, 25) = 1;
     sonic_block(7)->energy = 1;
     sonic_block(8)->energy = 1;
     sonic_block(9)->energy = 1;
@@ -357,7 +364,7 @@ static void sonic_hopper_c_wakes(Mm1Transition *t, const OvlCamera *cam)
 }
 
 /* the ladder down (map offsets, top to bottom) */
-static const uint16_t sonic_ladder[5] = { 0x2C32, 0x2CFA, 0x2DC2, 0x2E8A, 0x2F52 };
+static const uint16_t sonic_ladder[5] = { SONIC_AT(114, 56), SONIC_AT(114, 57), SONIC_AT(114, 58), SONIC_AT(114, 59), SONIC_AT(114, 60) };
 
 /* event: the ladder down is taken away behind the player (tile 13h). No transition */
 static void sonic_ladder_closes(Mm1Transition *t, const OvlCamera *cam)
@@ -376,10 +383,10 @@ static void sonic_third_ends(Mm1Transition *t)
     for (Mm1Obj *w = ovl_obj(WALKERS); w <= ovl_obj(WALKERS) + 2; w++) w->flags &= ~OBJ_ACTIVE;
     for (Mm1Obj *h = ovl_obj(HOPPERS); h <= ovl_obj(HOPPERS_LAST); h++) h->flags &= ~OBJ_ACTIVE;
     REGS(flags_zc(ovl_obj(HOPPERS_LAST)->flags == 0, 0));
-    MAP8(0x25DC) = 0x9C;
-    MAP8(0x26A4) = 0x9E;
-    MAP8(0x2DB8) = MAP8(0x2DB9) = MAP8(0x2DBA) = 0x9C;
-    MAP8(0x2E80) = MAP8(0x2E81) = MAP8(0x2E82) = 0x9E;
+    SONIC_TILE(92, 48) = 0x9C;
+    SONIC_TILE(92, 49) = 0x9E;
+    SONIC_TILE(104, 58) = SONIC_TILE(105, 58) = SONIC_TILE(106, 58) = 0x9C;
+    SONIC_TILE(104, 59) = SONIC_TILE(105, 59) = SONIC_TILE(106, 59) = 0x9E;
     for (int k = 2; k <= 6; k++) sonic_block(k)->energy = 1;
     for (int k = 0; k < 4; k++) MAP8(sonic_ladder[k]) = 8;
     MAP8(sonic_ladder[4]) = 0x16;
@@ -410,7 +417,7 @@ static void sonic_fourth_lot(Mm1Transition *t, const OvlCamera *cam)
     sonic_arm_swooper(s, 0x2A, -4, 0x418);
     sonic_arm_swooper(s + 1, 0x3A, -6, 0x43E);
     sonic_arm_swooper(s + 2, 0x22, -4, 0x464);
-    MAP8(0x2DBB) = MAP8(0x2E83) = 0x13;
+    SONIC_TILE(107, 58) = SONIC_TILE(107, 59) = 0x13;
     ovl_answer(t, 0);
     REGS(flags_zc(1, 0));
 }
@@ -422,8 +429,8 @@ static void sonic_fourth_ends(Mm1Transition *t)
     for (Mm1Obj *w = ovl_obj(WALKERS); w <= ovl_obj(WALKERS_LAST); w++) w->flags &= ~OBJ_ACTIVE;
     for (Mm1Obj *s = ovl_obj(SWOOPERS); s <= ovl_obj(SWOOPERS_LAST); s++) s->flags &= ~OBJ_ACTIVE;
     REGS(flags_zc(ovl_obj(SWOOPERS_LAST)->flags == 0, 0));
-    MAP8(0x2DBB) = 0x9C;
-    MAP8(0x2E83) = 0x9E;
+    SONIC_TILE(107, 58) = 0x9C;
+    SONIC_TILE(107, 59) = 0x9E;
     ovl_answer(t, 0x9E9C);                          /* (as the original leaves it: ax) */
 }
 
