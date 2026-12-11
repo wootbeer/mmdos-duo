@@ -83,7 +83,10 @@ to DOS" question are drawn straight on the screen, which the scene cannot descri
 Enhanced picture used to fall back to the original's 4:3 while they were up. The games mark them
 (`vtap_hold`, VT_HOLD: a no-op in the rig) and, while one is up and the scene is not ready, the
 client keeps its last Enhanced picture and puts the original's play area (menu and all) in its
-middle (`enhanced_picture`): the stage does not change under them.
+middle (`enhanced_picture`): the stage does not change under them. With HUD Edge the bars at the
+edge go on last (`bars_late`, over the sides' dimming) and what they cover is kept, so the kept
+picture loses them (`eng_scene_hud_erase`): the picture in the middle has its own. The frame the
+screen goes, before the stage is drawn again, is kept too (no 4:3 flash).
 
 **God mode** (the settings, `[game] god`): `GOD_MODE` (`game/shared/shared.h`, 0 in the rig) is
 read beside the N, D cheat's flag where the player takes damage (MM1 `player_touch`,

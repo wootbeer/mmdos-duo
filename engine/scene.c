@@ -514,10 +514,72 @@ static int hud_x(const EngSceneView *v, int x)
     return x < SC_W / 2 ? x - v->wide : x + v->wide;
 }
 
+/* HUD Edge: the bars moved out to the edge go on last, over the sides' dimming and masking
+   (they are the HUD, not the stage), and what they cover is kept, so a picture kept for a screen
+   over a waiting stage (main.c, eng_scene_hud_erase) can lose them: the game's own picture in the
+   middle has its own bars */
+typedef struct { int x, y, units, colour; } EdgeBar;    /* x in the picture, y the bar's foot */
+static EdgeBar edge_bars[8];
+static int n_edge_bars;
+static struct { int x, y, w, h; } under_r[8];
+static int n_under, under_ow;
+static uint8_t *under_px;
+static size_t under_cap;
+
+static int edge_bar(const EngSceneView *v, int sx, int sy, int units, int colour)
+{
+    if (!v->hud_edge || v->wide <= 0 || n_edge_bars == 8) return 0;
+    edge_bars[n_edge_bars++] = (EdgeBar){ sx + v->wide, sy, units, colour };
+    return 1;
+}
+
+static void bars_late(uint8_t *rgb, int ow, int ln, int n, const uint8_t lut[16][3])
+{
+    n_under = 0;
+    under_ow = ow;
+    size_t need = (size_t)n_edge_bars * 8 * n * 65 * n * 3, at = 0;
+    if (need > under_cap) {
+        uint8_t *p = (uint8_t *)realloc(under_px, need);
+        if (!p) { n_edge_bars = 0; return; }
+        under_px = p; under_cap = need;
+    }
+    for (int i = 0; i < n_edge_bars; i++) {
+        const EdgeBar *b = &edge_bars[i];
+        int bx0 = b->x * n, by0 = b->y * n;
+        int xa = bx0 < 0 ? 0 : bx0, xb = bx0 + 8 * n > ow ? ow : bx0 + 8 * n;
+        int ya = by0 - 64 * n < 0 ? 0 : by0 - 64 * n, yb = by0 + n > ln ? ln : by0 + n;
+        if (xa >= xb || ya >= yb) continue;
+        under_r[n_under].x = xa; under_r[n_under].y = ya; under_r[n_under].w = xb - xa; under_r[n_under].h = yb - ya;
+        n_under++;
+        for (int y = ya; y < yb; y++, at += (size_t)(xb - xa) * 3)
+            memcpy(under_px + at, rgb + ((size_t)y * ow + xa) * 3, (size_t)(xb - xa) * 3);
+        for (int k = -1; k < 64; k++) {
+            int c = 0;
+            if (k >= 0 && !(k & 1)) c = ((uint8_t)(b->units - (k / 2 + 1)) & 0x80) ? 0 : b->colour;
+            for (int yy = 0; yy < n; yy++) {
+                int y = by0 - (1 + k) * n + yy;
+                if (y < ya || y >= yb) continue;
+                for (int x = xa; x < xb; x++) memcpy(rgb + ((size_t)y * ow + x) * 3, lut[c & 15], 3);
+            }
+        }
+    }
+    n_edge_bars = 0;
+}
+
+void eng_scene_hud_erase(uint8_t *rgb, int ow)
+{
+    if (ow != under_ow) return;
+    size_t at = 0;
+    for (int i = 0; i < n_under; i++)
+        for (int y = under_r[i].y; y < under_r[i].y + under_r[i].h; y++, at += (size_t)under_r[i].w * 3)
+            memcpy(rgb + ((size_t)y * ow + under_r[i].x) * 3, under_px + at, (size_t)under_r[i].w * 3);
+}
+
 /* the scene into scr_idx: the page's pixel (ox, oy) at the screen's top left, and wide pixels
    each side */
 static void draw(const Shown *sh, const EngSceneView *v)
 {
+    n_edge_bars = 0;
     const Page *p = &sh->pg;
     int wide = v->wide, smooth = v->smooth;
     int ox = smooth ? sh->camx - sh->sx : sh->ox + S.pan, oy = sh->oy;
@@ -553,7 +615,8 @@ static void draw(const Shown *sh, const EngSceneView *v)
             int px = smooth ? o->mx - o->sx : o->x;
             put_sprite(s, o->flags, px - ox, o->y - oy, o->skip, o->rows, wide, cx0, cx1);
         } else if (o->kind == OV_BAR) {
-            put_bar(hud_x(v, o->x - (sh->ox + S.pan)), o->y - oy, o->units, o->colour, wide, x0, x1);
+            int bx = hud_x(v, o->x - (sh->ox + S.pan));
+            if (!edge_bar(v, bx, o->y - oy, o->units, o->colour)) put_bar(bx, o->y - oy, o->units, o->colour, wide, x0, x1);
         } else if (o->kind == OV_CULLED && wide) {
             const Spr *s = spr_find(o->key, 0);
             if (!s) continue;
@@ -833,6 +896,7 @@ static int hd_draw(const Shown *sh, int pan, const EngSceneView *v, const Held *
                          HD_Y(ov->my - sh->sy) + ry, 0, sp->h * n, 0, o.ow, ov->flags & VT_F_MASK, NULL);
             }
         } else if (ov->kind == OV_BAR) {
+            if (edge_bar(v, hud_x(v, ov->x - (sh->ox + pan)), ov->y - sh->oy, ov->units, ov->colour)) continue;
             int bx0 = (hud_x(v, ov->x - (sh->ox + pan)) - x0) * n, by0 = (ov->y - sh->oy) * n;
             for (int k = -1; k < 64; k++) {
                 int c = 0;
@@ -864,6 +928,7 @@ static int hd_draw(const Shown *sh, int pan, const EngSceneView *v, const Held *
             if (d < 100) { q[0] = (uint8_t)(q[0] * d / 100); q[1] = (uint8_t)(q[1] * d / 100); q[2] = (uint8_t)(q[2] * d / 100); }
         }
     }
+    bars_late(rgb, o.ow, o.ln, n, (const uint8_t (*)[3])o.lut);
     return 1;
 }
 
@@ -919,6 +984,7 @@ int eng_scene_picture(uint8_t *rgb, const EngSceneView *v)
                 o[0] = (uint8_t)(o[0] * d / 100); o[1] = (uint8_t)(o[1] * d / 100); o[2] = (uint8_t)(o[2] * d / 100);
             }
         }
+    bars_late(rgb, w, S.lines, 1, (const uint8_t (*)[3])lut);
     return 1;
 }
 

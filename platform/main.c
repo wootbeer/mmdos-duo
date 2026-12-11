@@ -1803,6 +1803,7 @@ static void packs_sync(void)
    frame now, toward 1 the frame before */
 static uint8_t *wide_rgb;
 static int wide_now, scale_now, wide_ok;     /* wide_ok: wide_rgb holds an Enhanced picture */
+static long hold_last = -1;                  /* the last frame a screen held the stage */
 static int enhanced_picture(double behind)
 {
     EngSceneView v;
@@ -1823,8 +1824,11 @@ static int enhanced_picture(double behind)
         /* a screen over a stage that waits (the weapon menu, pause, a question; the game says so:
            eng_scene_holding): the stage does not change under it, so the last Enhanced picture
            stays around the original one (in the middle, menu and all), and widescreen stays */
-        if (!wide_ok || !eng_scene_holding() || v.wide != wide_now || v.scale != scale_now) return 0;
+        if (eng_scene_holding()) hold_last = (long)eng_clock_frame();
+        /* (the frame the screen goes too, before the stage is drawn again: still kept) */
+        if (!wide_ok || hold_last < 0 || (long)eng_clock_frame() - hold_last > 2 || v.wide != wide_now || v.scale != scale_now) return 0;
         int n = scale_now, row = (320 + 2 * wide_now) * n * 3;
+        eng_scene_hud_erase(wide_rgb, (320 + 2 * wide_now) * n);     /* the picture in the middle has its own */
         for (int y = 0; y < eng_scene_lines() * n; y++) {
             uint8_t *o = wide_rgb + (size_t)y * row + (size_t)wide_now * n * 3;
             const uint8_t *in = gfx_rgb + (size_t)(y / n) * 320 * 3;
@@ -1832,6 +1836,7 @@ static int enhanced_picture(double behind)
         }
         return 1;
     }
+    hold_last = eng_scene_holding() ? (long)eng_clock_frame() : -1;
     wide_now = v.wide;
     scale_now = v.scale;
     wide_ok = 1;
