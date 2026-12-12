@@ -1551,7 +1551,15 @@ static void slow_check(Uint64 frame_ticks)
     if (!t0) { t0 = now; shown = 0; games0 = eng_game_frames; slow_emu = slow_draw = slow_sleep = slow_over = slow_long = 0; return; }
     if (now - t0 < hz) return;
     double secs = (double)(now - t0) / hz;
-    if (cur && !fast && !max_frames_cli && shown < 55 * secs && (!last_log || now - last_log > 10 * hz)) {
+    /* (the log stays small: a line a minute at most, SLOW_LINES of them a run) */
+    enum { SLOW_LINES = 10 };
+    static int lines;
+    if (cur && !fast && !max_frames_cli && shown < 55 * secs && lines <= SLOW_LINES && (!last_log || now - last_log > 60 * hz)) {
+        if (lines++ == SLOW_LINES) {
+            SDL_Log("slow: more seconds like these, not logged");
+            last_log = now;
+            goto next;
+        }
         char c[160];
         eng_clock_report(c, sizeof c);
         SDL_Log("slow: %lu pictures and %lu game frames in %.2f s (%s); game %.0f ms, drawing %.0f ms, "
@@ -1561,6 +1569,7 @@ static void slow_check(Uint64 frame_ticks)
                 slow_long * 1000.0 / hz, scr_refresh_hz(), scr_is_gl() ? SDL_GL_GetSwapInterval() : -1, c);
         last_log = now;
     }
+next:
     t0 = now; shown = 0; games0 = eng_game_frames;
     slow_emu = slow_draw = slow_sleep = slow_over = slow_long = 0;
 }
@@ -1930,6 +1939,19 @@ static int enhanced_picture(double behind)
                     }
                     dst[y][x] = (uint8_t)v;
                 }
+        }
+        /* upscaled, a pixel's block takes from its neighbours' (smoothed edges): one more pixel
+           around what differs, or the kept picture's edges of what moved stay */
+        if (n > 1) {
+            memcpy(grown, differ, sizeof grown);
+            for (int y = 0; y < gl; y++)
+                for (int x = 0; x < 320; x++)
+                    if (!grown[y][x])
+                        for (int k = -1; k <= 1 && !differ[y][x]; k++)
+                            for (int j = -1; j <= 1; j++) {
+                                int yy = y + k, xx = x + j;
+                                if (yy >= 0 && yy < gl && xx >= 0 && xx < 320 && grown[yy][xx]) { differ[y][x] = 1; break; }
+                            }
         }
         /* the game's pixel (gx, gy) is the kept frame's (gx + hold_dx, ...), which the kept
            picture has at its own place moved by (hold_sx, hold_sy) */
