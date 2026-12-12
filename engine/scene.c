@@ -530,6 +530,11 @@ static int n_home, home_n, home_wide;
 static uint8_t *home_px;
 static size_t home_cap;
 
+/* where the game's own picture falls in the last scene picture, in its output pixels: the scene's
+   camera (smooth scrolling, a picture between two frames) is not always the game's */
+static int shift_x, shift_y;
+void eng_scene_shift(int *x, int *y) { *x = shift_x; *y = shift_y; }
+
 static int edge_bar(const EngSceneView *v, int sx, int sy, int units, int colour)
 {
     /* every bar is noted (a screen over the stage puts the game's own back there: main.c);
@@ -651,6 +656,7 @@ static void draw(const Shown *sh, const EngSceneView *v)
     int wide = v->wide, smooth = v->smooth;
     int ox = smooth ? sh->camx - sh->sx : sh->ox + S.pan, oy = sh->oy;
     int x0 = -wide, x1 = SC_W + wide;           /* screen pixels drawn */
+    shift_x = sh->ox + S.pan - ox; shift_y = 0;
     int pw = S.cols * 16, ph = S.rows * 16;
     memset(scr_idx, 0, sizeof scr_idx);
     memset(scr_side, 0, sizeof scr_side);
@@ -868,6 +874,8 @@ static int hd_draw(const Shown *sh, int pan, const EngSceneView *v, const Held *
             cy += behind * (ay - by);
         }
     }
+    shift_x = (int)floor((sh->ox + pan - cx) * n + 0.5);
+    shift_y = (int)floor((sh->oy - cy) * n + 0.5);
     int bx = (int)floor(cx), by = (int)floor(cy);
     int fx = (int)floor((cx - bx) * n + 0.5), fy = (int)floor((cy - by) * n + 0.5);
     if (fx >= n) { bx++; fx -= n; }

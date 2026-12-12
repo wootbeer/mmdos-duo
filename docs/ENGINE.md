@@ -83,14 +83,14 @@ to DOS" question are drawn straight on the screen, which the scene cannot descri
 Enhanced picture used to fall back to the original's 4:3 while they were up. The games mark them
 (`vtap_hold`, VT_HOLD: a no-op in the rig) and, while one is up and the scene is not ready, the
 client keeps its last Enhanced picture and puts the original's play area (menu and all) in its
-middle (`enhanced_picture`): the stage does not change under them. The game may scroll once
-more before its screen comes, so the kept picture is a step behind: the paste is moved to where
-its stage meets the kept one (`hold_place`, once a hold: the move within 16 by 4 pixels that the
-most pixels agree on, each block of the kept picture as its commonest colour; none unless
-clearly better). Only what the game's picture has that the kept one has not goes on (a pixel
-that is half or more of its block in the kept picture is the stage there, which so keeps its
-upscaling; what differs is then closed over gaps of up to 3 pixels, so a menu or a sprite that
-moved goes on whole). The bars are noted with the stage around their
+middle (`enhanced_picture`): the stage does not change under them. Only what the game's picture
+has that its picture of the kept frame has not goes on (`hold_from`, kept with each Enhanced
+picture, and where it falls in it: `eng_scene_shift`, smooth scrolling's camera): the menu, a
+message, what moved; elsewhere the kept picture stays, with its upscaling and packs. What differs
+is closed over gaps of up to 3 pixels (a menu's colour that the stage has too), so it goes on
+whole. The game may scroll once more before its screen comes: the move from the kept frame's
+picture is found first (`hold_place`, once a hold: the one within 16 by 4 pixels that the most
+pixels agree on, none unless clearly better). The bars are noted with the stage around their
 own place (`bars_late`); over the pasted picture, where it has a bar (`bar_there`: its rows'
 pattern; a menu over that place stays), the stage goes back and the game's bar is put where it
 was (`eng_scene_hud_home`), so a moved paste does not move the bars. With HUD Edge the bars at

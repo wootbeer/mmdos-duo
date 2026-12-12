@@ -1834,36 +1834,25 @@ static long hold_last = -1;                  /* the last frame a screen held the
 static int hold_placed, hold_dx, hold_dy;     /* where the game's picture goes on the kept one (game pixels) */
 static uint8_t *hold_keep;                     /* the kept Enhanced picture as it was when the hold began */
 
-/* the move of the game's picture (gfx_rgb) that best meets the kept Enhanced picture (wide_rgb,
-   scale n), within a little: what the most of its pixels agree on, none unless clearly better.
-   Each block of the kept picture counts as its commonest colour (upscaling smooths edges) */
-static void hold_place(int n, int lines)
+static uint8_t hold_from[320 * 200 * 3];       /* the game's own picture of the frame the kept one shows */
+static int hold_sx, hold_sy;                   /* and where it falls in the kept one (output pixels) */
+
+/* the move of the game's picture (gfx_rgb) from the one the kept picture shows (hold_from):
+   within a little, what the most of its pixels agree on; none unless clearly better */
+static void hold_place(int lines)
 {
     enum { RX = 16, RY = 4 };
-    static uint8_t rep[200][320 + 2 * 160][3];
-    int gw = 320 + 2 * wide_now, ow = gw * n, best = -1, bdx = 0, bdy = 0, at0 = 0;
-    for (int y = 0; y < lines; y++)
-        for (int x = 0; x < gw; x++) {
-            int top = 0;
-            for (int k = 0; k < n * n; k++) {
-                const uint8_t *q = wide_rgb + ((size_t)(y * n + k / n) * ow + (size_t)x * n + k % n) * 3;
-                int c = 0;
-                for (int j = 0; j < n * n; j++)
-                    c += !memcmp(q, wide_rgb + ((size_t)(y * n + j / n) * ow + (size_t)x * n + j % n) * 3, 3);
-                if (c > top) { top = c; memcpy(rep[y][x], q, 3); }
-                if (2 * c > n * n) break;
-            }
-        }
+    int best = -1, bdx = 0, bdy = 0, at0 = 0;
     for (int dy = -RY; dy <= RY; dy++)
         for (int dx = -RX; dx <= RX; dx++) {
             int same = 0;
             for (int y = 0; y < lines; y += 2) {
-                int ty = y + dy;
-                if (ty < 0 || ty >= lines) continue;
-                const uint8_t *in = gfx_rgb + (size_t)y * 320 * 3;
+                int fy = y + dy;
+                if (fy < 0 || fy >= lines) continue;
+                const uint8_t *in = gfx_rgb + (size_t)y * 320 * 3, *from = hold_from + (size_t)fy * 320 * 3;
                 for (int x = 0; x < 320; x += 2) {
-                    int tx = x + dx + wide_now;
-                    if (tx >= 0 && tx < gw) same += !memcmp(in + 3 * x, rep[ty][tx], 3);
+                    int fx = x + dx;
+                    if (fx >= 0 && fx < 320) same += !memcmp(in + 3 * x, from + 3 * fx, 3);
                 }
             }
             if (!dx && !dy) at0 = same;
@@ -1901,31 +1890,22 @@ static int enhanced_picture(double behind)
            is a step behind): its picture goes where its stage meets the kept one */
         size_t sz = (size_t)ow * lines * 3;
         if (!hold_keep && !(hold_keep = (uint8_t *)malloc((size_t)(320 + 2 * 160) * 200 * 3 * ENG_UPSCALE_MAX * ENG_UPSCALE_MAX))) return 0;
-        if (!hold_placed) { hold_place(n, lines / n); hold_placed = 1; memcpy(hold_keep, wide_rgb, sz); }
+        if (!hold_placed) { hold_place(lines / n); hold_placed = 1; memcpy(hold_keep, wide_rgb, sz); }
         else memcpy(wide_rgb, hold_keep, sz);
-        /* only what the game's picture has that the kept one has not (the menu, a message, what
-           moved) goes on: a pixel of its that is half or more of the kept picture's block for it
-           (upscaling smooths edges) is the stage there, which keeps its upscaling. The pixels found are then closed (gaps up
-           to HOLD_GAP pixels inside what is not: a menu's colour that the stage has too, a
-           sprite's) so that what goes on goes whole */
+        /* only what the game's picture has that its picture of the kept frame has not (the menu,
+           a message, what moved) goes on: elsewhere the kept picture is the same stage, with its
+           upscaling and packs. What differs is closed over gaps of HOLD_GAP pixels (a menu's
+           colour that the stage has too) so that what goes on goes whole */
         enum { HOLD_GAP = 3 };
         static uint8_t differ[200][320], grown[200][320];
-        int gl = lines / n, gdx = hold_dx, gdy = hold_dy;
-        memset(differ, 0, sizeof differ);
+        int gl = lines / n;
         for (int gy = 0; gy < gl; gy++) {
-            int ty = gy + gdy;
-            if (ty < 0 || ty >= gl) continue;
+            int fy = gy + hold_dy;
             const uint8_t *in = gfx_rgb + (size_t)gy * 320 * 3;
             for (int gx = 0; gx < 320; gx++) {
-                int tx = gx + gdx + wide_now;
-                if (tx < 0 || tx >= 320 + 2 * wide_now) continue;
-                const uint8_t *c = in + 3 * gx;
-                int same = 0;
-                for (int yy = 0; yy < n; yy++) {
-                    const uint8_t *q = hold_keep + ((size_t)(ty * n + yy) * ow + (size_t)tx * n) * 3;
-                    for (int xx = 0; xx < n; xx++, q += 3) same += !memcmp(q, c, 3);
-                }
-                differ[gy][gx] = 2 * same < n * n;
+                int fx = gx + hold_dx;
+                differ[gy][gx] = fy < 0 || fy >= gl || fx < 0 || fx >= 320 ||
+                                 memcmp(in + 3 * gx, hold_from + ((size_t)fy * 320 + fx) * 3, 3) != 0;
             }
         }
         /* closing: grown (dilated), then kept only where all around is grown (eroded) */
@@ -1934,41 +1914,45 @@ static int enhanced_picture(double behind)
             static uint8_t row[200][320];
             for (int y = 0; y < gl; y++)            /* across, then down */
                 for (int x = 0; x < 320; x++) {
-                    int v = !pass ? 0 : 1;
+                    int v = pass;
                     for (int k = -HOLD_GAP; k <= HOLD_GAP; k++) {
                         int xx = x + k, b = xx < 0 || xx >= 320 ? pass : src[y][xx];
-                        if (!pass) v |= b; else v &= b;
+                        v = pass ? v & b : v | b;
                     }
                     row[y][x] = (uint8_t)v;
                 }
             for (int y = 0; y < gl; y++)
                 for (int x = 0; x < 320; x++) {
-                    int v = !pass ? 0 : 1;
+                    int v = pass;
                     for (int k = -HOLD_GAP; k <= HOLD_GAP; k++) {
                         int yy = y + k, b = yy < 0 || yy >= gl ? pass : row[yy][x];
-                        if (!pass) v |= b; else v &= b;
+                        v = pass ? v & b : v | b;
                     }
                     dst[y][x] = (uint8_t)v;
                 }
         }
-        for (int gy = 0; gy < gl; gy++) {
-            int ty = gy + gdy;
-            if (ty < 0 || ty >= gl) continue;
-            const uint8_t *in = gfx_rgb + (size_t)gy * 320 * 3;
+        /* the game's pixel (gx, gy) is the kept frame's (gx + hold_dx, ...), which the kept
+           picture has at its own place moved by (hold_sx, hold_sy) */
+        int dx = hold_dx * n + hold_sx, dy = hold_dy * n + hold_sy;
+        for (int gy = 0; gy < gl; gy++)
             for (int gx = 0; gx < 320; gx++) {
-                int tx = gx + gdx + wide_now;
-                if (!differ[gy][gx] || tx < 0 || tx >= 320 + 2 * wide_now) continue;
+                if (!differ[gy][gx]) continue;
+                const uint8_t *c = gfx_rgb + ((size_t)gy * 320 + gx) * 3;
                 for (int yy = 0; yy < n; yy++) {
-                    uint8_t *o = wide_rgb + ((size_t)(ty * n + yy) * ow + (size_t)tx * n) * 3;
-                    for (int xx = 0; xx < n; xx++, o += 3) memcpy(o, in + 3 * gx, 3);
+                    int oy = gy * n + yy + dy;
+                    if (oy < 0 || oy >= lines) continue;
+                    for (int xx = 0; xx < n; xx++) {
+                        int ox = (gx + wide_now) * n + xx + dx;
+                        if (ox >= 0 && ox < ow) memcpy(wide_rgb + ((size_t)oy * ow + ox) * 3, c, 3);
+                    }
                 }
             }
-        }
-        int dx = hold_dx * n, dy = hold_dy * n;
         eng_scene_hud_home(wide_rgb, ow, gfx_rgb, dx, dy);     /* HUD Edge: the bars stay at the edge */
         return 1;
     }
     hold_placed = 0;
+    memcpy(hold_from, gfx_rgb, sizeof hold_from);      /* (the game's picture of this one) */
+    eng_scene_shift(&hold_sx, &hold_sy);
     hold_last = eng_scene_holding() ? (long)eng_clock_frame() : -1;
     wide_now = v.wide;
     scale_now = v.scale;
