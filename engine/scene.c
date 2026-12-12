@@ -515,44 +515,57 @@ static int hud_x(const EngSceneView *v, int x)
 }
 
 /* HUD Edge: the bars moved out to the edge go on last, over the sides' dimming and masking
-   (they are the HUD, not the stage), and what they cover is kept, so a picture kept for a screen
-   over a waiting stage (main.c, eng_scene_hud_erase) can lose them: the game's own picture in the
-   middle has its own bars */
-typedef struct { int x, y, units, colour; } EdgeBar;    /* x in the picture, y the bar's foot */
+   (they are the HUD, not the stage), and the stage at their own place is kept: a picture kept
+   for a screen over a waiting stage (main.c) has the game's own picture pasted in its middle,
+   bars and all, and eng_scene_hud_home puts that stage back over them, so they stay at the edge */
+typedef struct { int x, y, units, colour, home; } EdgeBar;  /* x in the picture, y the bar's foot; home: x where the game has it */
 static EdgeBar edge_bars[8];
 static int n_edge_bars;
-static struct { int x, y, w, h; } under_r[8];
-static int n_under, under_ow;
-static uint8_t *under_px;
-static size_t under_cap;
+static int under_ow;                    /* the width of the picture they were drawn on */
+/* and the stage where the game has them (they are not drawn there), for the same pictures */
+static struct { int x, y, w, h, gx, gy; } home_r[8];
+static int n_home, home_n, home_wide;
+static uint8_t *home_px;
+static size_t home_cap;
 
 static int edge_bar(const EngSceneView *v, int sx, int sy, int units, int colour)
 {
     if (!v->hud_edge || v->wide <= 0 || n_edge_bars == 8) return 0;
-    edge_bars[n_edge_bars++] = (EdgeBar){ sx + v->wide, sy, units, colour };
+    int home = sx < -v->wide + SC_W / 2 ? sx + v->wide : sx - v->wide;   /* hud_x undone */
+    edge_bars[n_edge_bars++] = (EdgeBar){ sx + v->wide, sy, units, colour, home + v->wide };
     return 1;
 }
 
 static void bars_late(uint8_t *rgb, int ow, int ln, int n, const uint8_t lut[16][3])
 {
-    n_under = 0;
     under_ow = ow;
-    size_t need = (size_t)n_edge_bars * 8 * n * 65 * n * 3, at = 0;
-    if (need > under_cap) {
-        uint8_t *p = (uint8_t *)realloc(under_px, need);
+    n_home = 0;
+    home_n = n;
+    home_wide = (ow / n - SC_W) / 2;
+    size_t need = (size_t)n_edge_bars * 8 * n * 65 * n * 3, hat = 0;
+    if (need > home_cap) {
+        uint8_t *p = (uint8_t *)realloc(home_px, need);
         if (!p) { n_edge_bars = 0; return; }
-        under_px = p; under_cap = need;
+        home_px = p; home_cap = need;
     }
     for (int i = 0; i < n_edge_bars; i++) {
         const EdgeBar *b = &edge_bars[i];
+        {   /* the stage at the bar's own place */
+            int hx0 = b->home * n, hy0 = b->y * n;
+            int xa = hx0 < 0 ? 0 : hx0, xb = hx0 + 8 * n > ow ? ow : hx0 + 8 * n;
+            int ya = hy0 - 64 * n < 0 ? 0 : hy0 - 64 * n, yb = hy0 + n > ln ? ln : hy0 + n;
+            if (xa < xb && ya < yb) {
+                home_r[n_home].x = xa; home_r[n_home].y = ya; home_r[n_home].w = xb - xa; home_r[n_home].h = yb - ya;
+                home_r[n_home].gx = b->home - home_wide; home_r[n_home].gy = b->y;
+                n_home++;
+                for (int y = ya; y < yb; y++, hat += (size_t)(xb - xa) * 3)
+                    memcpy(home_px + hat, rgb + ((size_t)y * ow + xa) * 3, (size_t)(xb - xa) * 3);
+            }
+        }
         int bx0 = b->x * n, by0 = b->y * n;
         int xa = bx0 < 0 ? 0 : bx0, xb = bx0 + 8 * n > ow ? ow : bx0 + 8 * n;
         int ya = by0 - 64 * n < 0 ? 0 : by0 - 64 * n, yb = by0 + n > ln ? ln : by0 + n;
         if (xa >= xb || ya >= yb) continue;
-        under_r[n_under].x = xa; under_r[n_under].y = ya; under_r[n_under].w = xb - xa; under_r[n_under].h = yb - ya;
-        n_under++;
-        for (int y = ya; y < yb; y++, at += (size_t)(xb - xa) * 3)
-            memcpy(under_px + at, rgb + ((size_t)y * ow + xa) * 3, (size_t)(xb - xa) * 3);
         for (int k = -1; k < 64; k++) {
             int c = 0;
             if (k >= 0 && !(k & 1)) c = ((uint8_t)(b->units - (k / 2 + 1)) & 0x80) ? 0 : b->colour;
@@ -566,14 +579,38 @@ static void bars_late(uint8_t *rgb, int ow, int ln, int n, const uint8_t lut[16]
     n_edge_bars = 0;
 }
 
-void eng_scene_hud_erase(uint8_t *rgb, int ow)
+/* a bar of the game's at (gx, foot gy) in its own picture: odd rows and the one under it one
+   colour, the even rows 8 pixels of that or one other */
+static int bar_there(const uint8_t *orig, int gx, int gy)
+{
+    if (gx < 0 || gx + 8 > SC_W || gy - 64 < 0 || gy >= SC_H) return 0;
+    const uint8_t *bg = orig + ((size_t)gy * SC_W + gx) * 3, *fg = NULL;
+    for (int k = -1; k < 64; k++) {
+        const uint8_t *row = orig + ((size_t)(gy - 1 - k) * SC_W + gx) * 3;
+        for (int x = 0; x < 8; x++) {
+            const uint8_t *q = row + 3 * x;
+            if (!memcmp(q, row, 3) && (!memcmp(q, bg, 3) || (k >= 0 && !(k & 1) && (!fg || !memcmp(q, fg, 3))))) {
+                if (memcmp(q, bg, 3)) fg = q;
+                continue;
+            }
+            return 0;
+        }
+    }
+    return 1;
+}
+
+void eng_scene_hud_home(uint8_t *rgb, int ow, const uint8_t *orig)
 {
     if (ow != under_ow) return;
     size_t at = 0;
-    for (int i = 0; i < n_under; i++)
-        for (int y = under_r[i].y; y < under_r[i].y + under_r[i].h; y++, at += (size_t)under_r[i].w * 3)
-            memcpy(rgb + ((size_t)y * ow + under_r[i].x) * 3, under_px + at, (size_t)under_r[i].w * 3);
+    for (int i = 0; i < n_home; i++) {
+        size_t sz = (size_t)home_r[i].w * 3;
+        int ok = bar_there(orig, home_r[i].gx, home_r[i].gy);
+        for (int y = home_r[i].y; y < home_r[i].y + home_r[i].h; y++, at += sz)
+            if (ok) memcpy(rgb + ((size_t)y * ow + home_r[i].x) * 3, home_px + at, sz);
+    }
 }
+
 
 /* the scene into scr_idx: the page's pixel (ox, oy) at the screen's top left, and wide pixels
    each side */
