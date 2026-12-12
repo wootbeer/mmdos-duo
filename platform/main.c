@@ -1831,6 +1831,35 @@ static void packs_sync(void)
 static uint8_t *wide_rgb;
 static int wide_now, scale_now, wide_ok;     /* wide_ok: wide_rgb holds an Enhanced picture */
 static long hold_last = -1;                  /* the last frame a screen held the stage */
+static int hold_placed, hold_dx, hold_dy;     /* where the game's picture goes on the kept one (game pixels) */
+
+/* the move of the game's picture (gfx_rgb) that best meets the kept Enhanced picture (wide_rgb,
+   scale n), within a little: what the most of its pixels agree on, none unless clearly better */
+static void hold_place(int n, int lines)
+{
+    enum { RX = 16, RY = 4 };
+    int ow = (320 + 2 * wide_now) * n, best = -1, bdx = 0, bdy = 0, at0 = 0;
+    for (int dy = -RY; dy <= RY; dy++)
+        for (int dx = -RX; dx <= RX; dx++) {
+            int same = 0;
+            for (int y = 0; y < lines; y += 2) {
+                int ty = y + dy;
+                if (ty < 0 || ty >= lines) continue;
+                const uint8_t *in = gfx_rgb + (size_t)y * 320 * 3;
+                const uint8_t *row = wide_rgb + ((size_t)(ty * n + n / 2) * ow) * 3;
+                for (int x = 0; x < 320; x += 2) {
+                    int tx = x + dx + wide_now;
+                    if (tx < 0 || tx >= 320 + 2 * wide_now) continue;
+                    same += !memcmp(in + 3 * x, row + (size_t)(tx * n + n / 2) * 3, 3);
+                }
+            }
+            if (!dx && !dy) at0 = same;
+            if (same > best) { best = same; bdx = dx; bdy = dy; }
+        }
+    /* a clear win over staying put (a tenth more of the picture), or stay put */
+    if (best - at0 < 320 / 2 * lines / 2 / 10) bdx = bdy = 0;
+    hold_dx = bdx; hold_dy = bdy;
+}
 static int enhanced_picture(double behind)
 {
     EngSceneView v;
@@ -1854,15 +1883,23 @@ static int enhanced_picture(double behind)
         if (eng_scene_holding()) hold_last = (long)eng_clock_frame();
         /* (the frame the screen goes too, before the stage is drawn again: still kept) */
         if (!wide_ok || hold_last < 0 || (long)eng_clock_frame() - hold_last > 2 || v.wide != wide_now || v.scale != scale_now) return 0;
-        int n = scale_now, row = (320 + 2 * wide_now) * n * 3;
-        for (int y = 0; y < eng_scene_lines() * n; y++) {
-            uint8_t *o = wide_rgb + (size_t)y * row + (size_t)wide_now * n * 3;
+        int n = scale_now, ow = (320 + 2 * wide_now) * n, lines = eng_scene_lines() * n;
+        /* the game may have moved the stage once more before its screen came (the picture kept
+           is a step behind): its picture goes where its stage meets the kept one */
+        if (!hold_placed) { hold_place(n, lines / n); hold_placed = 1; }
+        int dx = hold_dx * n, dy = hold_dy * n;
+        for (int y = 0; y < lines; y++) {
+            int ty = y + dy;
+            if (ty < 0 || ty >= lines) continue;
+            int x0 = wide_now * n + dx, xa = x0 < 0 ? -x0 : 0, xb = x0 + 320 * n > ow ? ow - x0 : 320 * n;
+            uint8_t *o = wide_rgb + ((size_t)ty * ow + x0) * 3;
             const uint8_t *in = gfx_rgb + (size_t)(y / n) * 320 * 3;
-            for (int x = 0; x < 320 * n; x++) memcpy(o + 3 * x, in + 3 * (x / n), 3);
+            for (int x = xa; x < xb; x++) memcpy(o + 3 * x, in + 3 * (x / n), 3);
         }
-        eng_scene_hud_home(wide_rgb, (320 + 2 * wide_now) * n, gfx_rgb);   /* HUD Edge: the bars stay at the edge */
+        eng_scene_hud_home(wide_rgb, ow, gfx_rgb, dx, dy);     /* HUD Edge: the bars stay at the edge */
         return 1;
     }
+    hold_placed = 0;
     hold_last = eng_scene_holding() ? (long)eng_clock_frame() : -1;
     wide_now = v.wide;
     scale_now = v.scale;

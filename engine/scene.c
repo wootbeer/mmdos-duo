@@ -518,22 +518,27 @@ static int hud_x(const EngSceneView *v, int x)
    (they are the HUD, not the stage), and the stage at their own place is kept: a picture kept
    for a screen over a waiting stage (main.c) has the game's own picture pasted in its middle,
    bars and all, and eng_scene_hud_home puts that stage back over them, so they stay at the edge */
-typedef struct { int x, y, units, colour, home; } EdgeBar;  /* x in the picture, y the bar's foot; home: x where the game has it */
+typedef struct { int x, y, units, colour, home, edge; } EdgeBar;  /* x in the picture, y the bar's foot; home: x where the game has it; edge: moved there (else drawn as ever, only kept note of) */
 static EdgeBar edge_bars[8];
 static int n_edge_bars;
 static int under_ow;                    /* the width of the picture they were drawn on */
 /* and the stage where the game has them (they are not drawn there), for the same pictures */
-static struct { int x, y, w, h, gx, gy; } home_r[8];
+static struct { int x, y, w, h, gx, gy, bx, by, edge; } home_r[8];   /* the rectangle kept; bx, by: the bar's own */
+#define HOME_MX 16                      /* kept around the bar, game pixels: the game's picture may */
+#define HOME_MY 4                       /* be put a little off (eng_scene_hud_home's off_x, off_y) */
 static int n_home, home_n, home_wide;
 static uint8_t *home_px;
 static size_t home_cap;
 
 static int edge_bar(const EngSceneView *v, int sx, int sy, int units, int colour)
 {
-    if (!v->hud_edge || v->wide <= 0 || n_edge_bars == 8) return 0;
-    int home = sx < -v->wide + SC_W / 2 ? sx + v->wide : sx - v->wide;   /* hud_x undone */
-    edge_bars[n_edge_bars++] = (EdgeBar){ sx + v->wide, sy, units, colour, home + v->wide };
-    return 1;
+    /* every bar is noted (a screen over the stage puts the game's own back there: main.c);
+       with HUD Edge the ones moved out are drawn last, here */
+    if (n_edge_bars == 8) return 0;
+    int edge = v->hud_edge && v->wide > 0;
+    int home = !edge ? sx : sx < -v->wide + SC_W / 2 ? sx + v->wide : sx - v->wide;   /* hud_x undone */
+    edge_bars[n_edge_bars++] = (EdgeBar){ sx + v->wide, sy, units, colour, home + v->wide, edge };
+    return edge;
 }
 
 static void bars_late(uint8_t *rgb, int ow, int ln, int n, const uint8_t lut[16][3])
@@ -542,7 +547,7 @@ static void bars_late(uint8_t *rgb, int ow, int ln, int n, const uint8_t lut[16]
     n_home = 0;
     home_n = n;
     home_wide = (ow / n - SC_W) / 2;
-    size_t need = (size_t)n_edge_bars * 8 * n * 65 * n * 3, hat = 0;
+    size_t need = (size_t)n_edge_bars * (8 + 2 * HOME_MX) * n * (65 + 2 * HOME_MY) * n * 3, hat = 0;
     if (need > home_cap) {
         uint8_t *p = (uint8_t *)realloc(home_px, need);
         if (!p) { n_edge_bars = 0; return; }
@@ -552,16 +557,22 @@ static void bars_late(uint8_t *rgb, int ow, int ln, int n, const uint8_t lut[16]
         const EdgeBar *b = &edge_bars[i];
         {   /* the stage at the bar's own place */
             int hx0 = b->home * n, hy0 = b->y * n;
-            int xa = hx0 < 0 ? 0 : hx0, xb = hx0 + 8 * n > ow ? ow : hx0 + 8 * n;
-            int ya = hy0 - 64 * n < 0 ? 0 : hy0 - 64 * n, yb = hy0 + n > ln ? ln : hy0 + n;
+            int xa = hx0 - HOME_MX * n, xb = hx0 + (8 + HOME_MX) * n;
+            int ya = hy0 - (64 + HOME_MY) * n, yb = hy0 + (1 + HOME_MY) * n;
+            if (xa < 0) xa = 0;
+            if (xb > ow) xb = ow;
+            if (ya < 0) ya = 0;
+            if (yb > ln) yb = ln;
             if (xa < xb && ya < yb) {
                 home_r[n_home].x = xa; home_r[n_home].y = ya; home_r[n_home].w = xb - xa; home_r[n_home].h = yb - ya;
                 home_r[n_home].gx = b->home - home_wide; home_r[n_home].gy = b->y;
+                home_r[n_home].bx = hx0; home_r[n_home].by = hy0 - 64 * n; home_r[n_home].edge = b->edge;
                 n_home++;
                 for (int y = ya; y < yb; y++, hat += (size_t)(xb - xa) * 3)
                     memcpy(home_px + hat, rgb + ((size_t)y * ow + xa) * 3, (size_t)(xb - xa) * 3);
             }
         }
+        if (!b->edge) continue;
         int bx0 = b->x * n, by0 = b->y * n;
         int xa = bx0 < 0 ? 0 : bx0, xb = bx0 + 8 * n > ow ? ow : bx0 + 8 * n;
         int ya = by0 - 64 * n < 0 ? 0 : by0 - 64 * n, yb = by0 + n > ln ? ln : by0 + n;
@@ -599,15 +610,34 @@ static int bar_there(const uint8_t *orig, int gx, int gy)
     return 1;
 }
 
-void eng_scene_hud_home(uint8_t *rgb, int ow, const uint8_t *orig)
+void eng_scene_hud_home(uint8_t *rgb, int ow, const uint8_t *orig, int off_x, int off_y)
 {
     if (ow != under_ow) return;
     size_t at = 0;
+    int n = home_n;
     for (int i = 0; i < n_home; i++) {
-        size_t sz = (size_t)home_r[i].w * 3;
-        int ok = bar_there(orig, home_r[i].gx, home_r[i].gy);
-        for (int y = home_r[i].y; y < home_r[i].y + home_r[i].h; y++, at += sz)
-            if (ok) memcpy(rgb + ((size_t)y * ow + home_r[i].x) * 3, home_px + at, sz);
+        const uint8_t *kept = home_px + at;
+        at += (size_t)home_r[i].w * home_r[i].h * 3;
+        if (!bar_there(orig, home_r[i].gx, home_r[i].gy)) continue;
+        /* the game's bar, where its picture was put: the stage kept there over it */
+        int xa = home_r[i].bx + off_x, xb = xa + 8 * n, ya = home_r[i].by + off_y, yb = ya + 65 * n;
+        if (xa < home_r[i].x) xa = home_r[i].x;
+        if (xb > home_r[i].x + home_r[i].w) xb = home_r[i].x + home_r[i].w;
+        if (ya < home_r[i].y) ya = home_r[i].y;
+        if (yb > home_r[i].y + home_r[i].h) yb = home_r[i].y + home_r[i].h;
+        for (int y = ya; y < yb; y++)
+            memcpy(rgb + ((size_t)y * ow + xa) * 3,
+                   kept + ((size_t)(y - home_r[i].y) * home_r[i].w + (xa - home_r[i].x)) * 3, (size_t)(xb - xa) * 3);
+        if (home_r[i].edge) continue;
+        /* not moved to the edge: the game's bar where it was, as it is now */
+        for (int y = home_r[i].by; y < home_r[i].by + 65 * n; y++) {
+            if (y < 0 || y >= (int)(SC_H * n)) continue;
+            const uint8_t *in = orig + ((size_t)(home_r[i].gy - 64 + (y - home_r[i].by) / n) * SC_W + home_r[i].gx) * 3;
+            for (int x = 0; x < 8 * n; x++) {
+                int ox = home_r[i].bx + x;
+                if (ox >= 0 && ox < ow) memcpy(rgb + ((size_t)y * ow + ox) * 3, in + 3 * (x / n), 3);
+            }
+        }
     }
 }
 

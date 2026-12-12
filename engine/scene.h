@@ -56,10 +56,11 @@ int eng_scene_latch(void);
    question): the stage under it does not change, so the client can keep its last Enhanced
    picture around the original one */
 int eng_scene_holding(void);
-/* HUD Edge, a picture kept with the game's own picture pasted in its middle (rgb, ow pixels
-   wide; orig the game's 320x200 picture): where the game's own bars are, the stage again, so
-   the bars stay at the edge only. A place where something else is drawn (a menu) stays */
-void eng_scene_hud_home(uint8_t *rgb, int ow, const uint8_t *orig);
+/* a picture kept with the game's own picture pasted in its middle (rgb, ow pixels wide; orig the
+   game's 320x200 picture), moved by (off_x, off_y) output pixels to meet the stage kept: where
+   the paste has the game's bars, the stage again, and the bars where they were (with HUD Edge
+   at the edge only). A place where something else is drawn (a menu) stays */
+void eng_scene_hud_home(uint8_t *rgb, int ow, const uint8_t *orig, int off_x, int off_y);
 /* the lines of the play area the Enhanced picture draws (the rest of its 200 is black) */
 int eng_scene_lines(void);
 /* testing: the scaled path (scale 1) for every picture, the self-check included */

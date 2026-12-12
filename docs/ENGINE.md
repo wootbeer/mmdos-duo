@@ -83,11 +83,16 @@ to DOS" question are drawn straight on the screen, which the scene cannot descri
 Enhanced picture used to fall back to the original's 4:3 while they were up. The games mark them
 (`vtap_hold`, VT_HOLD: a no-op in the rig) and, while one is up and the scene is not ready, the
 client keeps its last Enhanced picture and puts the original's play area (menu and all) in its
-middle (`enhanced_picture`): the stage does not change under them. With HUD Edge the bars at the
-edge go on last (`bars_late`, over the sides' dimming), and the stage at the bars' own place is
-kept: over the pasted picture, where it has a bar there (`bar_there`: its rows' pattern; a menu
-over that place stays), the stage goes back (`eng_scene_hud_home`), so the bars stay at the edge. The frame the
-screen goes, before the stage is drawn again, is kept too (no 4:3 flash).
+middle (`enhanced_picture`): the stage does not change under them. The game may scroll once
+more before its screen comes, so the kept picture is a step behind: the paste is moved to where
+its stage meets the kept one (`hold_place`, once a hold: the move within 16 by 4 pixels that the
+most pixels agree on, none unless clearly better). The bars are noted with the stage around their
+own place (`bars_late`); over the pasted picture, where it has a bar (`bar_there`: its rows'
+pattern; a menu over that place stays), the stage goes back and the game's bar is put where it
+was (`eng_scene_hud_home`), so a moved paste does not move the bars. With HUD Edge the bars at
+the edge go on last (over the sides' dimming) and the game's own are not put back, so they stay
+at the edge. The frame the screen goes, before the stage is drawn again, is kept too (no 4:3
+flash).
 
 **God mode** (the settings, `[game] god`): `GOD_MODE` (`game/shared/shared.h`, 0 in the rig) is
 read beside the N, D cheat's flag where the player takes damage (MM1 `player_touch`,
