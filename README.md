@@ -1,7 +1,7 @@
 Mega Man DOS Duo
 ================
 
-A decomp of the two DOS Mega Man games by Hi-Tech Expressions, their conversion to C, and one program that plays both (SDL2; Android to come).
+A decomp of the two DOS Mega Man games by Hi-Tech Expressions, their conversion to C, and one program that plays both (SDL2, and Android).
 
 - **Mega Man** (1990), `MM.EXE`
 - **Mega Man 3: The Robots are Revolting** (1992), `MM3.EXE`
@@ -103,8 +103,9 @@ gamepad layout), and Back (the View button) opens the settings.
 | Restart the stage | F3 | |
 | Rewind (held) | Backspace | left shoulder |
 
-On a touch screen (always on Android) a d-pad, jump and fire buttons, Esc, Enter and MENU appear
-over the game. Android: see [android/README.md](android/README.md); CI builds the APK.
+On a touch screen a d-pad, jump and fire buttons, Esc, Enter and MENU appear over the game. On
+Android the touch controls hide while a gamepad is in use (Controls page: Auto, Always or Off, size,
+opacity); see [android/README.md](android/README.md). CI builds the APK.
 
 Every screen works with the gamepad (and the touch controls), as well as with the games' own keys:
 

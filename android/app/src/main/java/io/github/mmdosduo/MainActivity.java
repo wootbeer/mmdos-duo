@@ -1,231 +1,184 @@
 package io.github.mmdosduo;
 
+import android.content.Context;
 import android.content.Intent;
-import android.database.Cursor;
-import android.net.Uri;
-import android.os.Build;
-import android.provider.DocumentsContract;
-import android.util.Log;
+import android.hardware.input.InputManager;
+import android.os.Bundle;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
 
 import org.libsdl.app.SDLActivity;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-
 /* SDL runs platform/main.c's main() in libmain.so.
  *
- * The game folder: the game list asks for it (pickGameFolder, called from C). The user picks a
- * folder with the system's folder picker (Storage Access Framework, no storage permission). The
- * game folders in it (the one holding MM.EXE or MM3.EXE: the folder itself or up to two levels
- * down) are copied to the app's own files/mm1 and files/mm3, where the C side finds them. The
- * copy runs on its own thread and reports to C with nativeGameFolderStatus. The picked folder is
- * remembered (and the picker opens there next time). A folder named "music" in it (or up to two
- * levels down) is copied too, to files/music: the tracks for custom music (OGG, MP3, FLAC, WAV;
- * the names kept as they are, since the [music] mapping names them) and music.ini, the mapping. */
-public class MainActivity extends SDLActivity {
-    private static final String TAG = "mmdos-duo";
-    private static final int REQ_PICK_FOLDER = 4711;
-    private static final String PREFS = "mmdos-duo", PREF_TREE = "gameFolder";
+ * LauncherActivity (the app's start) has the game data and starts us with the game to play
+ * (EXTRA_GAME: "mm1" or "mm3", main.c's argument for starting it at once). "Game data..." on the
+ * game list opens the launcher again (pickGameFolder, called from C); when we come back, main.c
+ * looks for the games again (nativeGameFolderStatus) and starts the one Play was pressed for
+ * (nativeRequestGame).
+ *
+ * The touch controls (TouchControlsView, platform/android_touch.c) lie over SDL's surface. Touch
+ * controls on Auto: they start hidden when a gamepad is connected (a handheld's built-in one
+ * included), go when one is used and come back when the screen is touched. Gamepads themselves
+ * are SDL's (main.c): Select/Back opens the settings. */
+public class MainActivity extends SDLActivity implements InputManager.InputDeviceListener {
+    static final String EXTRA_GAME = "game";
+    /* the game runs (this activity is there): the launcher brings it back rather than starting it */
+    static volatile boolean running;
+
+    private TouchControlsView touch;
+    private boolean launcherOpen;
 
     @Override
     protected String[] getLibraries() {
         return new String[] { "SDL2", "main" };
     }
 
-    /* busy: 1 while copying, 0 when done (then C looks for the games again); message: shown in the game list */
+    /* the game to start at once, from the launcher */
+    @Override
+    protected String[] getArguments() {
+        String game = getIntent() != null ? getIntent().getStringExtra(EXTRA_GAME) : null;
+        return game != null ? new String[] { game } : new String[0];
+    }
+
     public static native void nativeGameFolderStatus(int busy, String message);
+    public static native void nativeRequestGame(String game);
 
-    /* what each game reads: its EXE and its data files, by extension (any letter case) */
-    private static final String[][] GAMES = {
-        { "mm1", "Mega Man", "MM.EXE", ".FRM", ".BLK", ".BIN", ".SCN", ".STA" },
-        { "mm3", "Mega Man 3", "MM3.EXE", ".VFR", ".ZBL", ".ZSC", ".STA" },
-    };
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        running = true;
+        if (mLayout == null || mBrokenLibraries) return;
+        touch = new TouchControlsView(this);
+        mLayout.addView(touch, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        touch.setMenuListener(new TouchControlsView.MenuListener() {
+            @Override public void onMenuRequested() {           /* F12: the settings */
+                onNativeKeyDown(KeyEvent.KEYCODE_F12);
+                onNativeKeyUp(KeyEvent.KEYCODE_F12);
+            }
+        });
+        InputManager im = (InputManager) getSystemService(Context.INPUT_SERVICE);
+        if (im != null) im.registerInputDeviceListener(this, null);
+        touch.setGamepadInUse(anyGamepadConnected());
+    }
 
-    /* called from C, on SDL's thread */
+    @Override
+    protected void onDestroy() {
+        running = false;
+        InputManager im = (InputManager) getSystemService(Context.INPUT_SERVICE);
+        if (im != null && touch != null) im.unregisterInputDeviceListener(this);
+        super.onDestroy();
+    }
+
+    /* called from C, on SDL's thread: "Game data..." on the game list */
     public void pickGameFolder() {
         runOnUiThread(new Runnable() {
             @Override public void run() {
-                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                String last = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_TREE, null);
-                if (last != null && Build.VERSION.SDK_INT >= 26) {
-                    try {
-                        Uri t = Uri.parse(last);
-                        i.putExtra(DocumentsContract.EXTRA_INITIAL_URI,
-                                   DocumentsContract.buildDocumentUriUsingTree(t, DocumentsContract.getTreeDocumentId(t)));
-                    } catch (Exception e) { /* no starting place then */ }
-                }
-                try {
-                    startActivityForResult(i, REQ_PICK_FOLDER);
-                } catch (Exception e) {
-                    nativeGameFolderStatus(0, "This device has no folder picker.");
-                }
+                launcherOpen = true;
+                Intent i = new Intent(MainActivity.this, LauncherActivity.class);
+                i.putExtra(LauncherActivity.EXTRA_SHOW_PICKER, true);
+                startActivity(i);
             }
         });
     }
 
+    /* Play in the launcher while we run */
     @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_PICK_FOLDER) return;
-        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
-            nativeGameFolderStatus(0, "");
-            return;
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String game = intent.getStringExtra(EXTRA_GAME);
+        if (game != null && !mBrokenLibraries) {
+            launcherOpen = false;
+            String status = LauncherActivity.lastStatus;
+            LauncherActivity.lastStatus = null;
+            nativeGameFolderStatus(0, status != null ? status : "");
+            nativeRequestGame(game);
         }
-        final Uri tree = data.getData();
-        try {
-            getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        } catch (Exception e) { /* the copy works without it */ }
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_TREE, tree.toString()).apply();
-        nativeGameFolderStatus(1, "Copying the game files...");
-        new Thread(new Runnable() {
-            @Override public void run() {
-                String msg;
-                try {
-                    msg = copyGames(tree);
-                } catch (Exception e) {
-                    Log.e(TAG, "copying the game files", e);
-                    msg = "Could not copy the game files: " + e.getMessage();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (launcherOpen && !mBrokenLibraries) {    /* back from the launcher (Back there): look again */
+            launcherOpen = false;
+            String status = LauncherActivity.lastStatus;
+            LauncherActivity.lastStatus = null;
+            nativeGameFolderStatus(0, status != null ? status : "");
+        }
+    }
+
+    // SDL hides the system bars when its window goes full screen; again whenever we get focus back,
+    // and on the overlay too (the window takes the flags of all its views together).
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemBars();
+    }
+
+    private void hideSystemBars() {
+        int flags = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+        if (touch != null) touch.setSystemUiVisibility(flags);
+    }
+
+    // ---- a gamepad in use hides the touch controls (Auto) ----
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (touch != null && isGamepadSource(event.getSource()) && event.getAction() == KeyEvent.ACTION_DOWN)
+            touch.setGamepadInUse(true);
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (touch != null && isGamepadSource(event.getSource()) && event.getAction() == MotionEvent.ACTION_MOVE) {
+            for (int axis : new int[] { MotionEvent.AXIS_X, MotionEvent.AXIS_Y, MotionEvent.AXIS_Z,
+                    MotionEvent.AXIS_RZ, MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y }) {
+                if (Math.abs(event.getAxisValue(axis)) > 0.5f) {
+                    touch.setGamepadInUse(true);
+                    break;
                 }
-                nativeGameFolderStatus(0, msg);
             }
-        }).start();
-    }
-
-    private static final class Doc {
-        final String id, name; final boolean dir;
-        Doc(String id, String name, boolean dir) { this.id = id; this.name = name; this.dir = dir; }
-    }
-
-    private List<Doc> listDocs(Uri tree, String parentId) {
-        List<Doc> out = new ArrayList<Doc>();
-        Uri kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId);
-        String[] cols = { DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                          DocumentsContract.Document.COLUMN_MIME_TYPE };
-        Cursor c = getContentResolver().query(kids, cols, null, null, null);
-        if (c == null) return out;
-        try {
-            while (c.moveToNext()) {
-                String name = c.getString(1);
-                if (name == null) continue;
-                out.add(new Doc(c.getString(0), name, DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))));
-            }
-        } finally {
-            c.close();
         }
-        return out;
+        return super.dispatchGenericMotionEvent(event);
     }
 
-    /* the files of the first folder, breadth first, that holds exe; null if none */
-    private List<Doc> findGameDir(Uri tree, String rootId, String exe) {
-        List<String> level = new ArrayList<String>();
-        level.add(rootId);
-        for (int depth = 0; depth <= 2 && !level.isEmpty(); depth++) {
-            List<String> next = new ArrayList<String>();
-            for (String id : level) {
-                List<Doc> docs = listDocs(tree, id);
-                for (Doc d : docs) if (!d.dir && d.name.equalsIgnoreCase(exe)) return docs;
-                for (Doc d : docs) if (d.dir && !d.name.startsWith(".")) next.add(d.id);
-            }
-            level = next;
-        }
-        return null;
+    @Override
+    public void onInputDeviceAdded(int deviceId) {
+        if (touch != null && isGamepad(InputDevice.getDevice(deviceId))) touch.setGamepadInUse(true);
     }
 
-    /* the first folder named name (any case), breadth first, up to two levels down; null if none */
-    private Doc findNamedDir(Uri tree, String rootId, String name) {
-        List<String> level = new ArrayList<String>();
-        level.add(rootId);
-        for (int depth = 0; depth <= 2 && !level.isEmpty(); depth++) {
-            List<String> next = new ArrayList<String>();
-            for (String id : level) {
-                List<Doc> docs = listDocs(tree, id);
-                for (Doc d : docs) if (d.dir && d.name.equalsIgnoreCase(name)) return d;
-                for (Doc d : docs) if (d.dir && !d.name.startsWith(".")) next.add(d.id);
-            }
-            level = next;
-        }
-        return null;
+    @Override
+    public void onInputDeviceRemoved(int deviceId) {
+        if (touch != null && !anyGamepadConnected()) touch.setGamepadInUse(false);
     }
 
-    /* the tracks, and music.ini (their [music] mapping: the app's own mmdos-duo.ini can't be edited) */
-    private static final String[] MUSIC_TYPES = { ".OGG", ".OGA", ".MP3", ".FLAC", ".WAV", ".INI" };
-
-    /* the music folder's tracks to files/music (in place of what was there); the count, -1 if none */
-    private int copyMusic(Uri tree, String rootId, byte[] buf) throws Exception {
-        Doc dir = findNamedDir(tree, rootId, "music");
-        if (dir == null) return -1;
-        File dst = new File(getFilesDir(), "music"), tmp = new File(getFilesDir(), "music.new");
-        deleteTree(tmp);
-        if (!tmp.mkdirs()) throw new Exception("cannot make " + tmp);
-        int n = 0;
-        for (Doc d : listDocs(tree, dir.id)) {
-            if (d.dir || d.name.contains("/")) continue;
-            String up = d.name.toUpperCase(Locale.ROOT);
-            boolean want = false;
-            for (String t : MUSIC_TYPES) want |= up.endsWith(t);
-            if (!want) continue;
-            copyDoc(tree, d, new File(tmp, d.name), buf);
-            n++;
-        }
-        deleteTree(dst);
-        if (!tmp.renameTo(dst)) throw new Exception("cannot rename " + tmp);
-        return n;
+    @Override
+    public void onInputDeviceChanged(int deviceId) {
     }
 
-    private void copyDoc(Uri tree, Doc d, File to, byte[] buf) throws Exception {
-        InputStream in = getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, d.id));
-        if (in == null) throw new Exception("cannot read " + d.name);
-        OutputStream out = null;
-        try {
-            out = new FileOutputStream(to);
-            for (int r; (r = in.read(buf)) > 0; ) out.write(buf, 0, r);
-        } finally {
-            in.close();
-            if (out != null) out.close();
-        }
+    private static boolean isGamepadSource(int source) {
+        return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                || (source & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD;
     }
 
-    private String copyGames(Uri tree) throws Exception {
-        String rootId = DocumentsContract.getTreeDocumentId(tree);
-        StringBuilder msg = new StringBuilder();
-        byte[] buf = new byte[65536];
-        for (String[] g : GAMES) {
-            List<Doc> docs = findGameDir(tree, rootId, g[2]);
-            if (docs == null) continue;
-            /* into <id>.new, then in place of <id>, so a failed copy leaves the old one */
-            File dst = new File(getFilesDir(), g[0]), tmp = new File(getFilesDir(), g[0] + ".new");
-            deleteTree(tmp);
-            if (!tmp.mkdirs()) throw new Exception("cannot make " + tmp);
-            int n = 0;
-            for (Doc d : docs) {
-                if (d.dir) continue;
-                String up = d.name.toUpperCase(Locale.ROOT);
-                boolean want = up.equals(g[2]);
-                for (int k = 3; k < g.length && !want; k++) want = up.endsWith(g[k]);
-                if (!want) continue;
-                copyDoc(tree, d, new File(tmp, up), buf);
-                n++;
-            }
-            deleteTree(dst);
-            if (!tmp.renameTo(dst)) throw new Exception("cannot rename " + tmp);
-            if (msg.length() > 0) msg.append(", ");
-            msg.append(g[1]).append(" (").append(n).append(" files)");
-        }
-        if (msg.length() == 0) return "No MM.EXE or MM3.EXE in that folder or two levels down.";
-        int tracks = copyMusic(tree, rootId, buf);
-        if (tracks >= 0) msg.append(", music (").append(tracks).append(" tracks)");
-        return "Copied " + msg + ".";
+    private static boolean isGamepad(InputDevice device) {
+        if (device == null || device.isVirtual()) return false;
+        int s = device.getSources();
+        return (s & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                || (s & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
     }
 
-    private static void deleteTree(File f) {
-        File[] kids = f.listFiles();
-        if (kids != null) for (File k : kids) deleteTree(k);
-        f.delete();
+    private static boolean anyGamepadConnected() {
+        for (int id : InputDevice.getDeviceIds())
+            if (isGamepad(InputDevice.getDevice(id))) return true;
+        return false;
     }
 }

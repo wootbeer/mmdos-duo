@@ -47,6 +47,9 @@
 #include "platform.h"
 #include "../engine/upscale.h"
 #include "../engine/packs.h"
+#ifdef __ANDROID__
+#include "android_touch.h"
+#endif
 
 
 /* ---------------- the games (engine/games.c) ---------------- */
@@ -106,14 +109,28 @@ static void find_games(int argc, char **argv)
 }
 
 #ifdef __ANDROID__
-/* ---------------- Android: picking the game folder ----------------
- * MainActivity.java shows the system's folder picker and copies the games it finds there to the
- * app's own files/mm1 and files/mm3; it tells us how that went with nativeGameFolderStatus, from
- * its own thread. The game list then looks for the games again. */
+/* ---------------- Android: the game data ----------------
+ * LauncherActivity.java (the app's start: descore's picker) copies the games from a folder the
+ * player picks to the app's own files/mm1 and files/mm3, and starts one ("mm1" or "mm3" as our
+ * argument). "Game data..." on the game list opens it again (folder_pick); when it comes back,
+ * MainActivity.java tells us with nativeGameFolderStatus (the game list then looks for the games
+ * again), and with nativeRequestGame if Play was pressed there. Both from the UI thread. */
 #include <jni.h>
 static SDL_SpinLock folder_lock;
 static int folder_busy, folder_done;
 static char folder_msg[80];
+static char folder_game[8];             /* a game to start once the games are looked for again */
+
+JNIEXPORT void JNICALL Java_io_github_mmdosduo_MainActivity_nativeRequestGame(JNIEnv *env, jclass cls, jstring id)
+{
+    (void)cls;
+    const char *s = id ? (*env)->GetStringUTFChars(env, id, NULL) : NULL;
+    SDL_AtomicLock(&folder_lock);
+    snprintf(folder_game, sizeof folder_game, "%s", s ? s : "");
+    folder_done = 1;
+    SDL_AtomicUnlock(&folder_lock);
+    if (s) (*env)->ReleaseStringUTFChars(env, id, s);
+}
 
 JNIEXPORT void JNICALL Java_io_github_mmdosduo_MainActivity_nativeGameFolderStatus(JNIEnv *env, jclass cls, jint busy, jstring msg)
 {
@@ -150,12 +167,14 @@ static void folder_pick(void)
     (*env)->DeleteLocalRef(env, act);
 }
 
-/* after a copy: look for the games again; 1 if it did */
-static int folder_poll(int argc, char **argv)
+/* back from the launcher: look for the games again; 1 if it did. game: the one to start ("" none) */
+static int folder_poll(int argc, char **argv, char *game, size_t n)
 {
     SDL_AtomicLock(&folder_lock);
     int done = folder_done;
     folder_done = 0;
+    snprintf(game, n, "%s", folder_game);
+    folder_game[0] = 0;
     SDL_AtomicUnlock(&folder_lock);
     if (done) find_games(argc, argv);
     return done;
@@ -332,6 +351,10 @@ static void pad_poll(void)
         want[PAD_LEFT] |= x < -dead;
         want[PAD_RIGHT] |= x > dead;
     }
+#ifdef __ANDROID__
+    atouch_held(touch_held, PAD_N);     /* the touch controls (android_touch.c) */
+    if (smenu_is_open()) memset(touch_held, 0, sizeof touch_held);
+#endif
     for (int b = 0; b < PAD_N; b++) pad_set(b, want[b] || touch_held[b]);
     joystick_update();
 }
@@ -427,6 +450,7 @@ static int pad_back_free = 1;           /* Back opens the settings unless [pad] 
     .interp = 0, .upscale = 1, .up_sprites = ENG_UPSCALE_SCALENX, .up_tiles = ENG_UPSCALE_SCALENX, \
     .packs = 0, .pack_dump = 0, \
     .rewind = 0, .rewind_seconds = 30, .show_fps = 0, .slowdown = 0, .god = 0, \
+    .touch_mode = 0, .touch_size = 2, .touch_opacity = 30, \
 }
 const ClientSettings cfg_defaults = CFG_DEFAULTS;
 ClientSettings cfg_now = CFG_DEFAULTS;
@@ -442,6 +466,11 @@ static const char *const cfg_display_keys[DISPLAY_COUNT] = { "default", "stretch
 static const char *const cfg_reverb_keys[REVERB_COUNT] = { "off", "low", "medium", "high" };
 static const char *const cfg_upscale_keys[ENG_UPSCALE_COUNT] = { "nearest", "scalenx" };
 const char *const cfg_upscale_names[ENG_UPSCALE_COUNT] = { "Nearest", "Scale2x/3x" };
+/* the touch controls (Android, android_touch.h): Auto hides them while a gamepad is in use */
+const char *const cfg_touch_names[3] = { "Auto (gamepad hides)", "Always", "Off" };
+static const char *const cfg_touch_keys[3] = { "auto", "always", "off" };
+/* descore's size steps (descore_touch.c) */
+const char *const cfg_touch_sizes[9] = { "90%", "95%", "100%", "110%", "120%", "135%", "150%", "165%", "180%" };
 static int refresh_hz;                  /* [video] refresh: the display's, 0 as SDL says */
 static char packs_dir[1024];            /* [video] packs_folder, "" if not given */
 static char cfg_path[1100];             /* the ini read, and written by the settings menu */
@@ -840,6 +869,10 @@ static void cfg_apply(const char *sect, const char *k, char *v)
     } else if (!SDL_strcasecmp(sect, "game")) {
         if (!SDL_strcasecmp(k, "slowdown")) cfg_now.slowdown = cfg_clamp(atoi(v), 0, SLOWDOWN_STEPS);
         if (!SDL_strcasecmp(k, "god")) cfg_now.god = atoi(v) != 0;
+    } else if (!SDL_strcasecmp(sect, "touch")) {
+        if (!SDL_strcasecmp(k, "controls")) cfg_now.touch_mode = cfg_pick(v, cfg_touch_keys, 3, 0);
+        if (!SDL_strcasecmp(k, "size")) cfg_now.touch_size = cfg_clamp(atoi(v), 0, 8);
+        if (!SDL_strcasecmp(k, "opacity")) cfg_now.touch_opacity = cfg_clamp(atoi(v), 30, 100);
     } else if (!SDL_strcasecmp(sect, "music")) {
         if (!SDL_strcasecmp(k, "folder")) snprintf(music_dir, sizeof music_dir, "%s", v);
         else if (n_music_lines < 256) {     /* mapped after music.ini (music_find) */
@@ -925,6 +958,11 @@ static int cfg_keys(const ClientSettings *s, CfgKey *k)
     CFG_PUT("game", "slowdown", "%d", s->slowdown);
     CFG_PUT("game", "god", "%d", s->god);
     CFG_PUT("video", "show_fps", "%d", s->show_fps);
+#ifdef __ANDROID__                      /* the touch controls (android_touch.c) */
+    CFG_PUT("touch", "controls", "%s", cfg_touch_keys[cfg_clamp(s->touch_mode, 0, 2)]);
+    CFG_PUT("touch", "size", "%d", s->touch_size);
+    CFG_PUT("touch", "opacity", "%d", s->touch_opacity);
+#endif
 #undef CFG_PUT
     return n;
 }
@@ -1344,7 +1382,7 @@ static void draw_text(const uint8_t *cells)
 }
 
 #ifdef __ANDROID__
-#define MENU_N (NGAMES + 1)             /* the games, then "Pick the game folder" */
+#define MENU_N (NGAMES + 1)             /* the games, then "Game data..." (the launcher) */
 #else
 #define MENU_N NGAMES
 #endif
@@ -1368,7 +1406,7 @@ static void draw_menu(int sel)
 #ifdef __ANDROID__
     {
         char line[128], msg[80];
-        snprintf(line, sizeof line, " %-46s ", "Pick the game folder...");
+        snprintf(line, sizeof line, " %-46s ", "Game data...");
         menu_put(9 + NGAMES * 2, 15, line, sel == NGAMES ? 0x70 : 0x07);
         SDL_AtomicLock(&folder_lock);
         snprintf(msg, sizeof msg, "%s", folder_msg);
@@ -1383,9 +1421,8 @@ static void draw_menu(int sel)
     menu_put(20, 15, "Gamepad: A jump, B/X fire, Start = Enter (pause), Y = Esc,", 0x07);
     menu_put(21, 15, "         right shoulder: next weapon", 0x07);
 #ifdef __ANDROID__
-    menu_put(22, 4, "Tap a game to play. The original game files are needed: pick the folder", 0x08);
-    menu_put(23, 4, "that holds MM.EXE or MM3.EXE and their files (or a folder with both", 0x08);
-    menu_put(24, 4, "game folders in it). The app keeps a copy of the files.", 0x08);
+    menu_put(23, 4, "Tap a game to play. Game data...: pick the folder with your game files", 0x08);
+    menu_put(24, 4, "again (a folder with MM.EXE or MM3.EXE in it, or both, any levels down).", 0x08);
 #else
     menu_put(23, 6, "The original game files are needed: put them in gamefiles/mm1 and", 0x08);
     menu_put(24, 6, "gamefiles/mm3 next to the program, or give their folders when starting it.", 0x08);
@@ -1693,9 +1730,11 @@ static void handle_events(void)
         case SDL_RENDER_DEVICE_RESET: scr_context_restore(); break;     /* Android: the GL context was made again */
         case SDL_FINGERDOWN: case SDL_FINGERMOTION: case SDL_FINGERUP: {
             int down = ev.type == SDL_FINGERDOWN;
-            if (down && touch_on_menu(ev.tfinger.x, ev.tfinger.y)) { touch_on = 1; toggle_settings(); touch_event(&ev.tfinger, down, 0); break; }
             int was_open = smenu_is_open();
+#ifndef __ANDROID__                     /* Android: the touch controls are TouchControlsView's */
+            if (down && touch_on && touch_on_menu(ev.tfinger.x, ev.tfinger.y)) { toggle_settings(); touch_event(&ev.tfinger, down, 0); break; }
             touch_event(&ev.tfinger, down, ev.type == SDL_FINGERUP);
+#endif
             if (!down) break;
             int w, h;
             scr_output_size(&w, &h);
@@ -2049,7 +2088,11 @@ static void present(void)
     if (text) scr_picture(text_rgb, 640, 400);
     else if (cfg_now.renderer && enhanced_picture(interp ? interp_behind(1) : 0)) scr_picture_scaled(wide_rgb, (320 + 2 * wide_now) * scale_now, 200 * scale_now, scale_now);
     else scr_picture(gfx_rgb, 320, 200);
+#ifdef __ANDROID__
+    atouch_frame(cur != NULL && !smenu_is_open(), cfg_now.touch_mode, cfg_now.touch_size, cfg_now.touch_opacity);
+#else
     touch_draw(cur != NULL);
+#endif
     if (cur) msg_draw();
     if (cfg_now.show_fps) fps_draw();
     timing_line();
@@ -2175,9 +2218,6 @@ int main(int argc, char **argv)
     aud_open();
     if (wav) aud_wav_open(wav);
     pad_open();
-#ifdef __ANDROID__
-    touch_on = 1;
-#endif
 
     for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--touch")) touch_on = 1;
     for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--pokes")) pokes_on = 1;
@@ -2240,9 +2280,13 @@ int main(int argc, char **argv)
             continue;
         }
 #ifdef __ANDROID__
-        if (folder_poll(argc, argv)) {
+        char want[8];
+        if (folder_poll(argc, argv, want, sizeof want)) {
             music_find();               /* a music folder may have come with the games */
             for (int k = 0; k < NGAMES; k++) if (games[k].dir[0]) { sel = k; break; }
+            for (int k = 0; k < NGAMES; k++)    /* Play in the launcher */
+                if (!strcmp(want, games[k].m->id) && games[k].dir[0]) { sel = k; start_game(&games[k]); }
+            if (cur) continue;
         }
 #endif
         present();

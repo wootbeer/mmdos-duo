@@ -137,6 +137,11 @@ static void smenu_build(void)
             it->control = c;
         }
         smenu_action("Reset controls", DO_BIND_RESET);
+#ifdef __ANDROID__
+        smenu_choice("Touch controls", &cfg_now.touch_mode, cfg_touch_names, 3);
+        smenu_choice("Touch size", &cfg_now.touch_size, cfg_touch_sizes, 9);
+        smenu_number("Touch opacity", &cfg_now.touch_opacity, 30, 10, 8, "%");
+#endif
         smenu_action("Back", DO_PAGE_MAIN);
         return;
     }

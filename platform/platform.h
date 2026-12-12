@@ -60,6 +60,9 @@ typedef struct {
     int show_fps;       /* the frame rates in a corner */
     int slowdown;       /* the games' F1/F2 slowdown, kept: 0 the original's pace */
     int god;            /* God mode: the player takes no damage ([game] god) */
+    int touch_mode;     /* Android: the touch controls, ATOUCH_* (android_touch.h): auto, always, off */
+    int touch_size;     /* Android: their size, descore's step 0 to 8 (2: 100%) */
+    int touch_opacity;  /* Android: their opacity, percent, 30 to 100 */
 #define SLOWDOWN_STEPS 64               /* the games' own top (F2 stops there) */
 } ClientSettings;
 
@@ -70,6 +73,8 @@ extern const char *const cfg_look_names[LOOK_COUNT];
 extern const char *const cfg_display_names[DISPLAY_COUNT];
 extern const char *const cfg_reverb_names[REVERB_COUNT];
 extern const char *const cfg_upscale_names[];   /* ENG_UPSCALE_COUNT of them */
+extern const char *const cfg_touch_names[3];     /* the touch controls' modes */
+extern const char *const cfg_touch_sizes[9];     /* their sizes */
 void cfg_save(void);                    /* main.c: writes [video] and [sound] to the ini */
 
 /* ---------------- the picture (render.c) ---------------- */
