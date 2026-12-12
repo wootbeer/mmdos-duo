@@ -38,8 +38,15 @@ void wait_for_fire(void)
    Game" ends it. Hidden keys (kept in sound_on meanwhile): F (wait for the retrace), N then D
    (invincible). Returns the graphics card, with sound_on, joystick_on and the option bits in
    cheats set from the choices; or SETUP_ESC */
+#if !GAME_LIFT
+static uint8_t let_pass[128];               /* the client: keys acted on when pressed, their release to let pass */
+#endif
+
 int setup_choose(void)
 {
+#if !GAME_LIFT
+    memset(let_pass, 0, sizeof let_pass);
+#endif
     sh_bios_mode(0x02);                     /* 80x25 text */
     setup_line = 0;
     sound_on = 0;
@@ -48,6 +55,24 @@ int setup_choose(void)
         if (redraw) VIA(call_asm(SETUP_DRAW), setup_draw, setup_lines_draw());
         redraw = 1;
         uint16_t pair = V16(SETUP_CHOICES + 2 * setup_line);   /* (choice, last choice) */
+#if !GAME_LIFT
+        /* the client: the arrows (and A or B changing a choice) act when pressed, as a menu
+           should, not when let go as the original does: their release is then let pass.
+           Enter, and A or B on "Start Game", still act when let go (the next screen waits
+           for that release) */
+        {
+            uint8_t sc = last_scancode;
+            int start = setup_line == SETUP_LINES - 1;
+            if (sc == SC_UP || sc == SC_DOWN || sc == SC_LEFT || sc == SC_RIGHT
+                || (!start && (sc == SC_J || sc == SC_SPACE))) {
+                let_pass[sc] = 1;
+                last_scancode = RELEASED(sc);
+            } else if ((sc & 0x80) && let_pass[sc & 0x7F]) {
+                let_pass[sc & 0x7F] = 0;
+                last_scancode = 0;
+            }
+        }
+#endif
 #if !GAME_LIFT
         /* the client: a gamepad's A (J) or B (Space) changes the line's choice, round to the
            first after the last, and on "Start Game" starts it, as Enter does */
