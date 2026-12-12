@@ -1538,6 +1538,33 @@ static void rewind_setup(void)
    emulated PC's clock (engine/clock.c), to compare a machine's pace with another's */
 static FILE *timing_out;
 
+/* when the program cannot keep up (fewer than 55 pictures a second): a line in the log, at most
+   one every 10 seconds, saying where the time went, for reports */
+static Uint64 slow_emu, slow_draw, slow_sleep, slow_over, slow_long;     /* counter ticks, the last second */
+static void slow_check(Uint64 frame_ticks)
+{
+    static Uint64 t0, last_log;
+    static unsigned long shown, games0;
+    Uint64 now = SDL_GetPerformanceCounter(), hz = SDL_GetPerformanceFrequency();
+    if (frame_ticks > slow_long) slow_long = frame_ticks;
+    shown++;
+    if (!t0) { t0 = now; shown = 0; games0 = eng_game_frames; slow_emu = slow_draw = slow_sleep = slow_over = slow_long = 0; return; }
+    if (now - t0 < hz) return;
+    double secs = (double)(now - t0) / hz;
+    if (cur && !fast && !max_frames_cli && shown < 55 * secs && (!last_log || now - last_log > 10 * hz)) {
+        char c[160];
+        eng_clock_report(c, sizeof c);
+        SDL_Log("slow: %lu pictures and %lu game frames in %.2f s (%s); game %.0f ms, drawing %.0f ms, "
+                "waiting %.0f ms (%.0f ms more than asked), longest frame %.1f ms; refresh %d, vsync %d, %s",
+                shown, eng_game_frames - games0, secs, eng_image_text_mode() ? "text screen" : "graphics",
+                slow_emu * 1000.0 / hz, slow_draw * 1000.0 / hz, slow_sleep * 1000.0 / hz, slow_over * 1000.0 / hz,
+                slow_long * 1000.0 / hz, scr_refresh_hz(), scr_is_gl() ? SDL_GL_GetSwapInterval() : -1, c);
+        last_log = now;
+    }
+    t0 = now; shown = 0; games0 = eng_game_frames;
+    slow_emu = slow_draw = slow_sleep = slow_over = slow_long = 0;
+}
+
 static void timing_line(void)
 {
     static Uint64 t0;
@@ -1893,6 +1920,8 @@ static void interpolate(void)
 
 static void present(void)
 {
+    static Uint64 prev_end;
+    Uint64 draw0 = SDL_GetPerformanceCounter();
     int text = !cur || eng_image_text_mode();
     if (!cur) draw_menu(sel);
     else if (text) draw_text(eng_image_text());
@@ -1921,8 +1950,17 @@ static void present(void)
     /* 60 frames a second whatever the display does */
     next += freq / 60;
     Uint64 now = SDL_GetPerformanceCounter();
-    if (now < next && !fast) SDL_Delay((Uint32)((next - now) * 1000 / freq));
-    else if (now - next > freq / 4) next = now;
+    slow_draw += now - draw0;
+    if (now < next && !fast) {
+        Uint32 ms = (Uint32)((next - now) * 1000 / freq);
+        SDL_Delay(ms);
+        Uint64 after = SDL_GetPerformanceCounter(), asked = (Uint64)ms * freq / 1000;
+        slow_sleep += after - now;
+        if (after - now > asked) slow_over += after - now - asked;
+        now = after;
+    } else if (now - next > freq / 4) next = now;
+    slow_check(prev_end ? now - prev_end : 0);
+    prev_end = now;
 }
 
 /* a frame of the game has ended */
@@ -2073,7 +2111,10 @@ int main(int argc, char **argv)
                 }
                 if (back) { keys_after_load(1); back = 0; }
                 view_extra_sync();
-                if (!eng_frame()) break;
+                Uint64 emu0 = SDL_GetPerformanceCounter();
+                int ran = eng_frame();
+                slow_emu += SDL_GetPerformanceCounter() - emu0;
+                if (!ran) break;
                 game_frame();
                 if (save_at >= 0 && (long)eng_clock_frame() == save_at) {
                     char err[160];
