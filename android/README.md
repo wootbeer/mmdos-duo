@@ -12,7 +12,7 @@ python3 ../tools/gen_lifted.py mm1 && python3 ../tools/gen_lifted.py mm3
 gradle assembleDebug
 ```
 
-The APK is `app/build/outputs/apk/debug/app-debug.apk`. CI builds it on every push (the
+The APK is `app/build/outputs/apk/debug/mmdos-duo-0.1-debug.apk`. CI builds it on every push (the
 `android` job; download it from the run's artifacts).
 
 The game files are not included. The app starts in its launcher (descore's, as in the other

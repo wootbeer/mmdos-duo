@@ -79,4 +79,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: mmdos-duo-android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/debug/mmdos-duo-*-debug.apk
