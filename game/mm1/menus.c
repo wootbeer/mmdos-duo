@@ -159,8 +159,15 @@ static void setup_draw(void)
    the last line starts the game. Returns the vid_flags chosen (and sets them, and sound_on,
    joystick_on), or -1 on Esc. N then D before starting makes the player invincible: N sets
    bit 1 of sound_on and D flips bits 0-1, so sound_on is 1 at the end */
+#if !GAME_LIFT
+static uint8_t let_pass[128];                       /* the client: keys acted on when pressed, their release to let pass */
+#endif
+
 int mm1_setup_run(void)
 {
+#if !GAME_LIFT
+    memset(let_pass, 0, sizeof let_pass);
+#endif
     sh_bios_mode(2);                                /* 80x25 text */
     exit_code = 'X';
     setup_cursor = 0;
@@ -170,6 +177,22 @@ int mm1_setup_run(void)
         uint16_t choice = setup_choice_ptr(line);
         int redraw = 0;
 #if !GAME_LIFT
+        /* the client: the arrows (and A or B changing a choice) act when pressed, as a menu
+           should, not when let go as the original does: their release is then let pass.
+           Enter, and A or B on the last line, still act when let go (the next screen waits for
+           that release) */
+        {
+            uint8_t sc = last_scancode;
+            int last = line == SETUP_LINES - 1;
+            if (sc == (KEY_UP_UP & 0x7F) || sc == (KEY_DOWN_UP & 0x7F) || sc == (KEY_LEFT_UP & 0x7F)
+                || sc == (KEY_RIGHT_UP & 0x7F) || (!last && (sc == (KEY_J_UP & 0x7F) || sc == (KEY_SPACE_UP & 0x7F)))) {
+                let_pass[sc] = 1;
+                last_scancode = (uint8_t)(sc | 0x80);
+            } else if ((sc & 0x80) && let_pass[sc & 0x7F]) {
+                let_pass[sc & 0x7F] = 0;
+                last_scancode = 0;
+            }
+        }
         /* the client: a gamepad's A or B (J or Space) steps the line's choice round, and on the
            last line starts the game, as Enter does */
         if (last_scancode == KEY_J_UP || last_scancode == KEY_SPACE_UP) {
