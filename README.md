@@ -49,7 +49,8 @@ cmake -B build-cmake && cmake --build build-cmake       # or: make -C platform
 ```
 
 On Windows, give CMake SDL2 from vcpkg or the SDL2 development zip (`-DSDL2_DIR=...\SDL2-2.x\cmake`),
-or build in MSYS2. Put the game files in `gamefiles/mm1` and `gamefiles/mm3` next to the program
+or build in MSYS2. A Visual Studio build carries its C runtime inside the program, so the folder
+needs only `SDL2.dll` beside it (copied there by the build), no Visual C++ redistributable. Put the game files in `gamefiles/mm1` and `gamefiles/mm3` next to the program
 (or in the current folder), or give their folders on the command line. `mmdos-duo mm3` starts a
 game straight away. Folder names may be in any letter case (`GameFiles/MM1` works on Linux too).
 
@@ -77,7 +78,9 @@ On Android the log is in `Android/data/<package>/files`.
 
 ### Steam Deck (and Linux PCs)
 
-CI builds the program in Steam's own runtime (the `steam-runtime` job's artifact). On the Deck:
+CI builds the program in Steam's own runtime (the `steam-runtime` job's artifact), with that
+runtime's `libSDL2-2.0.so.0` beside it: the program looks next to itself first, so the folder
+also runs on a Linux PC without SDL2 installed (glibc 2.31 or newer). On the Deck:
 in Desktop Mode, put the folder (the program, `portable.txt`, `gamefiles/mm1`, `gamefiles/mm3`)
 somewhere such as `~/Games/mmdos-duo`, add `mmdos-duo` to Steam as a non-Steam game, and under
 its Properties > Compatibility pick "Steam Linux Runtime 3.0 (sniper)"; launch options such as
@@ -245,7 +248,8 @@ at the same factor for a pixel-exact fit), with alpha below 128 clear. Mirrored 
 mirrored, sprites still go behind the foreground tiles. Dump images writes every tile and
 sprite that appears on the screen, once, as `packs/<game>/dump/<hash>.png` (1:1, in the colours
 shown) and lists it in `dump/index.txt` (hash, tile or sprite, size): play through a stage,
-copy the ones to redo out of `dump/`, paint over them. The images come from your game files:
+copy the ones to redo out of `dump/`, paint over them (step by step, with `tools/packs.py` for a
+sheet of the dumps, starting canvases and a check: `docs/PACKS.md`). The images come from your game files:
 keep dumps and packs to yourself. On Android the folder is `packs/` in the app's own storage,
 which the folder picker does not fill yet.
 
