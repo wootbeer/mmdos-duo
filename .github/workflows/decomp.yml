@@ -27,7 +27,12 @@ jobs:
           mkdir -p dist/mmdos-duo
           cp build-cmake/mmdos-duo platform/portable.txt platform/mmdos-duo.ini.example dist/mmdos-duo/
           mkdir -p dist/mmdos-duo/gamefiles/mm1 dist/mmdos-duo/gamefiles/mm3
-          ldd build-cmake/mmdos-duo
+          # the runtime's SDL2 goes with it (the program looks next to itself first: $ORIGIN)
+          cp -L "$(ldd build-cmake/mmdos-duo | awk '/libSDL2-2.0.so.0/ {print $3}')" dist/mmdos-duo/libSDL2-2.0.so.0
+          ldd dist/mmdos-duo/mmdos-duo
+          ldd dist/mmdos-duo/mmdos-duo | grep -q "dist/mmdos-duo/libSDL2" || { echo "the SDL2 carried is not the one used"; exit 1; }
+          # it starts (no game files: --help lists the settings and stops)
+          (cd dist/mmdos-duo && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./mmdos-duo --help > /dev/null)
       - uses: actions/upload-artifact@v4
         with:
           name: mmdos-duo-linux-steam-runtime
@@ -43,6 +48,19 @@ jobs:
           Expand-Archive sdl.zip -DestinationPath .
       - run: cmake -B build-cmake -DSDL2_DIR="$env:GITHUB_WORKSPACE/SDL2-2.30.9/cmake" && cmake --build build-cmake --config Release
         shell: pwsh
+      - name: Package, and check it starts with only SDL2.dll beside it
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/mmdos-duo/gamefiles/mm1, dist/mmdos-duo/gamefiles/mm3 | Out-Null
+          Copy-Item build-cmake/Release/mmdos-duo.exe, build-cmake/Release/SDL2.dll, platform/portable.txt, platform/mmdos-duo.ini.example dist/mmdos-duo/
+          $env:SDL_VIDEODRIVER = 'dummy'; $env:SDL_AUDIODRIVER = 'dummy'
+          $p = Start-Process -FilePath dist/mmdos-duo/mmdos-duo.exe -ArgumentList '--help' -WorkingDirectory dist/mmdos-duo -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "mmdos-duo.exe did not start: exit code $($p.ExitCode)" }
+          Remove-Item dist/mmdos-duo/*.log -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mmdos-duo-windows
+          path: dist
   android:
     runs-on: ubuntu-latest
     steps:

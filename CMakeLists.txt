@@ -6,6 +6,8 @@
 cmake_minimum_required(VERSION 3.16)
 project(mmdos-duo C)
 set(CMAKE_C_STANDARD 11)
+# MSVC: the C runtime linked in, so the program needs no Visual C++ redistributable (only SDL2.dll)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 file(GLOB GAME_SRC CONFIGURE_DEPENDS game/mm1/*.c game/mm3/*.c game/shared/*.c)
@@ -62,6 +64,11 @@ if(TARGET SDL2::SDL2 OR TARGET PkgConfig::SDL2)
     target_link_libraries(mmdos-duo m Threads::Threads)
   endif()
   # portable by default: settings, saves and the log next to the program (platform/portable.txt);
+  # Linux: a libSDL2-2.0.so.0 next to the program comes first (the packages carry the Steam
+  # Runtime's), else the system's
+  if(UNIX AND NOT APPLE AND NOT ANDROID)
+    set_target_properties(mmdos-duo PROPERTIES BUILD_RPATH "\$ORIGIN" INSTALL_RPATH "\$ORIGIN")
+  endif()
   # on Windows SDL2.dll goes there too, so the program starts from its folder
   add_custom_command(TARGET mmdos-duo POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/platform/portable.txt $<TARGET_FILE_DIR:mmdos-duo>)
