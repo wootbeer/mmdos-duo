@@ -1828,12 +1828,12 @@ static int enhanced_picture(double behind)
         /* (the frame the screen goes too, before the stage is drawn again: still kept) */
         if (!wide_ok || hold_last < 0 || (long)eng_clock_frame() - hold_last > 2 || v.wide != wide_now || v.scale != scale_now) return 0;
         int n = scale_now, row = (320 + 2 * wide_now) * n * 3;
-        eng_scene_hud_erase(wide_rgb, (320 + 2 * wide_now) * n);     /* the picture in the middle has its own */
         for (int y = 0; y < eng_scene_lines() * n; y++) {
             uint8_t *o = wide_rgb + (size_t)y * row + (size_t)wide_now * n * 3;
             const uint8_t *in = gfx_rgb + (size_t)(y / n) * 320 * 3;
             for (int x = 0; x < 320 * n; x++) memcpy(o + 3 * x, in + 3 * (x / n), 3);
         }
+        eng_scene_hud_home(wide_rgb, (320 + 2 * wide_now) * n, gfx_rgb);   /* HUD Edge: the bars stay at the edge */
         return 1;
     }
     hold_last = eng_scene_holding() ? (long)eng_clock_frame() : -1;
