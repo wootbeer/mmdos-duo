@@ -1,0 +1,142 @@
+# Builds and checks every push. A version tag (v0.1.0, matching VERSION) also publishes a
+# release with Windows, Linux (Steam Deck too) and a signed APK (see docs/RELEASING.md).
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  decomp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y nasm libsdl2-dev
+      - name: The decomp builds (the byte check needs the game files)
+        run: python3 tools/build.py
+      - run: python3 tools/check_views.py
+      - name: Test rig and the program with make
+        run: make -C platform -j && make -C rig -j
+
+  linux:
+    # Built in the Steam Runtime (sniper, glibc 2.31), so it runs on the Steam Deck and any
+    # desktop Linux from 2020 on. The runtime's libSDL2 goes next to the program.
+    runs-on: ubuntu-latest
+    container: registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build-cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build-cmake -j
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp build-cmake/mmdos-duo dist/
+          cp -L "$(ldd build-cmake/mmdos-duo | awk '/libSDL2-2.0.so.0/ {print $3}')" dist/libSDL2-2.0.so.0
+          ldd dist/mmdos-duo | grep -q "dist/libSDL2" || { echo "the SDL2 next to the program is not the one used"; exit 1; }
+      - name: Needs nothing but glibc 2.31
+        run: |
+          for f in dist/mmdos-duo dist/libSDL2-2.0.so.0; do
+            readelf -d "$f" | awk '/NEEDED/ {print $5}' | tr -d '[]' | while read lib; do
+              case "$lib" in libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|ld-linux*|libSDL2-2.0.so.0) ;;
+                *) echo "$f needs $lib"; exit 1 ;; esac
+            done
+            v=$(objdump -T "$f" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+            echo "$f: $v"
+            [ "$(printf '%s\nGLIBC_2.31\n' "$v" | sort -V | tail -1)" = "GLIBC_2.31" ] || { echo "$f needs $v"; exit 1; }
+          done
+      - name: It starts
+        run: (cd dist && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./mmdos-duo --help > /dev/null)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mmdos-duo-linux-x64
+          path: dist
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: SDL2
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-devel-2.30.9-VC.zip -OutFile sdl.zip
+          Expand-Archive sdl.zip -DestinationPath .
+      - name: Build (the C run-time linked in, so only SDL2.dll goes with it)
+        shell: pwsh
+        run: cmake -B build-cmake -DSDL2_DIR="$env:GITHUB_WORKSPACE/SDL2-2.30.9/cmake" && cmake --build build-cmake --config Release
+      - name: Package, and check it starts with only SDL2.dll next to it
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item build-cmake/Release/mmdos-duo.exe, build-cmake/Release/SDL2.dll dist/
+          $env:SDL_VIDEODRIVER = 'dummy'; $env:SDL_AUDIODRIVER = 'dummy'
+          $p = Start-Process -FilePath dist/mmdos-duo.exe -ArgumentList '--help' -WorkingDirectory dist -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "mmdos-duo.exe did not start: exit code $($p.ExitCode)" }
+          Remove-Item dist/*.log, dist/*.ini -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mmdos-duo-windows-x64
+          path: dist
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - run: python3 tools/gen_lifted.py mm1 && python3 tools/gen_lifted.py mm3
+      - run: android/fetch-sdl.sh
+      - name: Release signing key (version tags only; other builds use the debug key)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MMDOS_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::The MMDOS_KEYSTORE_BASE64 secret is missing: a release must be signed with the release key"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "MMDOS_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: Build the APK
+        working-directory: android
+        env:
+          MMDOS_KEYSTORE_PASSWORD: ${{ secrets.MMDOS_KEYSTORE_PASSWORD }}
+          MMDOS_KEY_ALIAS: ${{ secrets.MMDOS_KEY_ALIAS }}
+          MMDOS_KEY_PASSWORD: ${{ secrets.MMDOS_KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mmdos-duo-android
+          path: android/app/build/outputs/apk/release/mmdos-duo-*-release.apk
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [decomp, linux, windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag is the version in VERSION
+        run: |
+          v=$(head -n 1 VERSION)
+          if [ "$GITHUB_REF_NAME" != "v$v" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but VERSION says $v"
+            exit 1
+          fi
+          echo "V=$v" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Package the downloads
+        run: sh tools/release/package.sh "$V" artifacts dist
+      - name: Release notes from CHANGELOG.md
+        run: awk -v v="$V" '/^## / { on = ($2 == v) ; next } on' CHANGELOG.md > notes.md && cat notes.md
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "mmdos-duo $V" --notes-file notes.md

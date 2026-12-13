@@ -1,30 +1,29 @@
-Converting routines to C
-========================
+# Converting routines to C
 
-The C version is written one routine at a time, at the routine's original address, and every
-routine is checked against the original in the test rig. Until a whole call tree is in C, the C
-keeps the original interface. Registers are arguments and results, the flags callers test are
-set, and variables stay at their addresses. That lets C and assembly call each other freely.
-Every routine is converted now; making it plain C (parameters, return values, structs) is the
-pass described in [Plain C](#plain-c) below. The assembly in `decomp/` is never changed by this work.
+Every routine of both games is in C (`game/`), at the routine's original address, and checked
+against the original in the test rig. This is how that code is written and checked. The assembly
+in `decomp/` is never changed by this work.
 
-Where things are
-----------------
+The C started as register-style code that kept the original's interface (registers as arguments
+and results, the flags callers test, variables at their addresses), so C and assembly could call
+each other. It is now plain C (parameters, results, structs), with a thin register wrapper per
+routine that only the rig builds, so the rig still checks it call by call. See [Plain C](#plain-c).
 
-- `game/x86.h`: the machine as C sees it:
-  - registers `ax`..`di`, `al`..`bh`, `ds`, `es`, `ss`;
-  - flags `set_cf`, `set_zf`, `get_cf`;
-  - memory: `V8`/`V16` in the game's data segment (as lvalues), `M8`/`M16`/`SET8`/`SET16` for any `seg:off`;
-  - ports `inb`/`outb`;
-  - `dos_int`, `call_asm`, `call_far`, `jmp_far`, `spend`.
-- `game/mm3/`, `game/mm1/`: the converted code. `mm3.h`/`mm1.h` hold the shared names.
-- `game/<game>/lifted.c` is generated from the `@lift` markers. Never edit it.
-- The data segment:
-  - **mm3:** the game's one segment (DS = CS);
-  - **mm1:** the code segment `0FFA`, whose start holds the variables the code reaches with `cs:`.
+## Where things are
 
-A converted routine
--------------------
+- `game/x86.h`: the machine as C sees it.
+  - Registers `ax`..`di`, `al`..`bh`, `ds`, `es`, `ss`; flags `set_cf`, `set_zf`, `get_cf`.
+  - Memory: `V8`/`V16` in the game's data segment (lvalues), `M8`/`M16`/`SET8`/`SET16` for any
+    `seg:off`.
+  - Ports `inb`/`outb`; `dos_int`, `call_asm`, `call_far`, `jmp_far`, `spend`.
+- `game/mm1/`, `game/mm3/`: the games. `mm1.h`/`mm3.h` hold the shared names.
+- `game/shared/`: code both games use.
+- `game/<game>/lifted.c` is generated from the `@lift` markers (`tools/gen_lifted.py`). Never
+  edit it.
+- The data segment: MM3's one segment (DS = CS); for MM1 the code segment `0FFA`, whose start
+  holds the variables the code reaches with `cs:`.
+
+## The @lift marker
 
 ```c
 // @lift 5F0A near
@@ -35,178 +34,121 @@ void rand_next(void)
 }
 ```
 
-- The marker line gives the offset in the code segment and how the routine returns: `near`, `far` or `iret`.
-  - A routine in another segment gives that segment too, relative to the load segment: `// @lift 0000:8838 far`.
-  - If the original routine doesn't return within 100 million instructions under `-v`, it is
-    taken to be waiting for a key: that call is reported as not checked and the C runs instead.
-  - A routine that always waits for a key adds `nocheck` (`// @lift 4A67 near nocheck`). The verifier
-    runs the original with no interrupts, so a key never comes and it would hang. Such a routine
-    runs as C under `-v` without being compared. Better: do the work in C and hand over to the
-    original's wait loop with `jmp_far`, which verifies normally.
-  - Code from an overlay (MM1's stage `.BIN` files, all loaded at 2FB0) names the overlay:
-    `// @lift 2FB0:0123 far overlay=SONIC`. It is used only while the game's loader has said that
-    overlay is loaded, with `lift_overlay("SONIC")`.
-  - The function is `void name(void)` and follows within a few lines.
-  - Both games link into one program, so a function name must not be used by the other game too.
-    When in doubt, give MM1's routines an `mm1_` prefix.
-- The routine must leave everything the way the original does: every register (8- and 16-bit), memory, ports, video memory, DOS state.
-  - Only CF and ZF are compared by default (`-vf` compares all flags). So set CF/ZF wherever a caller could test them after the return.
-  - When in doubt, set them the way the last flag-setting instruction would.
-- Inside your own routines, call other converted routines as plain C.
-  - For a routine that is not converted (or belongs to someone else), use `call_asm(0xOFFS)`. It runs the C version if one exists, else the original.
-  - For a far routine, use `call_far(seg, off, 0)`.
-- Interrupt handlers: chain with `call_far(seg, off, 1)` (pushf + call far) or leave with `jmp_far`.
-- Time: the C itself costs no emulated time, but under `-c` (and in the client) each converted
-  routine charges the instructions the original spent in it, so the game runs at the original's speed
-  where it is paced by the CPU (MM3 in CGA, loading, MM1's frames) and the screens come at the same frames.
-  - The charges are in `game/<game>/costs.txt`, generated by `python3 tools/gen_costs.py mm1|mm3` from
-    runs of the original over the test scripts (`RIG_MEASURE`). Rerun it after converting or changing routines.
-    A routine is charged its own instructions plus those of the converted routines its C calls directly.
-  - Where the time depends on the data (a loop over a length, a decompressor, a sprite's size) or on
-    when inside the routine a frame ends (a copy to the screen that the frame end can split), mark the
-    routine `timed` (`// @lift 2E4D near timed`) and charge the original's instruction counts in its C with
-    `spend(n)`, path by path and loop by loop. The table charges nothing for it.
-  - `RIG_TIMECHECK=1 rig/rig ... -v` prints, per routine, the original's instructions per call
-    (callees included) against what the C would charge; a timed
-    routine should be exact.
-  - `python3 tools/timing.py mm1|mm3 [script...]` compares the screens of `-c` runs with the original's at every frame.
-  - `spend(n)` is also what the joystick loops and busy-waits on the timer or the vertical retrace use.
-  - The rig's verifier compares state, not time.
-- Code that jumps into the middle of another routine, or shares a tail with it: convert the whole tangle as one function and register each entry point that is called from outside.
-  - Use a small helper per entry if that is clearer.
-  - A jump table (`jmp [bx+table]`) becomes a `switch` or an array of function pointers.
-- Self-modifying code or code used as data: leave it as `call_asm` and write down why in a comment.
+- The marker gives the offset in the code segment and how the routine returns: `near`, `far` or
+  `iret`. The function is `void name(void)` and follows within a few lines.
+- Another segment, relative to the load segment: `// @lift 0000:8838 far`.
+- An MM1 overlay routine (stage `.BIN` files, loaded at 2FB0) names its overlay:
+  `// @lift 2FB0:0123 far overlay=SONIC`. It is used only while the loader has said that overlay
+  is loaded (`lift_overlay("SONIC")`).
+- `nocheck`: the routine waits for a key. The verifier runs the original with no interrupts, so
+  it would hang. It runs as C under `-v` without being compared. If the original doesn't return
+  within 100 million instructions, that call is reported as not checked anyway.
+- `timed`: the routine charges its own time with `spend(n)` (see [Time](#time)).
+- `plain=name`: the plain function that does the work (see [Plain C](#plain-c)).
+- `entry`, `machine`: see [One source, two builds](#one-source-two-builds).
+- Both games link into one program, so a name must not be used by the other game too. Give MM1's
+  routines an `mm1_` prefix when in doubt.
 
-Readable from the start
------------------------
+### Rules
 
-- Name things by what they do: `draw_sprite`, not `sub_9D45`.
-  - Put the original address in the marker, not in the name.
-- Put a one-line comment above each routine saying what it does, and what goes in and comes out (`si = object`, `returns cf set if ...`).
-- Variables go in your header as `#define name V8(0x1234)` with a short comment.
-  - Use names, not raw addresses, in the code.
-- Use `for`/`while`/`switch`, local variables and real expressions. Don't transcribe instruction by instruction.
-  - Registers only have to be right at the return. Inside the routine use whatever C reads best.
-- Keep the original's order of side effects that can be seen: port writes, video memory, memory other routines read.
+- A routine must leave everything as the original does: every register, memory, ports, video
+  memory, DOS state.
+- Only CF and ZF are compared by default (`-vf` compares all flags). Set them wherever a caller
+  could test them after the return, as the last flag-setting instruction would.
+- Code that jumps into another routine or shares a tail with it: convert the tangle as one
+  function and register each entry point called from outside.
+- A jump table (`jmp [bx+table]`) becomes a `switch` or an array of function pointers.
+- Keep the original's order of visible side effects: port writes, video memory, memory other
+  routines read.
 
-Checking
---------
+### Readable
+
+- Name things by what they do: `draw_sprite`, not `sub_9D45`. The address goes in the marker.
+- A one-line comment above each routine: what it does, what goes in and what comes out.
+- Variables as `#define name V8(0x1234)` with a short comment. No raw addresses in the code.
+- Use `for`/`while`/`switch`, locals and real expressions. Don't transcribe instruction by
+  instruction.
+
+## Time
+
+The C costs no emulated time itself. Under `rig -c` and in the program, each converted routine
+charges the instructions the original spent in it, so the game runs at the original's speed and
+the screens come at the same frames.
+
+- The charges are in `game/<game>/costs.txt`, made by `python3 tools/gen_costs.py mm1|mm3` from
+  runs of the original over the test scripts (`RIG_MEASURE`). A routine is charged its own
+  instructions plus those of the converted routines its C calls directly. Rerun it after
+  changing which routines call which.
+- Where the time depends on the data (a loop over a length, a decompressor) or on where a frame
+  ends inside the routine, mark it `timed` and call `spend(n)` with the original's counts, path by
+  path. The table charges nothing for it.
+- `spend(n)` lets time pass and takes any interrupt that comes due. Busy-waits on a timer tick or
+  a key become `while (...) idle();`.
+- `RIG_TIMECHECK=1 rig/rig ... -v` prints, per routine, the original's instructions per call
+  against what the C charges. A timed routine should be exact.
+- `python3 tools/timing.py mm1|mm3 [script...]` compares the screens of `-c` runs with the
+  original's at every frame.
+- `python3 tools/c_calls.py mm1|mm3 [--client]` lists the direct calls the cost table is built
+  from. It must print the same before and after a change (and the same with `--client`).
+
+The verifier compares state, not time.
+
+## Checking
 
 ```bash
 make -C rig
-tools/verify.sh mm3          # every tests/mm3_*.txt with -v; must end with "0 differ" for each
+tools/verify.sh mm3          # every tests/mm3_*.txt with -v; must end "0 differ" for each
 ```
 
-- `-v` makes the rig run the original routine, then your C from the same state, and compare.
-  - A mismatch lists the registers, flags and memory that differ.
-  - The first 100 calls of each routine are checked per run (`-n N` to change).
-- `rig/rig ... -c` runs the C for real. Use it to see the game still plays, with screenshots from `-s dir -e N`.
-  It runs no original instruction (`RIG_ASM=1` counts them): the EXE is unpacked in C (`engine/exepack.c`;
-  `RIG_STUB=1` runs LINK's stub instead, `RIG_UNPACK_CHECK=1` compares the two), and BIOS and DOS calls go
-  to the engine's C services directly (`engine/dos.c`).
-- The rig and the client share the engine's machine (`engine/cpu.c`, `clock.c`, `image.c`, `exepack.c`,
-  `dos.c`, `ports.c`, `display/display.c`, `files.c`, `lift.c`); the rig adds its interpreter `rig/cpu.c`
-  (as `eng_interpreter`) and its checker `rig/verify.c`. The client has no interpreter: a `call_asm`,
-  `call_far`, `jmp_far` or interrupt vector that reaches code with no C version stops it with the address.
-  Every such target must be converted (or routed to C).
-- `python3 tools/inventory.py mm3 cov.bin` lists the routines and whether the tests reach them.
-  - `cov.bin` comes from running the rig with `RIG_COV=cov.bin`. Runs add to it.
+- `-v` runs the original routine, then the C from the same state, and compares. A mismatch lists
+  the registers, flags and memory that differ. The first 100 calls of each routine are checked
+  (`-n N` to change; `-n 10000000` checks every call).
+- `rig/rig ... -c` runs the C for real. Screenshots with `-s dir -e N`, screen hashes with `-H`.
+  `RIG_ASM=1` counts original instructions run (there are none).
+- `RIG_VCOUNT=1` lists how many calls of each routine were checked.
+- `RIG_COV=cov.bin` records which code ran; `python3 tools/inventory.py mm3 cov.bin` lists the
+  routines and whether the tests reach them.
+- The program has no interpreter: a `call_asm`, `call_far`, `jmp_far` or interrupt vector that
+  reaches code with no C version stops it with the address.
 
-A routine the tests never reach can't be checked, so make the tests reach it:
+A routine the tests never reach can't be checked. Make the tests reach it:
+
 - Add a script `tests/<game>_<something>.txt` with key presses.
-- Or use `<frame> poke <offset> <value>` / `pokew` lines, which write the game's data segment at a frame. Use them to set lives, the stage or a position, and get to bosses, deaths, menus and endings.
+- Or use `<frame> poke <offset> <value>` / `pokew` lines, which write the game's data segment at a
+  frame: set lives, the stage or a position to get to bosses, deaths, menus and endings.
 - If it can't be reached at all, say so in its comment: `/* not reached by the tests */`.
 
-Waiting, and routines that never return
----------------------------------------
+A routine that waits for a key (`nocheck`) is checked by its screens (`rig -c -H`). Keep as much of
+its work as possible in routines the verifier can check.
 
-The rig and the client do their per-frame work in a callback the machine calls at every frame
-end (`eng_clock_on_frame`), wherever the program is; in the client the game runs on a stack of
-its own (`engine/fiber.c`) and that callback hands control back to the platform until the next
-frame. So a converted routine may run for as long as the original did: the setup screen, the
-stage select, even the whole main loop.
+### What the verifier compares
 
-- A busy-wait on something an interrupt changes (a key, a timer tick) becomes `while (...) idle();`.
-  `idle()` lets time pass until an interrupt has been taken and its handler has run.
-- `spend(n)` lets time pass and takes any interrupt that comes due, as the original would between
-  two instructions.
-- Exiting to DOS from C unwinds to the host with `longjmp` (`lift_on_exit`).
+At the routine's return (`eng_image_snap_diff` in `engine/image.c`), the original's machine
+against the C's:
 
-### Safe points (save states)
+- the eight registers `ax cx dx bx sp bp si di`, the segment registers and `ip`;
+- CF and ZF (with `-vf` also SF, OF and PF);
+- all of memory except the 4 KB below the stack pointer;
+- the EGA planes, latches and registers, the timer's divisors and port 61h, the PIC, the keyboard,
+  the video mode, DOS memory blocks, open files' positions, and whether the program has exited.
 
-A save state has to start the game's C again, and the C keeps its loops, so a run can only start
-again where its call chain is known: at a **safe point** (`game/resume.h`). Each game has a few,
-in the loops a player spends time in: the play loop's frame, the weapon menu, the pause and the
-stage select (`MM3_AT_*` in `game/mm3/main_loop.h`, `MM1_AT_*` in `game/mm1/menus.h`).
+Not time, nor the stack below `sp`. So a wrapper must leave even accidental registers (a loop
+counter, the last box compared), and memory must be exactly the original's, even variables
+nobody reads again.
 
-- In the loop, `game_safe_point(MM3_AT_PLAY);` where nothing lives in C locals. It costs nothing
-  and changes nothing (the rig has no listener; the client copies the machine there).
-- Each function on the chain from the game's main to that loop starts with
-  `if (game_resume.point == X) goto label;`, the label just before the loop (or the call that
-  leads to it); the function holding the loop clears the point with `game_resume_at(X)` at the
-  label. The main (`mm3_main`, `mm1_main`) is called with `game_resume.point` set to start again.
-- A local that lives across the safe point becomes a file static and goes into the game's
-  `saved` list (`GameVar`, e.g. `mm1_main_vars`: MM1's `played`), so the snapshot holds it.
-- A call inside `CHARGED` that a run can start again in is written `CHARGED_AT(label, wrapper,
-  call)`: the label is inside, after the charge, so a resume does not charge it twice.
-- `game_event(GAME_EV_STAGE)` where a stage starts (the quick restart's state is taken at the next
-  safe point).
+### Checking a change
 
-The checks for a new safe point: the defaults unchanged (`--shot`, `--wav`, `--state`), the
-verifier unchanged, and a save at a frame inside it loaded (`--save-at F file`, `--load file`)
-giving the same trace, picture and sound from F on as the run that was not interrupted.
+1. `make -C rig` with no warnings; `python3 tools/c_calls.py <game>` (and `--client`) the same as
+   before.
+2. `tools/verify.sh <game>`: 0 differ on every script.
+3. `rig -c -H` on every script: the same screen hashes as before (`tools/timing.py`, or
+   `tools/reference.py check`). `RIG_ASM=1`: 0 original instructions.
+4. `make -C platform` and the CMake build with no warnings; the program's `--shot`, `--wav` and
+   `--state` the same as the previous build's.
 
-### Tests of the view's edges (Widescreen "Wide")
+## Plain C
 
-Widescreen "Wide" (docs/ENGINE.md, Phase 5) widens the play area, so every test that decides by the
-view's left or right edge takes a hook: the view's extension each side, 0 for the original. The
-engine sets `game_view_extra` (`game/shared/view.h`; 0 in the rig); each game passes it on through
-its own function (`mm3_view_extra`, `mm1_view_extra`, in `game/<game>/wide.c`), which gives 0
-where Wide falls back (a stage whose tests are not all hooked, a boss room). The pattern:
-
-- The constant of the original's edge gets the extension added (or subtracted) where it is used:
-  `0x140` → `0x140 + mm1_view_extra()`; the shared sprite queue takes it through
-  `ShSpriteQueue.view_extra`. With 0 the expression is the original's, to the bit: keep the
-  original's arithmetic (unsigned, its wrap) and put the extension in that same expression, or
-  branch on it being 0 when the wider test needs other arithmetic (the queue's signed compare).
-- Only the plain function changes; the wrapper and the registers it leaves stay. The hook is not
-  a converted routine, so `tools/c_calls.py` and the timing do not see it; the verifier runs with
-  0, so it checks the same calls as before.
-- Add the test to the table in docs/ENGINE.md ("Phase 5: widescreen Wide": file, function, what it
-  decides) and, when a stage's last test is hooked, set its flag in the game's `wide.c` table.
-- A test that is not the view's (an enemy's reach, an AI distance) is listed too, as not hooked,
-  with why.
-
-The verifier can't check a routine that waits for a key: it runs the original with interrupts
-off, so the key never comes. Mark those `nocheck`, keep as much of their work as possible in
-separate routines that it can check, and check the rest by running with `-c` and looking at the
-screens.
-
-Plain C
--------
-
-The second pass turns the register-style C into plain C: functions with parameters and results,
-structs over the game's data, named constants. Each routine keeps its address and its `@lift`
-entry, so the verifier still checks it against the original, and the timing stays exactly as it
-was. Done so far: MM3's player (`game/mm3/player_move.c`, `player_weapons.c`, with `object.h` and
-`player.h`), its objects' shared routines (`pickups.c`: boxes, damage, items, breakable blocks),
-the platforms and the object loop (`platform_contact.c`), and the enemies, bosses, boss doors and
-enemy shots (`enemies.c`, `enemy_walkers.c`, `robot_masters.c`, `boss_door.c`, `enemy_shots.c`,
-with `enemy.h`), and its video drivers and sprite lists (`video_ega.c`, `video_cga_p1.c`,
-`video_cga_p2.c`, `cga_setup.c`, `video_tandy.c`, `sprite_list.c`, with `video.h`: an
-`Mm3VideoDriver` per driver, the screen state `Mm3Screen` and the lists `Mm3SpriteLists`), loading a
-level (`level_files.c`, `level_begin.c`, `disk_errors.c`, with `level_files.h`, see
-[MM3's level files](#mm3s-level-files)), and its main loop, menus, stage flow and system code
-(`main_loop.c`, `menus.c`, `stage_flow.c`, `system.c`, with `main_loop.h`, see
-[MM3's main loop](#mm3s-main-loop)); MM1's player, shots and tiles
-(`game/mm1/player_update.c`, `weapons.c`, `tile_collision.c`, `sprite_queue.c`, with `object.h`),
-its three video drivers (`vdrv_ega.c`, `vdrv_cga.c`, `vdrv_tandy.c`, `vdrv_common.c`, `vdrv.h`),
-its loaders, input and timer, screens and main loop (`asset_load.c`, `stage_files.c`, `files.h`,
-`input_timer.c`, `setup_text.c`, `death_and_victory.c`, `menus.c`, `main_loop.c`), see [MM1](#mm1)
-below; and its five stage overlays and what they share (`overlay_*.c`, with `overlay.h`), see
-[MM1's overlays](#mm1s-overlays).
-
-### A routine in two parts
+Each routine is in two parts:
 
 ```c
 /* move the object sideways by step: friction, conveyors and moving platforms first, ... */
@@ -215,415 +157,250 @@ Mm3Move obj_move_x(Mm3Obj *o, int16_t step)
     ...                                     /* plain C: no registers, no flags */
 }
 
+#if GAME_LIFT
 // @lift BBDD near plain=obj_move_x
 /* si = the object, cx = the move: cx = the move made, dh = damage, dl = the wall bit ... */
 void move_x(void)
 {
     Mm3Obj *o = obj_at(si);
-    ...
     Mm3Move r = obj_move_x(o, cx);
     cx = r.move; bx = r.speed; ...         /* the registers and flags the original leaves */
 }
+#endif
 ```
 
 - The **plain function** does the work. It takes what the routine reads as parameters (the object
-  as a pointer, not si) and returns what callers use. It calls other routines' plain functions
-  directly. It does not read or write registers or flags, except to call register code (below).
-- The **wrapper** is the `@lift` function. Its marker names the plain function: `plain=obj_move_x`.
-  It reads the inputs from the registers, calls the plain function, and leaves every register and
-  flag as the original does. Callers that are still register code (`call_asm`, the video drivers'
-  vectors, handler tables, interrupts) reach the routine through it, and the verifier checks it.
-- A plain function can be `static` when only its own file calls it; otherwise its name must be
-  unique across both games (one binary), and it goes in the header.
-- The register names are macros (`ax`, `al`, `dx`, `si`, `di`, `es`, ...). Never use them as names
-  of parameters, fields or variables: `int16_t dx` does not compile.
-
-### What the verifier compares
-
-At the routine's return (`eng_image_snap_diff` in `engine/image.c`), the original's machine against the C's:
-
-- all eight registers `ax cx dx bx sp bp si di`, the four segment registers and `ip`;
-- the flags CF and ZF (with `-vf`: CF, ZF, SF, OF and PF; never IF, DF, AF or TF);
-- all of memory (1 MB) except the 4 KB just below the stack pointer;
-- the EGA planes, latches and registers, the timer's divisors and port 61h, the PIC (mask,
-  in service, requests), the keyboard's state, the video mode, DOS memory blocks, the positions
-  of open files, and whether the program has exited.
-
-It does not compare time (`cpu.icount`), nor the stack below `sp`. So a wrapper must leave the
-registers the original leaves even by accident (a loop counter, the last box compared), and the
-plain code must leave memory exactly as the original does (also variables nobody reads again).
+  as a pointer, not si), returns what callers use, and calls other plain functions directly.
+- The **wrapper** is the `@lift` function, the rig's only. It reads the inputs from the registers,
+  calls the plain function and leaves every register and flag as the original does. Register code
+  (`call_asm`, driver tables, handler tables, interrupts) reaches the routine through it, and the
+  verifier checks it.
+- A plain function can be `static` when only its file calls it. Otherwise its name must be unique
+  across both games, and it goes in the header.
+- The register names are macros. Never use them as names: `int16_t dx` does not compile.
 
 ### Which wrappers are checked
 
-The verifier only sees a routine when the CPU reaches its address: through `call_asm`,
-`call_far`, a jump table or an interrupt, while no other check is running (during
-a check, nested routines run as C unchecked; once a routine has had its 100 checks, the routines
-it calls get checked). `RIG_VCOUNT=1 rig/rig ... -v` lists how many calls of each were checked.
-A routine that only plain C calls is never run as a wrapper, so its wrapper is never checked:
-write it to the routine's documented outputs (its comment) and don't spend effort on accidental
-ones. The routines that register code does reach must have exact wrappers. In MM3's player:
-sound_play, map_tile_at, move_x, move_y, set_anim, player_damage, player_update, fire_button,
-shots_update, enemy_touch and 8143 are reached; the others are not. In its objects: objects_run,
-item_run, hit_tile_locate, breakable_hit and the item placers are reached; drop_item, obj_take_damage
-and restart_camera are called as C functions by register-style C (the enemies, level_begin), so
-they are not checked on their own but must be exact all the same; the platform scans are not
-reached (move_x and move_y call them as plain code).
+The verifier sees a routine only when the machine reaches its address (through `call_asm`,
+`call_far`, a jump table or an interrupt) while no other check runs. A routine only plain C calls
+is never run as a wrapper, so its wrapper is never checked: write it to the routine's documented
+outputs. Wrappers that register code reaches must be exact.
 
 ### Writing an exact wrapper
 
-The plain function's registers are whatever the register code it called left (see below), so:
-
-- registers the original sets *before* its last call into register code, which that code keeps:
-  set them in the wrapper *before* calling the plain function (`move_x` sets ax and di as the
-  original has them when it calls the platform code; that code keeps them, or changes them);
-- registers the original sets after its last call into register code: set them after, from the
-  plain function's result or worked out again from memory (pure reads only, `fire_button`);
-- flags: the same helpers as before (`flags_cmp16(a, b)` and so on) on the same values;
-- a callee's leftovers: a helper that sets what the callee leaves (`sound_regs(n)`: what
-  sound_play leaves for sound n);
-- leftovers from the last turn of a loop: the wrapper runs the loop itself, calling a plain
-  function for one turn, and sets the registers after each turn (`shots_update`, `enemy_touch`);
-- results the wrapper needs that callers don't (which way the scan went, the speed before a
-  stop): put them in the result struct (`Mm3Move`), named for what they are.
+- Registers the original sets *before* its last call into register code, which that code keeps:
+  set them before calling the plain function.
+- Registers the original sets after: set them after, from the plain result, or worked out again
+  from memory with pure reads.
+- Flags: the helpers (`flags_cmp16(a, b)` and so on) on the same values.
+- A callee's leftovers: a helper that sets what the callee leaves (`sound_regs(n)`).
+- Leftovers of a loop's last turn: the wrapper runs the loop, one plain call per turn, and sets
+  the registers after each (`shots_update`, `enemy_touch`).
+- Results only the wrapper needs go in the result struct (`Mm3Move`), named for what they are.
 
 ### Calls
 
-- Where the original called a routine, call its plain function, by the same name everywhere
-  (also through helpers: `tile_at()` calls `map_index_at()`, the plain BABD). Where the original
-  worked the same thing out in place, do so too (an inline expression), not through the plain
-  function. `tools/c_calls.py` reads `plain=` and counts a call of the plain function from
-  anywhere but its own wrapper as a direct call of the routine, which is what the time table needs:
-  a routine charges the routines its C calls directly (see Time above).
-- Where the C called through `call_asm` (the callee charged its own time), call the plain
-  function inside `CHARGED(wrapper, call)`: `CHARGED(obj_set_box, obj_box_from_frame(s, s->anim));`.
-  It charges the callee's time as the rig does when `call_asm` reaches it, so `-c` runs the same;
-  `c_calls.py` does not count what is inside it. The verifier no longer checks that call on its
-  own (it is part of the caller's check).
-- Register code that is not plain yet: set its inputs right before `call_asm`, in a
-  small helper with parameters (`obj_draw(o, anim, mode)`, `vid_scroll(x, y)`). What it leaves in
-  the registers stays there, as in the original. If it needs a segment register (es = the map), the
-  wrapper sets it before calling the plain function, as the original does at the start.
-- Check that the direct calls did not change: `python3 tools/c_calls.py mm3` before and after
-  must list the same (a difference is harmless only where the original never makes that call,
-  as gen_costs.py weighs each by the original's count; to be sure, rerun gen_costs.py and see
-  that costs.txt does not change).
+- Where the original called a routine, call its plain function, by the same name everywhere.
+  Where the original worked the same thing out in place, do so too.
+- `tools/c_calls.py` follows `plain=`: a call of the plain function from anywhere but its own
+  wrapper counts as a direct call of the routine. So each wrapper needs its own plain function,
+  and a plain function shared by several routines (MM3's four item placers) has no `plain=` on
+  any of them.
+- Where the original's callee charged its own time (a call through the machine), call the plain
+  function inside `CHARGED(wrapper, call)`:
+  `CHARGED(obj_set_box, obj_box_from_frame(s, s->anim));`. `c_calls.py` does not count what is
+  inside it.
+- Code moved into `game/shared/` calls the games' routines through a function the game passes
+  (`ShTileFn`, a blit callback), named in the game's file, so `c_calls.py` (which reads only
+  `game/mm1` and `game/mm3`) still sees the call. Don't put such functions in a rules struct: its
+  initialiser would add calls. An untimed game must not call `spend(0)`, which still polls.
 
-### One source, two builds (P4.c)
+### One source, two builds
 
-The same `game/` source builds twice. The rig's build (`GAME_LIFT`, `rig/Makefile`) has the `@lift`
-wrappers, the calls through the machine (`call_asm`, `call_far`, the driver's and the overlay's tables)
-and the register leftovers, all of which its verifier checks call by call. The client's build has
-none of that: plain functions call plain functions. A game's header says `#define GAME_PLAIN`
-(`mm1.h`, `mm3.h`; `shared/shared.h` for the shared code): in the client the register names do not
-exist there (`game/x86.h`), so a use outside `#if GAME_LIFT` is a compile error. The files of the
-machine's interface say `#define GAME_MACHINE` before their first include and keep the registers in
-both builds: interrupt handlers, the program's entry and its exits, DOS and BIOS calls
-(`game/shared/machine.c`). MM1's overlays are plain too (see [MM1's overlays](#mm1s-overlays)).
+The same `game/` source builds twice. The rig (`GAME_LIFT`, `rig/Makefile`) has the wrappers,
+the calls through the machine and the register leftovers. The program has none of that. A game's
+header says `#define GAME_PLAIN`; there the register names don't exist outside `#if GAME_LIFT`, so
+using one is a compile error. Files of the machine's interface (interrupt handlers, the program's
+entry and exits, DOS and BIOS calls, `game/shared/machine.c`) say `#define GAME_MACHINE` before
+their first include and keep the registers in both builds.
 
-- A wrapper goes in `#if GAME_LIFT ... #endif` with its marker. Its record stays in both tables (the
-  client charges by it); its function is only the rig's. `tools/gen_lifted.py` refuses a wrapper
-  outside `#if GAME_LIFT` in a `GAME_PLAIN` game unless it is an `entry` (the machine enters it by
-  its address: the interrupt handlers, the program's start, a far jump's target) or a `machine`
-  routine (register code by nature, which the client calls directly); every wrapper of a
-  `GAME_MACHINE` file outside `#if GAME_LIFT` counts as `machine`. The client's table has functions
-  only for the entries.
-- A leftover only the verifier reads: `REGS(dx = 0)` (the rig's statement, nothing in the client).
-  Helpers that only set registers (`*_regs`) go in `#if GAME_LIFT`.
-- A call the rig makes through the machine (for the verifier to check it there) and the client
-  as plain C, charged the same: `VIA(call_asm(A_UPDATE_SHOTS), update_shots, mm1_shots_frame());`.
-  Where the rig calls the wrapper directly (to leave the registers) and the client the plain
-  function: `m = VIA_REGS(obj_move_x_regs, obj_move_x)(o, step);`. Where the routine is found by
-  its address (a table): `CHARGED_BY(lift_at(seg, off), call)`.
+- A wrapper goes in `#if GAME_LIFT ... #endif`. Its record stays in both tables (the program
+  charges by it). `tools/gen_lifted.py` refuses a wrapper outside `#if GAME_LIFT` in a
+  `GAME_PLAIN` game unless it is an `entry` (the machine enters it by address: interrupt
+  handlers, the start, a far jump's target) or `machine` (register code by nature).
+- A leftover only the verifier reads: `REGS(dx = 0)`. Helpers that only set registers (`*_regs`)
+  go in `#if GAME_LIFT`.
+- A call the rig makes through the machine and the program as plain C, charged the same:
+  `VIA(call_asm(A_UPDATE_SHOTS), update_shots, mm1_shots_frame());`. The rig calls the wrapper,
+  the program the plain function: `m = VIA_REGS(obj_move_x_regs, obj_move_x)(o, step);`. Found by
+  address: `CHARGED_BY(lift_at(seg, off), call)`.
 - The video driver: `DRV(slot, op)` calls the driver's operation (`Mm3VideoDriver`,
-  `Mm1VideoDriver`) charged as the routine the game's table has at the slot; `DRV_ARG` also gives
-  the engine's view of the game what the original has in di (`lift_enter_arg`: a frame, a column);
-  `DRV_GET` keeps the result. The rig's side stays `call_asm(V16(drv_...))` with the registers.
-- Where plain code read a register another routine left, that is a result: return it
-  (`spr_queue`'s cx is `queued_cx(q)`; MM1's title leaves the page shown, or the joystick's
-  buttons, in al for the first `played`: `mm1_wait_for_space()` returns them). Where a leftover
-  carries through several routines before it reaches the game's memory (MM1's overlays: the boss's
-  place at a stage's end is what the last game routine left in ah and bx), it is a value the plain
-  code carries (`OvlLeft`), computed from the plain results (`mm1_collide_bx`, `leftovers.c`).
-- Dispatch by address becomes a table of functions: MM3's object handlers (`mm3_*_handlers` in each
-  file, run by `mm3_handler_run` inside `CHARGED_BY`), MM1's overlay routines (`ovl_*_routines` at
-  the end of each overlay, typed: `.event`, `.end`, `.restart` and the entries).
-- Check: the client builds with no warning; `python3 tools/c_calls.py GAME --client` lists the same
-  as without (a table or a driver named outside the charged call adds every routine it reaches:
-  look the function up inside the call, as `mm1_video_init(which)` does); the rig's verifier
-  still reports 0 differ; the client's shots, WAVs and state traces equal the previous client's.
+  `Mm1VideoDriver`), charged as the routine the game's table has at that slot. `DRV_ARG` also
+  gives the engine what the original has in di; `DRV_GET` keeps the result.
+- A register another routine left that plain code reads is a result: return it
+  (`mm1_wait_for_space()` returns the buttons). Where a leftover carries through several routines
+  before it reaches memory, it is a value the plain code carries (MM1's `OvlLeft`, below).
+- Dispatch by address becomes a table of functions: MM3's object handlers (`mm3_*_handlers`, run
+  by `mm3_handler_run`), MM1's overlay routines (`ovl_*_routines`).
 
 ### Data
 
-- Structs laid out byte for byte as the game keeps them, over the emulated memory: declare them
-  with `GAME_VIEW` (x86.h: packed, may_alias), assert their size, and get a pointer from the
-  data segment offset: `Mm3Obj *o = obj_at(si)`, back with `obj_off(o)`. Fields that are signed
-  in the game are `int16_t`/`int8_t` (speeds); positions stay `uint16_t` (the game compares them
-  unsigned). The host is little-endian, as the register macros already assume.
-- Single variables: named macros as before, `VS16`/`VS8` (x86.h) for signed ones
-  (`#define move_dx VS16(0x5394)`); tables as function-like macros (`walk_anim(i)`).
-- Other segments: a view from the segment (`mm3_map()`: the map's tables and cells, from
-  `map_seg()`), not from `es`.
-- Constants: `#define` or `enum` with names for bits (`STATE_LADDER`, `TILE_FLOOR`), frames
-  (`ANIM_JUMP`), sounds (`SOUND_HURT`). Raw `V8(0x1234)` and offsets into objects go.
-- MM3's `object.h` is the one object struct, with the object list, the flag bits and the plain
-  functions of the shared object routines. `level_objects.h` includes it and keeps,
-  for the files not converted yet (level loading), their register-era accessors
-  (`obj_flags(si)`, `OB16(di, O_VX)`), now defined as offsets into `Mm3Obj` (`offsetof`), with
-  the same unsigned types as before: a converted routine uses `obj_at(si)->field` instead, minding
-  that speeds are signed there.
-- MM3's enemies (`enemy.h`) are object handlers, so every wrapper is checked, and what a handler
-  leaves in the registers comes from whatever it called last, often a routine many steps back
-  (a box test in enemy_touch that did not run leaves the registers of the move before it). So
-  their plain functions make each call through a step in `enemy.h` that does the callee's work
-  and also leaves the registers the original's call leaves (the callee's `_regs` form:
-  `obj_move_x_regs`, `touch_player_regs`, `obj_hit_regs`, the spawners'), and where the
-  handler's own code leaves a register that can reach the return, they set it, marked
-  `(as the original leaves it)`. They return how they ended (`ENDED(cf, zf)`, or `ENDED_BY_STEP`:
-  the flags of the last step), and the wrapper (`ENEMY_RUN`) keeps cx and di and sets those flags.
-- The time table counts what `c_calls.py` reads, and it reads same-named helpers of different
-  files as one. Before this pass that made it count calls of spr_queue, obj_set_box and
-  obj_take_damage for walkers that make them through call_asm (charged twice in `-c`). The walkers'
-  plain functions share the name `walker_frame` across `enemies.c` and `enemy_walkers.c` so that
-  `c_calls.py` and costs.txt stay as they were and `-c` runs as before; fixing that is a change of
-  the timing, for its own commit (regenerate costs.txt and compare with `tools/timing.py`).
-- MM3's video drivers are reached through the table at 5E09, so every wrapper there is checked
-  and must leave all registers as the original. Where a driver's loop calls a shared routine
-  through registers (the animated tiles: `ega_anim_tile`), the plain loop sets the registers the
-  original's loop holds before each call (`video_anim_view`), and the wrappers rebuild what the
-  last call left (`video_anim_regs`, `video_scroll_regs`). The sprite lists call the driver
-  through the table too (`call_asm(drv_entry(DRV_DRAW_SPRITE))`), as the original does, so a
-  test that points the table elsewhere (the Tandy tests) still draws through it.
-- A routine whose plain function is shared by several routines (MM3's four item placers) has no
-  `plain=` marker on any of them: `c_calls.py` would count each call of the plain function as a
-  call of the one marked.
-- `c_calls.py` reads only `game/mm1` and `game/mm3`. When code moves into `game/shared/` and it
-  calls a converted routine (a driver's scroll drawing its tiles, the sprite draw calling its blit),
-  it calls it through a function the game's own body passes (`ShTileFn`, the blit callback), naming
-  the game's plain function there, with a small adapter where the order of the arguments differs.
-  The call then stays in the game's file, where `c_calls.py` sees it, and the call table and
-  costs.txt stay as they were. Do not put such functions in the rules struct: its initialiser
-  would add calls from wherever it is. Spends stay where and as split as the original's were (MM3
-  spends the scroll's tile crossings on their own; its Tandy routines spend nothing): a flag in the
-  rules struct says which, and an untimed game must not call `spend(0)`, which still polls.
+- Structs over the emulated memory, laid out byte for byte: declare them with `GAME_VIEW` (packed,
+  may_alias), assert their size, get a pointer from the offset: `Mm3Obj *o = obj_at(si)`, back
+  with `obj_off(o)`. Signed fields are `int16_t`/`int8_t` (speeds); positions stay `uint16_t`.
+- Single variables as named macros, `VS16`/`VS8` for signed ones; tables as function-like macros.
+- Other segments through a view from the segment (`mm3_map()`), not from `es`.
+- Constants as `#define` or `enum`: bits (`STATE_LADDER`), frames (`ANIM_JUMP`), sounds
+  (`SOUND_HURT`).
+- Put each `GAME_VIEW` struct between `GAME_VIEW_BEGIN` and `GAME_VIEW_END`, or MSVC won't pack
+  it. `tools/check_views.py` checks that.
 
-### MM3's level files
+### Safe points (save states)
 
-`level_files.c` (the file buffer, LZW, the loaders), `level_begin.c` (the start of a level, the
-talking-face text) and `disk_errors.c` (the file reader, the disk prompt, int 24h, the fatal
-screen), with `level_files.h`: the LZW state (`Mm3Lzw` at B1E3) and its table (`Mm3LzwTable` in
-lzw_out_seg), the image head (`Mm3ImageHead`) and the frame as the sprite loader fills it
-(`Mm3FrameLoad`). `lzw_byte()`, `lzw_word()`, `lzw_unpack_to(seg, off, n)` are the decoder; the
-flags the original's last step leaves go to `lzw_flags`, for the wrappers.
+A save state starts the game's C again, and the C keeps its loops, so a run can only start again
+where its call chain is known: a **safe point** (`game/resume.h`). Each game has a few, in the
+loops a player spends time in: the play loop's frame, the weapon menu, the pause and the stage
+select (`MM3_AT_*` in `game/mm3/main_loop.h`, `MM1_AT_*` in `game/mm1/menus.h`).
 
-- **The fatal path.** The byte readers and the file reader stop at the fatal-error screen, which
-  never comes back. Their plain functions call `level_file_fatal(why)`, which sets file_error and
-  runs B044 through `call_asm` (it resets the stack and leaves for DOS, unwinding the C with
-  `lift_on_exit`); the loaders call the file routines inside `CHARGED`, as they did through
-  `call_asm` before, so `c_calls.py` and the time are unchanged.
-- **Driver calls in loops.** The loaders hand each row, image and tile to the video driver
-  (register code that keeps, or moves on, some registers: the tile loaders' di is the driver's
-  place). Right before each call the plain function sets the registers the original has there
-  (`unpacked_regs`: what lzw_unpack leaves; cx = the count left; si = the frame), so the wrapper
-  only sets what the original sets after the last call.
-- **Leftovers of the map scans.** objects_from_map and tile_anims_from_map (the breakable
-  blocks) return a `Mm3KindScan`: how many tile kinds read a value, the last value, the last
-  object placed. `objects_regs` and `breakables_regs` give the registers from it; tiles_load and
-  map_load end with them.
-- The DOS and BIOS calls stay register code in small helpers (`dos_open`, `dos_read`,
-  `bios_putc`); the int 24h handler and the fatal screen (B044) stay exact register routines.
+- In the loop, `game_safe_point(MM3_AT_PLAY);` where nothing lives in C locals. It changes
+  nothing in the rig.
+- Each function on the chain from the main to that loop starts with
+  `if (game_resume.point == X) goto label;`. The function holding the loop clears the point with
+  `game_resume_at(X)` at the label.
+- A local that lives across the safe point becomes a file static in the game's `saved` list
+  (`GameVar`, e.g. MM1's `played`).
+- A `CHARGED` call a run can start again in is `CHARGED_AT(label, wrapper, call)`, so a resume
+  doesn't charge it twice.
+- `game_event(GAME_EV_STAGE)` where a stage starts (for quick restart).
 
-### MM3's main loop
+Check a new safe point: defaults unchanged (`--shot`, `--wav`, `--state`), the verifier unchanged,
+and a save inside it loaded (`--save-at F file`, `--load file`) gives the same trace, picture and
+sound from F on.
 
-The main loop (`mm3_main`), the menus and the screens that wait for keys are `nocheck`: the
-verifier can't run their waits, so they are checked by their screens (`rig -c -H`). Their plain
-functions (`setup_choose`, `stage_choose`, `weapon_menu_run`, `quit_asked`) return what the
-wrappers give the original's callers in registers, and the main loop calls them directly. The
-game's routines they run (objects_run, frame_end, player_update, player_dying, joy_poll, the
-loaders, level_begin...) stay `call_asm` (named in `main_loop.h`): a nocheck routine's calls are
-where the verifier checks those routines on their own, some only there, so CHARGED or a plain
-call would leave them unchecked. The stage flow's routines (player_dying, boss_beaten,
-stage_start, setup_draw) are checked: their plain functions return how the frame ended
-(`DYING_*`, `BEATEN_*`) and their last calls are register code whose registers reach the
-return, so the wrappers add only the results and the flags of the original's last test. Their
-sounds are `sound_start` plus `sound_regs` (sound_play called as C). The keyboard and timer
-handlers are reached through the interrupt vectors: they keep every register, and their work
-on the game's variables is in plain functions (`sys_key`, `sys_tick`); the joystick read keeps
-its `spend()` calls where the original's instructions were.
+### Tests of the view's edges (Wide)
 
-### MM1
+Widescreen "Wide" ([ENGINE.md](ENGINE.md), "Widescreen \"Wide\"") widens the play area, so every
+test that decides by the view's left or right edge takes the view's extension each side, 0 for the
+original. The engine sets `game_view_extra` (`game/shared/view.h`); each game reads it through
+`mm1_view_extra()` / `mm3_view_extra()` (`game/<game>/wide.c`), which give 0 where Wide falls back.
 
-MM1 keeps its data in several segments, so its views take a segment where MM3's take an offset:
+- Add the extension where the edge's constant is used: `0x140` → `0x140 + mm1_view_extra()`. With
+  0 the expression must be the original's to the bit: keep its arithmetic (unsigned, its wrap),
+  or branch on 0 when the wider test needs other arithmetic.
+- Only the plain function changes. The hook is not a converted routine, so `c_calls.py` and the
+  timing don't see it, and the verifier runs with 0.
+- Add the test to the table in ENGINE.md. A test that is not about the view (an AI distance) is
+  listed too, as not hooked, with why.
 
-- **0FFA, the code segment** (`SEG_CODE0`, `game_dseg`): the variables, the player and his shots
-  and explosion pieces (`Mm1Obj`, 1Ch bytes: `mm1_player()`, `mm1_shot(i)`, `mm1_blast(i)`), the
-  player's frames (`Mm1Frame`, 12h bytes, at `FR_STAND`...) and the sprite queue
-  (`Mm1SpriteQueue`: `mm1_sprq()`). `V8`/`V16` read this segment.
+## MM3 notes
+
+- **Enemies** (`enemy.h`) are object handlers, so every wrapper is checked, and what a handler
+  leaves in the registers comes from whatever it called last. Their plain functions make each
+  call through a step that also leaves the callee's registers (`obj_move_x_regs`,
+  `touch_player_regs`, ...), and set registers their own code leaves, marked
+  `(as the original leaves it)`. They return how they ended (`ENDED(cf, zf)`, `ENDED_BY_STEP`);
+  the wrapper (`ENEMY_RUN`) sets the flags.
+- The walkers' plain functions share the name `walker_frame` in `enemies.c` and
+  `enemy_walkers.c`, so `c_calls.py` and `costs.txt` stay as they were. Fixing that is a timing
+  change, for its own commit.
+- **Video drivers** are reached through the table at 5E09, so every wrapper is checked. Where a
+  driver's loop calls a shared routine through registers (`ega_anim_tile`), the plain loop sets
+  them before each call and the wrapper rebuilds what the last call left (`video_anim_regs`).
+- **Level files** (`level_files.c`, `level_begin.c`, `disk_errors.c`, `level_files.h`): the LZW
+  decoder is `lzw_byte()`, `lzw_word()`, `lzw_unpack_to()`. The fatal path calls
+  `level_file_fatal(why)`, which runs the fatal screen and unwinds with `lift_on_exit`. Before each
+  driver call in a loader the registers are set as the original has them (`unpacked_regs`). DOS
+  and BIOS calls are small register helpers (`dos_open`, `dos_read`).
+- **Main loop and menus** (`mm3_main`, `menus.c`) are `nocheck`. Their plain functions
+  (`setup_choose`, `stage_choose`, `weapon_menu_run`, `quit_asked`) return results. The game's
+  routines they run stay `call_asm` in the rig, since that is where the verifier checks them. The
+  stage flow (`player_dying`, `boss_beaten`, `stage_start`) is checked and returns how the frame
+  ended (`DYING_*`, `BEATEN_*`). The keyboard and timer handlers keep every register; their work is
+  in `sys_key` and `sys_tick`.
+
+## MM1 notes
+
+MM1 keeps its data in several segments, so its views take a segment:
+
+- **0FFA, the code segment** (`SEG_CODE0`, `game_dseg`): the variables, the player, shots and
+  explosion pieces (`Mm1Obj`, 1Ch bytes: `mm1_player()`, `mm1_shot(i)`), the player's frames
+  (`Mm1Frame`) and the sprite queue (`mm1_sprq()`). `V8`/`V16` read this segment.
 - **0000, the data segment** (`SEG_DATA0`): the row table, the screen and camera (`Mm1Screen` at
-  87F0: `mm1_screen()`, two `Mm1Page`s), the tile tables (`Mm1Tiles` at 89F4: kind, flags,
-  damage, attributes) and the map (8DF4, `map_cell(i)`).
-- **2FB0, the overlay**, and its objects: an overlay's enemies are `Mm1Obj`s in its own segment,
-  and each object's frames (`Mm1Frame`) are in the segment of the object. So the plain functions
-  that move, draw or collide an object take the segment and the object:
-  `mm1_obj_move_x(seg, o, step)`, `mm1_sprite_queue(seg, o, frame, mode)`; `mm1_obj(seg, off)` gives
-  the pointer, `mm1_obj_frame(seg, o)` its frame; see [MM1's overlays](#mm1s-overlays).
+  87F0), the tile tables (`Mm1Tiles` at 89F4) and the map (8DF4, `map_cell(i)`).
+- **2FB0, the overlay**: an overlay's enemies are `Mm1Obj`s in its own segment, with their frames
+  there too. So functions that move, draw or collide an object take the segment and the object:
+  `mm1_obj_move_x(seg, o, step)`, `mm1_sprite_queue(seg, o, frame, mode)`.
 
-The player's routines return small result structs that carry what callers use and what the
-wrapper needs to leave the original's registers (`Mm1Move`, `Mm1Queued`, `Mm1BlockHit`, `Mm1Fire`,
-`Mm1Touch`). For each one a `*_regs` helper sets those registers (`mm1_move_x_regs`,
-`mm1_queue_regs`, `mm1_sound_regs`, ...). Where register code (the overlay's STAGE_BREAK, the
-driver's map tile, bar and scroll vectors) runs in the middle, the registers set before it are
-what that code sees and may keep: the CGA and Tandy drivers keep more than the EGA one, so
-`update_player` sets them (`moves_regs`, `drawn_regs`) before calling the driver, and
-`-n 10000000` (every call checked) shows the ones the 100-call default misses.
-
-All of MM1's wrappers so far are exact: the stage overlays call move_x 388A, move_y 39A1,
-queue_sprite 34DB, play_sound 3747 and collide_with_player 44B5 through far pointers, and the
-main loop and the screens call the others through `call_asm`. update_shots 4217 and
-collide_with_player run their loops in the wrapper, one plain call per turn, for the last turn's
-registers.
-
-MM1's video drivers (`vdrv.h`) are an `Mm1VideoDriver` each (`mm1_vdrv_ega`, `mm1_vdrv_cga`,
-`mm1_vdrv_tandy`): a plain function per operation (init, load a picture row, a sprite, a tile and
-its mask, draw a map tile, scroll, an energy bar, a sprite, show the frame, the animated tiles,
-a tile and a bar straight onto the screen, redraw, clear, present, free), over the `Mm1Screen`,
-with named ports and registers (`EGA_GC`, `GC_BIT_MASK`, ...). The game reaches every routine
-through its table at 137C (`drv_*`, filled in by the init from the driver's `entries`), so all
-the wrappers are exact. Inside a driver the plain functions call each other (scroll and redraw
-draw their tiles with the plain tile draw); the animated tiles (`vdrv_anim_view`) still draw
-through the table as the original's common routine 1901 does, which keeps the tile draws checked.
-Where the original leaves registers that depend on the data (the last byte a loop wrote, what
-rotating through the carry left in a register, the last animated tile's leftovers), the wrapper
-works them out again afterwards from memory with pure reads (`vdrv_anim_regs`, the `*_regs`
-helpers), or by redoing the rotates on the unchanged input. Two plain functions keep a register's
-effect in a parameter, because the original's result in memory depends on it: the Tandy tile
-loader rotates the incoming al through file_buf (`tandy_tile_load_spill`), and the CGA sprite
-draw reports `over` (the right edge test), whose high byte an unmasked blit leaves in ah.
-The timed routines keep their `spend()` calls in the same places relative to the writes, so
-`rig -c -H` gives the same screens frame by frame.
-
-MM1's loaders, screens and main loop (`files.h`, `menus.h`): the loaders' plain functions take
-the file name, the segments and the room as parameters and return the error letter
-(`mm1_load_picture`, `mm1_load_sprites`, `mm1_load_stage`, ...); DOS and the BIOS are register
-code, called through small helpers (`mm1_dos_open`, `mm1_dos_read`, ...) that set their inputs
-as the original does. The driver's loaders that take each row, sprite and tile (through the
-table) keep registers, so before each one the registers are the original's: what unpacking
-leaves (`mm1_read_packed` sets them, as its wrapper does) and the loop's place in di. The
-overlay's start position reads ax (1 from load_stage, the refill flag from player_death). The
-screens that wait for keys (setup, stage select, weapon menu, the main loop) are `nocheck`; their
-work is plain C with results (`mm1_setup_run` returns the vid_flags chosen, `mm1_stage_choose`
-whether to stop), and the main loop calls them directly. The routines that the verifier sees only
-from there (the player's frame, the shots, the death and the boss's end, the loaders, the
-joystick, the setup screen's text, finish_frame, draw_queued_sprites, keyboard and timer
-installs) are still called through their address, in helpers with parameters (`mm1_call_load_sprites`,
-`mm1_call_cf`), so that `-v` keeps checking each of those calls; the video driver too, through the
-game's table (`mm1_vid_screen_tile`, ...). Inside checked routines (the death, the boss's end, the
-loaders) the converted routines are called as plain C (or `CHARGED` where the original C used
-`call_asm`), and the `*_regs` helpers set what the original's callee leaves before the next
-register code. The keyboard and timer interrupt handlers stay exact routines: they are reached
-through the interrupt vectors.
+- The player's routines return small structs (`Mm1Move`, `Mm1Queued`, `Mm1Fire`, `Mm1Touch`), with a
+  `*_regs` helper each for the wrapper. The CGA and Tandy drivers keep more registers than EGA's,
+  so `update_player` sets them before calling the driver; `-n 10000000` shows the ones the
+  100-call default misses.
+- **Video drivers** (`vdrv.h`): an `Mm1VideoDriver` each, a plain function per operation, reached
+  through the table at 137C, so all wrappers are exact. Where the original leaves data-dependent
+  registers, the wrapper works them out again from memory. The timed routines keep their
+  `spend()` calls where the original's instructions were.
+- **Loaders, screens and the main loop** (`files.h`, `menus.h`): loaders take the file name,
+  segments and room and return the error letter (`mm1_load_picture`, ...). The screens that wait
+  for keys are `nocheck` and return results (`mm1_setup_run`, `mm1_stage_choose`). Routines the
+  verifier only sees from there are still called by address in the rig (`mm1_call_load_sprites`,
+  `mm1_call_cf`), so `-v` keeps checking them.
 
 ### MM1's overlays
 
 The five stage overlays (`overlay_<name>.c`, `// @lift 2FB0:xxxx far overlay=NAME`) and what they
-share (`overlay_common.c`, `overlay_enemies.c`, `overlay.h`) are plain C in both builds, with no
-register file in the client; `overlay_secur.c` is the smallest example.
+share (`overlay_common.c`, `overlay_enemies.c`, `overlay.h`). `overlay_secur.c` is the smallest
+example.
 
-**Why the overlays are different.** The game calls an overlay's five entries far (start position,
-can break, touch, the screen transition at STAGE_SCROLL, enemies), and the verifier checks them
-(`RIG_VCOUNT=1`: `*_enemies`, `*_touch`, `*_start_position`, the gate events). Everything else
-in an overlay is only reached from its own C, so no other wrapper is checked. But an entry's
-registers at its return are whatever the original's last enemy left there: the last game call
-of the last object that did anything, or a register its own code set after it, through every
-loop. So in the rig the registers are left as the original leaves them *as it goes* (`REGS`
-lines), not worked out in the wrapper afterwards; and where such a leftover reaches the game's
-memory or a decision, the plain code carries it as a value, in both builds.
+**Why they are different.** The game calls an overlay's five entries far (start position, can
+break, touch, the screen transition, enemies), and the verifier checks those. Nothing else in an
+overlay is reached except from its own C. But an entry's registers at its return are whatever the
+original's last enemy left there. So in the rig the registers are set as the original leaves them
+*as it goes* (`REGS` lines), and where such a leftover reaches memory or a decision, the plain
+code carries it as a value, in both builds.
 
-**The routines.** Each is a `static` plain function with parameters and results. The rig's `@lift`
-wrappers are at the end of the file in `#if GAME_LIFT`, each `plain=` its function, and call it
-through a rig-only helper that reads the registers the game gives and sets what the game reads
-back (`ovl_event_regs`, `ovl_end_regs`, `ovl_touch_regs`, `ovl_start_regs`, `ovl_restart_regs`,
-`ovl_break_regs`, `ovl_enemies_regs`: `overlay_common.c`). Each file ends with the routines the
-game and the overlay reach by their offset, typed (`ovl_secur_routines[]`:
-`{ .off = 0x0721, .enemies = secur_frame }`, ending in `{ .off = 0 }`): the five entries
-(`.start`, `.can_break`, `.touch`, `.enemies`, and the transition the game runs, an `.event`),
-the doors' events and the transition that does nothing (`.event`), the events' ends the overlay
-keeps in EVENT_END (`.end`) and the restarts after a death in RESTART (`.restart`).
+**The routines.** Each is a `static` plain function. The rig's wrappers are at the end of the file
+in `#if GAME_LIFT`, calling through rig-only helpers (`ovl_event_regs`, `ovl_end_regs`,
+`ovl_touch_regs`, ...). Each file ends with the routines the game and the overlay reach by offset,
+typed:
+
+```c
+{ .off = 0x0721, .enemies = secur_frame }, ..., { .off = 0 }
+```
+
+with `.start`, `.can_break`, `.touch`, `.enemies`, `.event`, `.end` and `.restart`.
 `ovl_run_event(off, t, cam)`, `ovl_run_end(off, t)` and `ovl_run_restart(off)` run one by its
-offset as the original's `call [var]` does, charged by its record (`lift_call_by`); the game's
-entries (`mm1_stage_start`, `mm1_stage_can_break`, `mm1_stage_touch`, `mm1_stage_scroll`,
-`mm1_stage_enemies`) call far through the game's table in the rig and the typed function in the
-client, `CHARGED_BY` its record.
+offset, as the original's `call [var]` does. The game's entries (`mm1_stage_start`,
+`mm1_stage_touch`, `mm1_stage_enemies`, ...) call the typed function in the program,
+`CHARGED_BY` its record.
 
-**What carries between routines**, and how it is modelled:
+**What carries between routines:**
 
-- **An event's answer** (`OvlEventFn`: `void fn(Mm1Transition *t, const OvlCamera *cam)`). The
-  game reads al (the state: 0 over, 1 the stage is over, 80h it waits, C0h the player is walked
-  too), and with 80h ah (a tile), bx, cx (the scroll) and di, dx (the tile's column and row; on a
-  touch with TOUCH_BLOWS_UP, cx:dx the thing that blows up). `t` holds what the event is given
-  (on a touch: the state, `right` the event itself, `row` the door; as the transition: the
-  camera's registers, also in `cam`) and each event changes what it sets: `ovl_answer(t, state)`,
-  `ovl_answer_wait`, `ovl_answer_tile`, `ovl_answer_walk`, `ovl_gate_step(g, t)`. An event's end
-  (`OvlEndFn`: `void fn(Mm1Transition *t)`) runs inside the next event's first step, and what it
-  leaves in ax is that step's answer: `ovl_answer(t, 0x9E9C)` (SONIC's ends), `t->state = 1`.
-  `ovl_touched(doors, state, door)` runs the door's event and returns `Mm1Touched`.
-- **The entries' answers**: `OvlStart` (column, row), `int` (can break), `Mm1Touched`, and
-  `OvlFrame` from the enemies (over, and x, y, which the game keeps as the boss's place). The
-  bosses return `OvlFrame` too (`ovl_sonicman`...: beaten in their own stage, where they were).
-- **What the original has in ah and bx** as an enemies' frame goes on (`OvlLeft ovl_left`). It
-  reaches the game at SECUR's and Wily's end (the boss's place: x = ah with al = 1, y = bx) and in
-  DYNA's rocks and jets (they collide as kind `ah ^ C0h`: the original's `xor ah, C0h` where a
-  `mov` was meant). The helpers keep it from the game routines' plain results (`leftovers.c`:
-  `mm1_queue_ax`, `mm1_move_x_ah`, `mm1_collide_bx`, `mm1_sound_ah`...), the overlay's own code with
-  `ovl_leaves_ax`, `ovl_leaves_ah`, `ovl_leaves_bx` where it leaves something there (marked
-  "(as the original leaves it)"), and `mm1_stage_enemies` starts it as the game calls the entry.
-  The video driver's bar and tile leave registers too (each card its own); they are not modelled,
-  as nothing reads `ovl_left` after one before a helper sets it again.
-- **Flags kept in a register**: a `pushf` right after queue_sprite is `ovl_queue_pushf(q)`
-  (`mm1_queue_flags`), which DYNA's rocks keep in ax (so in ah: their kind) and drips and VOLT's
-  walkers and sparks in bx.
-- Everything else the original leaves (si = the object, es after `les`, cx and dx of its own
-  arithmetic, the flags) only reaches the rig's checked entries: `REGS(...)` lines, nothing in the
-  client.
+- **An event's answer** (`void fn(Mm1Transition *t, const OvlCamera *cam)`): the state (0 over,
+  1 stage over, 80h wait, C0h walk the player too), with 80h a tile and its place. Set with
+  `ovl_answer(t, state)`, `ovl_answer_wait`, `ovl_answer_tile`, `ovl_answer_walk`,
+  `ovl_gate_step(g, t)`. An event's end (`void fn(Mm1Transition *t)`) runs inside the next event's
+  first step.
+- **The entries' answers**: `OvlStart`, an `int` (can break), `Mm1Touched`, and `OvlFrame` from
+  the enemies (over, and the boss's place).
+- **What the original has in ah and bx** during the enemies' frame (`OvlLeft ovl_left`). It
+  reaches the game at SECUR's and Wily's end (the boss's place) and in DYNA's rocks and jets (they
+  collide as kind `ah ^ C0h`: the original's `xor` where a `mov` was meant). It is kept from the
+  game routines' plain results (`leftovers.c`: `mm1_queue_ax`, `mm1_collide_bx`, ...) and the
+  overlay's own code (`ovl_leaves_ax`, `ovl_leaves_ah`, `ovl_leaves_bx`).
+- **Flags kept in a register**: a `pushf` after queue_sprite is `ovl_queue_pushf(q)`.
+- Everything else the original leaves only reaches the rig's checked entries: `REGS(...)` lines.
 
-**The game's routines** are called through helpers (`overlay.h`) that call the plain function,
-leave the registers its wrapper leaves (the rig) and keep `ovl_left`: `ovl_queue(o, frame, mode)`
-(queue_sprite), `ovl_move_x(o, step)`, `ovl_move_y(o, across, step, pull)`, `ovl_sound(n)` and
-`ovl_sound_keep_ax(n)` (the original's `push ax ... pop ax`), `ovl_collide_obj(o, kind)`
-(collide_with_player: `OvlHit`, the hits and the weapon `.arm`), `ovl_draw_bar` and
-`ovl_draw_tile` (the driver: `DRV` calls in the client). They return the plain results
-(`Mm1Queued`, `Mm1Move`): `o->x += ovl_move_x(o, step).move`. An object routine starts with
-`OvlSaved s = ovl_enter();` (push ds, di; ds = cs through ax) and ends with
-`ovl_loop_end(first, last)` and `ovl_leave(s)`; loops run over the objects:
-`for (Mm1Obj *o = ovl_obj(FIRST); o <= ovl_obj(LAST); o++)`. The shared routines (`ovl_hoppers`,
-`ovl_swingers`, `ovl_sonicman`, `ovl_update_items`, `ovl_flash_tiles`, `ovl_breaks`,
-`ovl_touched`, `ovl_gate_step`...) take their overlay's addresses as parameters (`OvlDrops`,
-`OvlCarrier`, `Gate`, ...).
+**The game's routines** are called through helpers in `overlay.h` that call the plain function,
+leave the wrapper's registers (rig) and keep `ovl_left`: `ovl_queue`, `ovl_move_x`, `ovl_move_y`,
+`ovl_sound`, `ovl_collide_obj`, `ovl_draw_bar`, `ovl_draw_tile`. An object routine starts with
+`OvlSaved s = ovl_enter();` and ends with `ovl_loop_end(first, last)` and `ovl_leave(s)`. Loops
+run `for (Mm1Obj *o = ovl_obj(FIRST); o <= ovl_obj(LAST); o++)`.
 
-**Leftovers of the overlay's own code**: find them in the ASM (`decomp/mm1/overlays/<NAME>.ASM`):
-after an object's turn, what can reach the end if every later object is inactive (the routine's
-`continue`s). A register that only the rig's entry reads is a `REGS` line; ah or bx, `ovl_leaves_*`.
-collide_with_player sets every register but bp, so whatever came before it is dead.
+**Finding leftovers**: in `decomp/mm1/overlays/<NAME>.ASM`, after an object's turn, what can reach
+the end if every later object is inactive. collide_with_player sets every register but bp, so
+what came before it is dead.
 
-**Keep the direct calls**: `tools/c_calls.py mm1` (and `--client`) must print the same. It follows
-`plain=`: a call of the plain function counts as a call of the routine, so each wrapper needs its
-own plain function (two ends that do the same are two functions calling a third), and a restart
-that ran an event as register code calls the event's function (with a `Mm1Transition` of its
-own). A plain function only its wrapper would call does not exist: the wrapper calls the shared
-helper itself, without `plain=` (`dyna_drop_item` calls `ovl_drop`). The lookup by offset is a
-pointer to a compound literal, which `c_calls.py` does not read as a table (else every routine
-would reach every other).
+**Save states**: the overlays keep no C state from frame to frame.
 
-**Save states**: the overlays add no C state that lives from frame to frame: `ovl_left` starts
-afresh with each enemies' frame and is read only within it, and `ovl_now` (the routine
-`ovl_run_*` runs) only while it runs.
-
-Check as below, with `-v -n 10000000` on the MM1 scripts (the overlay tests are `mm1_ovl_<name>.txt`,
-`mm1_p2_<name>.txt` and the `mm1_loop_select_*` ones; SECUR runs in the setup and `p1` scripts).
-
-### Checking a converted part
-
-1. `make -C rig` without warnings; `python3 tools/c_calls.py <game>` the same as before.
-2. `tools/verify.sh <game>`: 0 differ on every script (or the same command per script in parallel).
-3. `rig -c -H` on every script: the screen hashes the same as a rig built from the commit before
-   (`TIMING_RIG=` with `tools/timing.py`, or compare the H lines). `RIG_ASM=1`: 0 original instructions.
-4. `make -C client` and the CMake build.
+Check with `-v -n 10000000` on the MM1 scripts (`mm1_ovl_<name>`, `mm1_p2_<name>`,
+`mm1_loop_select_*`; SECUR runs in the setup and `p1` scripts).

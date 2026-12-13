@@ -1,12 +1,10 @@
-# mmdos-duo: the SDL2 program (mmdos-duo: platform/ on engine/) and the test rig (rig).
-#   cmake -B build-cmake && cmake --build build-cmake
-# Windows: SDL2 from vcpkg (cmake -DCMAKE_TOOLCHAIN_FILE=.../vcpkg.cmake) or the SDL2 development
-# zip (-DSDL2_DIR=path/to/SDL2/cmake), or build with MSYS2 MinGW. Needs Python 3 for the generated
-# tables of converted routines.
+# mmdos-duo (the SDL2 program) and the test rig. See BUILDING.md.
 cmake_minimum_required(VERSION 3.16)
-project(mmdos-duo C)
+file(STRINGS VERSION MMDOS_VERSION LIMIT_COUNT 1)
+project(mmdos-duo VERSION ${MMDOS_VERSION} LANGUAGES C)
+add_compile_definitions(MMDOS_VERSION="${MMDOS_VERSION}")
 set(CMAKE_C_STANDARD 11)
-# MSVC: the C runtime linked in, so the program needs no Visual C++ redistributable (only SDL2.dll)
+# MSVC: link the C runtime in, so only SDL2.dll is needed
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
@@ -19,9 +17,7 @@ add_custom_command(
   COMMAND ${Python3_EXECUTABLE} tools/gen_lifted.py mm3
   DEPENDS ${GAME_SRC} tools/gen_lifted.py game/mm1/costs.txt game/mm3/costs.txt
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-# the engine (no SDL): its machine (cpu, clock, image, dos, ports, display, files, lift), which the
-# rig runs the games on too, with its 8086 interpreter and checker; the game modules, the scene,
-# the context, sound and music
+# the machine the rig runs the original games on (the program uses all of engine/)
 set(MACHINE engine/cpu.c engine/clock.c engine/image.c engine/exepack.c engine/dos.c engine/ports.c
     engine/display/display.c engine/files.c engine/osfile.c engine/lift.c)
 file(GLOB ENGINE_SRC CONFIGURE_DEPENDS engine/*.c engine/display/*.c engine/audio/*.c)
@@ -33,7 +29,7 @@ else()
 endif()
 
 add_executable(rig rig/main.c rig/cpu.c rig/verify.c ${MACHINE} ${GAME_SRC} ${LIFTED})
-# the rig builds the @lift wrappers and the register calls (game/x86.h), which its verifier checks
+# the rig's build of game/ keeps the @lift wrappers its verifier checks
 target_compile_definitions(rig PRIVATE GAME_LIFT=1)
 if(NOT WIN32)
   target_link_libraries(rig m)
@@ -58,18 +54,17 @@ if(TARGET SDL2::SDL2 OR TARGET PkgConfig::SDL2)
     target_link_libraries(mmdos-duo PkgConfig::SDL2)
   endif()
   if(NOT WIN32)
-    # the game's own stack is a second thread here (engine/fiber.c; Windows uses fibers)
+    # the game runs on its own thread (engine/fiber.c; Windows uses fibers)
     set(THREADS_PREFER_PTHREAD_FLAG ON)
     find_package(Threads REQUIRED)
     target_link_libraries(mmdos-duo m Threads::Threads)
   endif()
-  # portable by default: settings, saves and the log next to the program (platform/portable.txt);
-  # Linux: a libSDL2-2.0.so.0 next to the program comes first (the packages carry the Steam
-  # Runtime's), else the system's
+  # Linux: a libSDL2-2.0.so.0 next to the program comes first (the release carries the Steam
+  # Runtime's)
   if(UNIX AND NOT APPLE AND NOT ANDROID)
     set_target_properties(mmdos-duo PROPERTIES BUILD_RPATH "\$ORIGIN" INSTALL_RPATH "\$ORIGIN")
   endif()
-  # on Windows SDL2.dll goes there too, so the program starts from its folder
+  # portable.txt next to the program keeps settings and saves there; on Windows SDL2.dll too
   add_custom_command(TARGET mmdos-duo POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/platform/portable.txt $<TARGET_FILE_DIR:mmdos-duo>)
   if(WIN32 AND TARGET SDL2::SDL2)

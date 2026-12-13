@@ -1,0 +1,15 @@
+mmdos-duo @VERSION@
+
+Plays the DOS versions of Mega Man (1990) and Mega Man 3: The Robots are Revolting (1992).
+The game files are not included: you need your own copy of each game.
+
+1. Copy the Mega Man files (MM.EXE and the rest) into gamefiles/mm1, and the Mega Man 3
+   files (MM3.EXE and the rest) into gamefiles/mm3. You can have just one of the two.
+2. Start the program: @PROGRAM@
+3. Pick a game. F12 (or Back/Select on a gamepad) opens the settings. F5 saves a state,
+   F7 loads it. A gamepad works too.
+
+Settings, saves and the log are kept in this folder (delete portable.txt to keep them in
+your user folder instead).
+
+More: README.md, and https://github.com/wootbeer/mmdos-duo

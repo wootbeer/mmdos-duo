@@ -1,0 +1,40 @@
+# Changelog
+
+## 0.1.0
+
+First release.
+
+### Added
+- Runs natively on Windows 10/11, Linux, Steam Deck and Android, no DOS or DOSBox needed
+- Both games in one program, picked from a game list
+- Gamepad support on every screen, including handhelds' built-in controls and the Steam Deck
+- Touch controls on Android, hidden while a gamepad is in use (or always on, or off)
+- Android launcher that copies the games from a folder you pick
+- Remappable keys and gamepad buttons
+- Settings menu (F12, or Back on a gamepad)
+- Save states with 9 slots, restart stage, and rewind (up to 60 seconds)
+- Full screen, 4:3, stretched or integer scaling, and screen filters (LCD, CRT, CRT curved,
+  Scanlines, Smooth xBR)
+- Colour looks and brightness
+- Enhanced video: smooth scrolling, widescreen, interpolation for 120 Hz and faster displays,
+  Scale2x/Scale3x upscaling, and replacement packs for tiles and sprites
+- Enhanced sound: more than one sound at a time, instruments, chorus and positional stereo
+- Sound options: speaker tone, soft tone, stereo, reverb, bass boost, and a volume for each kind
+  of sound
+- Custom music: your own OGG, MP3, FLAC or WAV tracks for each screen, stage and boss
+- God mode
+- The games' own F1/F2 slowdown as a setting that is kept
+- A next weapon button, and Start pauses
+- Weapon screen: Left and Right change weapon, B uses an energy tank, Esc closes it (Mega Man
+  closed it only by a weapon's letter)
+- Game over screen works with a gamepad
+- Show frame rate
+- Portable folder by default, every setting on the command line, and a log file
+- Android: Save Log in the launcher, to send with a bug report
+
+### Fixed
+- Mega Man: the Joystick ON setting held left forever, so the stick could never go right
+- Mega Man: with Joystick ON, the stage select cursor jumped back to the middle as soon as the
+  stick was let go
+- Mega Man 3: with Joystick ON, the stage select cursor spun round while the stick was held
+- Both games: the setup screen's arrows only did something when the key was let go

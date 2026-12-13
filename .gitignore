@@ -1,15 +1,54 @@
+# game files: never committed, bring your own
 gamefiles/
-build/
-__pycache__/
-*.pyc
-rig/rig
-platform/mmdos-duo
-platform/mmdos-duo.exe
-build-cmake/
-game/*/lifted.c
 ref/
+*.[Ee][Xx][Ee]
+*.[Ff][Rr][Mm]
+*.[Bb][Ll][Kk]
+*.[Bb][Ii][Nn]
+*.[Ss][Cc][Nn]
+*.[Ss][Tt][Aa]
+*.[Vv][Ff][Rr]
+*.[Zz][Bb][Ll]
+*.[Zz][Ss][Cc]
+*.zip
+*.iso
+
+# replacement packs and custom music (made from or with your own files)
 packs/
+music/
+
+# settings, saves, save states and logs
+*.ini
+!platform/mmdos-duo.ini.example
 saves/
 *.state
-mmdos-duo.log
-mmdos-duo.ini
+*.log
+
+# build output
+build/
+build-*/
+dist/
+*.apk
+*.aab
+rig/rig
+platform/mmdos-duo
+game/*/lifted.c
+__pycache__/
+*.pyc
+decomp.yml
+
+# signing keys and local settings (docs/RELEASING.md)
+*.jks
+*.keystore
+*.p12
+*.pem
+local.properties
+.env
+
+# editors
+.vs/
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
