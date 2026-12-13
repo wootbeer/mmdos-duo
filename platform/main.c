@@ -292,9 +292,20 @@ static int pad_free_button(int btn)
     return 1;
 }
 
+/* the first keys of a run in the log, with their frames: what reached the game, for a report */
+#define KEY_LOG_MAX 200
+static int key_logged;
+static void key_log(const char *from, uint8_t code)
+{
+    if (key_logged > KEY_LOG_MAX) return;
+    if (key_logged++ == KEY_LOG_MAX) { SDL_Log("keys: more, not logged"); return; }
+    SDL_Log("key %02X %s, frame %lu", code, from, (unsigned long)eng_clock_frame());
+}
+
 static void pad_set(int b, int down)
 {
     if (pad_held[b] == down) return;
+    key_log("pad", down ? pad_key[b] : pad_key[b] | 0x80);
     pad_held[b] = down;
     eng_key(down ? pad_key[b] : pad_key[b] | 0x80);
     sc_down[pad_key[b]] = (uint8_t)down;
@@ -322,6 +333,7 @@ static int slow_key;
 static void game_key(uint8_t code)
 {
     if (code == 0x3B || code == 0x3C) slow_key = 30;    /* F1, F2: the slowdown, changed in the next frames */
+    key_log("key", code);
     eng_key(code);
     key_track(code);
     sc_down[code & 0x7F] = !(code & 0x80);

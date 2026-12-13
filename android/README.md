@@ -31,6 +31,10 @@ The launcher then shows each game with a Play button, "Add More Game Data" (pick
 Quitting a game goes to the game list, where "Game data..." opens the launcher again. Opening the
 app from the home screen while the game runs brings the game back.
 
+"Save Log" in the launcher puts a copy of the game's log (`mmdos-duo.log`, of its last run: the
+first keys and gamepad buttons it got, with their frames, and what went wrong) where you choose,
+to send with a report. The log is kept until the game starts again.
+
 Copying the game folders to `Android/data/io.github.mmdosduo/files/mm1` and `.../files/mm3` by
 hand (over USB, or with a file manager that can reach that folder) still works too.
 

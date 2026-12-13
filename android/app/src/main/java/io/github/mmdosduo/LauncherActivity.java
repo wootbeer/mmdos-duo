@@ -32,7 +32,7 @@ import android.widget.TextView;
  * from the home screen while the game runs, it brings the game back instead. */
 public class LauncherActivity extends Activity {
     private static final String TAG = "mmdos-duo";
-    private static final int REQ_PICK_FOLDER = 4242;
+    private static final int REQ_PICK_FOLDER = 4242, REQ_SAVE_LOG = 4243;
     /* show this screen even with "start my last game straight away" on (from the game list) */
     static final String EXTRA_SHOW_PICKER = "show_picker";
     private static final String PREFS = "mmdos-duo", PREF_TREE = "gameFolder", PREF_LAST = "lastGame", PREF_AUTO = "autoLast";
@@ -161,6 +161,12 @@ public class LauncherActivity extends Activity {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, LinearLayout.LayoutParams.WRAP_CONTENT);
         p.topMargin = (int) dp(20);
         l.addView(more, p);
+        if (logFile().isFile()) {
+            Button log = button("Save Log", new View.OnClickListener() {
+                @Override public void onClick(View v) { saveLog(); }
+            });
+            l.addView(log, new LinearLayout.LayoutParams(w, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
 
         final SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         CheckBox auto = new CheckBox(this);
@@ -182,6 +188,41 @@ public class LauncherActivity extends Activity {
         scroll.addView(l);
         setContentView(scroll);
         (first != null ? first : more).requestFocus();      /* for the d-pad */
+    }
+
+    // --- the log ----------------------------------------------------------------------------
+
+    /* the game's log of its last run (platform/main.c, log_open): kept until the game starts again */
+    private java.io.File logFile() {
+        java.io.File dir = getExternalFilesDir(null);
+        return new java.io.File(dir != null ? dir : getFilesDir(), "mmdos-duo.log");
+    }
+
+    /* "Save Log": the system's save dialog, to put a copy where it can be sent from */
+    private void saveLog() {
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("text/plain");
+        i.putExtra(Intent.EXTRA_TITLE, "mmdos-duo.log");
+        try {
+            startActivityForResult(i, REQ_SAVE_LOG);
+        } catch (Exception e) {
+            showGames("This device has no save dialog.");
+        }
+    }
+
+    private void copyLog(Uri to) {
+        String msg = "Log saved.";
+        try (java.io.InputStream in = new java.io.FileInputStream(logFile());
+             java.io.OutputStream out = getContentResolver().openOutputStream(to)) {
+            if (out == null) throw new java.io.IOException("cannot write there");
+            byte[] buf = new byte[16384];
+            for (int r; (r = in.read(buf)) > 0; ) out.write(buf, 0, r);
+        } catch (Exception e) {
+            Log.e(TAG, "saving the log", e);
+            msg = "Could not save the log: " + e.getMessage();
+        }
+        showGames(msg);
     }
 
     // --- the folder and the copy -----------------------------------------------------------
@@ -207,6 +248,10 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SAVE_LOG) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) copyLog(data.getData());
+            return;
+        }
         if (requestCode != REQ_PICK_FOLDER) return;
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;   /* cancelled */
         final Uri tree = data.getData();
