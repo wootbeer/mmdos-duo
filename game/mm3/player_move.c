@@ -699,7 +699,7 @@ void ground_control(void)
 int player_hurt(Mm3Obj *p, uint8_t damage)
 {
     if (damage < 0x20 && ((p->flags & OBJ_HURT) || (cheats & CHEAT_INVINCIBLE))) return 0;
-    if (GOD_MODE) return 0;                 /* (the client's God mode: spikes too) */
+    if (god_spared()) return 0;             /* (the client's God mode: spikes too, not a pit) */
     sound_start(SOUND_HURT);
     sh_sound_at(SOUND_HURT, p->x);
     p->flags |= OBJ_HURT;
@@ -779,6 +779,7 @@ static void player_control(Mm3Obj *p)
         sh_sound_at(SOUND_LAND, p->x);
     }
     uint8_t damage = mx.scan.damage > my.scan.damage ? mx.scan.damage : my.scan.damage;
+    god_pit_frame(my.scan.damage >= 0x20 && my.dir > 0 && !my.stopped);    /* a pit? (shared.h) */
     if (damage) player_hurt(p, damage);
     player_scroll(p, c.pull);
 }

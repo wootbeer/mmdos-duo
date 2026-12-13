@@ -122,11 +122,18 @@ _Static_assert(sizeof(ShFrameSprite) == 0x0A, "ShFrameSprite");
 _Static_assert(sizeof(ShSpriteImage) == 5, "ShSpriteImage");
 _Static_assert(sizeof(ShSprite) == 0x14, "ShSprite");
 /* God mode (the client's settings; game/shared/keyboard.c): the player takes no damage, as with
-   the setup screens' N, D cheat, and in MM3 not even from spikes. Never in the rig */
+   the setup screens' N, D cheat, and not even from spikes. But a pit still kills: its deadly row
+   is tiles he falls through, not ones he lands on, so each frame god_pit_frame is told whether he
+   is falling through deadly tiles, and after a few frames of it god_spared() lets the death
+   through (else he falls on through the map, below the stage). Never in the rig */
 #if GAME_LIFT
 #define GOD_MODE 0
+#define god_pit_frame(falling_deadly) ((void)(falling_deadly))
+#define god_spared() 0
 #else
 extern int game_god_mode;
 #define GOD_MODE game_god_mode
+void god_pit_frame(int falling_deadly);
+int god_spared(void);
 #endif
 #endif

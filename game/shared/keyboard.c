@@ -4,6 +4,20 @@
 
 #if !GAME_LIFT
 int game_god_mode;                      /* shared.h: set by the client */
+
+/* God mode and pits (shared.h): the frames in a row the player has fallen through deadly tiles */
+#define GOD_PIT_FRAMES 3
+static int god_pit_frames;
+
+void god_pit_frame(int falling_deadly)
+{
+    god_pit_frames = falling_deadly ? god_pit_frames + 1 : 0;
+}
+
+int god_spared(void)
+{
+    return GOD_MODE && god_pit_frames < GOD_PIT_FRAMES;
+}
 #endif
 
 #define PORT_B          0x61            /* 8255 port B: 80h acknowledges the keyboard */

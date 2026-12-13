@@ -271,7 +271,8 @@ static void player_move(Mm1Obj *p)
         sh_sound_at(SND_LAND, p->x);
     }
     uint8_t damage = my.scan.damage < mx.scan.damage ? mx.scan.damage : my.scan.damage;
-    if (damage && (damage >= 0x20 || !(p->flags & OBJ_HURT)) && !(vid_flags & VF_INVINCIBLE) && !GOD_MODE) {
+    god_pit_frame(my.scan.damage >= 0x20 && my.dir > 0 && !my.stopped);    /* a pit? (shared.h) */
+    if (damage && (damage >= 0x20 || !(p->flags & OBJ_HURT)) && !(vid_flags & VF_INVINCIBLE) && !god_spared()) {
         mm1_sound_start(SND_HURT);
         sh_sound_at(SND_HURT, p->x);
         p->flags |= OBJ_HURT;
