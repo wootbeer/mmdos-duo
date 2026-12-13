@@ -2,10 +2,9 @@
 
   python3 tools/gen_asm.py mm1|mm3 [path/to/EXE]
 
-This was run once to start each decomp. The output is checked by assembling it and
-comparing with the original image; anything NASM would encode differently is written
-with a macro from decomp/masm.inc or, failing that, as bytes. From then on the .ASM
-files are the source and are edited by hand (names, comments, structure).
+Run once to start each decomp; the .ASM files are now edited by hand, so running it again
+overwrites them. The output is assembled and compared with the original image; anything NASM
+would encode differently is written with a macro from decomp/masm.inc or as bytes.
 """
 import os, re, struct, subprocess, sys, tempfile
 from capstone import Cs, CS_ARCH_X86, CS_MODE_16
@@ -41,7 +40,6 @@ def decode(image, addr, seg):
 
 def branch_info(ins):
     """(kind, target) kind: 'jmp','jcc','call','far' or None. target is an offset in the segment."""
-    m = ins.mnemonic
     b = ins.bytes
     op = b[0]
     if op in (0xE8,):
@@ -174,7 +172,6 @@ class Gen:
                 covered.update(range(a, a + ins.size))
             new = []
             for a, ins in list(self.code.items()):
-                seg = self.seg_of(a)
                 b = ins.bytes
                 i = 0
                 while b[i] in PREFIX:

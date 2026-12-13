@@ -30,7 +30,7 @@ static int checks[LIFT_MAX], fails[LIFT_MAX], skipped[LIFT_MAX];
 #define IDX(l) ((int)((l) - table))
 static void *snap_a, *snap_b;
 
-static int timecheck;             /* RIG_TIMECHECK: -v also compares the time the C charges with the original's */
+static int timecheck;             /* RIG_TIMECHECK: -v also compares the C's time with the original's */
 static uint64_t tc_calls[LIFT_MAX], tc_exact[LIFT_MAX];
 static double tc_orig[LIFT_MAX], tc_c[LIFT_MAX], tc_abs[LIFT_MAX];
 
@@ -91,12 +91,10 @@ static uint64_t *asm_ran;         /* RIG_ASM: original instructions run in -c, b
 static uint64_t asm_total;
 
 /* ---- measuring the original's time per routine (RIG_MEASURE=file, the original running) ----
-   Each instruction is charged to the innermost converted routine running ("exclusive": a nested
-   converted routine charges its own). Busy-waits are told apart: an instruction reached again with
-   every register the same, no interrupt and no memory write between and within a few instructions is a spin of a wait
-   loop (on the retrace, a timer tick, a key); the C has its own spend()/idle() for those. The work
-   before a routine's first wait and after it are kept apart. A delay loop (loop $: only cx
-   changes, nothing is written) counts as a wait too: the C has spend() for those. tools/gen_costs.py makes the table. */
+   Each instruction is charged to the innermost converted routine running. An instruction reached
+   again within a few instructions with the same registers (CX aside), no interrupt and no memory
+   write is a wait loop's spin, counted as wait (the C has spend() and idle() for those). Work
+   before a routine's first wait and after it is kept apart. tools/gen_costs.py makes the table. */
 typedef struct { int idx; uint16_t rip, rcs, rss, rsp; uint64_t pre, post, wait; int waited; } MFrame;
 static MFrame mst[512];
 static int mn;
@@ -181,11 +179,10 @@ static void measure_report(const Lifted *t, int n)
 }
 
 /* ---- who wrote each byte (RIG_WRITERS=file, the original running) ----
-   Every write the interpreter (or DOS, for the game) makes is put down to the innermost converted
-   routine running then, as RIG_MEASURE finds it; the last writer of each byte is kept, and whether
-   more than one routine wrote it. The C writes the game's memory directly, not through wb(), so this
-   runs on the original (no -c, no -v): the routines are the same, by name. tools/writers.py sums up. */
-static uint16_t *wr_who;          /* 0: never written; idx + 1; WR_NONE outside any routine; | WR_DOS inside a BIOS/DOS call */
+   Each write goes to the innermost converted routine running, as RIG_MEASURE finds it. The last
+   writer of each byte is kept, and whether more than one wrote it. It runs on the original only,
+   since the C does not write through wb(). tools/writers.py sums up. */
+static uint16_t *wr_who;          /* 0 never written, else idx + 1 or WR_NONE, | WR_DOS in a BIOS/DOS call */
 static uint8_t *wr_multi;
 #define WR_NONE 0x0FFF
 #define WR_DOS  0x8000
@@ -286,10 +283,8 @@ void verify_report(const Lifted *t, int n)
             uint32_t best = 0;
             for (uint32_t a = 0; a < (1 << 20); a++) if (asm_ran[a] > asm_ran[best]) best = a;
             if (!asm_ran[best]) break;
-            long seg = (long)best >> 4;
             fprintf(stderr, "  %05X (code+%04lX): %llu\n", best, (long)best - ((long)code_seg << 4),
                     (unsigned long long)asm_ran[best]);
-            (void)seg;
             asm_ran[best] = 0;
         }
     }

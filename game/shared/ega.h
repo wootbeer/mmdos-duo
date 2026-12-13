@@ -1,12 +1,6 @@
-/* ega.h - what both games' EGA drivers do the same way (ega.c): mode 0Dh with 42-byte rows, the
- * tiles kept in video memory past the pages and copied with the latches (write mode 1), a mask
- * copy of each page at the same offsets for sprites to go behind tiles, sprites as 5 bytes per 8
- * pixels (a mask and 4 planes) with a copy shifted 4 pixels, energy bars through set/reset.
- *
- * What differs is in a ShEga per game: where the tiles and the masks are (MM1 A000:67F0 and its
- * data segment, MM3 A000:6E40 and the block at 592A), the row table, the mirror table, the rows
- * in view (13, 14) and the original's instruction counts. The pages themselves (MM1's three
- * rotating, MM3's two), showing them, the animated tiles and the loaders' formats stay per game. */
+/* ega.h - EGA driver code both games share (ega.c): mode 0Dh with 42-byte rows, tiles in video
+ * memory copied through the latches, a mask copy of each page so sprites can go behind tiles,
+ * sprites as 5 bytes per 8 pixels (mask and 4 planes). What differs per game is in ShEga. */
 #ifndef SHARED_EGA_H
 #define SHARED_EGA_H
 #include "shared.h"
@@ -36,39 +30,36 @@ static inline uint16_t sh_ega_row(const ShEga *g, uint16_t line) { return V16((u
 static inline int sh_ega_masking(const ShEga *g) { return !(sh_ega_screen(g)->vflags & SH_VF_NO_MASKING); }
 static inline int sh_ega_sprite_masked(const ShEga *g) { return !(sh_ega_screen(g)->vflags & (SH_VF_NO_MASKING | SH_VF_OPAQUE)); }
 
-/* mode 0Dh, the palette (list at the data segment's palette), rows of 42 bytes (and the vertical
-   display end, if vde), the row table (n rows) and the mirror table */
+/* sets mode 0Dh, the palette, 42-byte rows (and the vertical display end if vde), and fills the
+   row table (n rows) and the mirror table */
 void sh_ega_mode(const ShEga *g, uint16_t palette, int n, uint8_t vde);
 
-/* the copy shifted 4 pixels right of a sprite's rows (rows of cols columns of 5 bytes at
-   seg:src): at dst, each row a column wider; returns the end */
+/* writes at dst a copy of a sprite's rows shifted 4 pixels right (each row a column wider);
+   returns the end */
 uint16_t sh_ega_shifted(uint16_t seg, uint16_t src, uint16_t dst, uint16_t cols, uint16_t rows);
 
-/* tile at seg:at (write mode 1 set: latched copies from the tile in video memory), and with
-   masking on its mask into the page's mask copy. Returns the last byte read */
+/* tile at seg:at (write mode 1 must be set), and its mask into the page's masks when masking.
+   Returns the last byte read */
 uint8_t sh_ega_tile(const ShEga *g, uint8_t tile, uint16_t seg, uint16_t at);
-/* the tile alone (no mask, no tap), with write mode 1 around it: a screen drawn straight */
+/* the tile alone (no mask, no tap), setting write mode 1 around it */
 void sh_ega_tile_put(const ShEga *g, uint8_t tile, uint16_t at);
-/* every tile of the view, from map byte map, onto the page at at (through tile: the game's, which
-   calls sh_ega_tile) */
+/* draws every tile of the view, from map byte map, onto the page at at through the game's tile function */
 void sh_ega_view(const ShEga *g, uint16_t at, uint16_t map, ShTileFn *tile);
-/* the next view moved right and down by so many pixels: the drawn page copied into the next
-   one (a tile over when the camera crossed one; the masks too) and the new edges drawn */
+/* scrolls the next view: copies the drawn page (and masks) into it, then draws the new edges */
 void sh_ega_scroll(const ShEga *g, int16_t right, int16_t down, ShTileFn *tile);
 
-/* an energy bar from at up: the pixels of its two bytes (left, right), 32 units, each two rows
-   (in colour while units last, else black) and a black one */
+/* energy bar from at upward, using pixel masks left and right: 32 units, each two rows in colour
+   (black once units run out) and a black row */
 void sh_ega_bar_put(uint16_t at, uint8_t left, uint8_t right, uint8_t units, uint8_t colour);
 /* where an energy bar at column col starts on the drawn page (it keeps still on the screen) */
 uint16_t sh_ega_bar_at(const ShEga *g, uint16_t col);
 /* an energy bar at column col of the drawn page: units of 32, colour */
 void sh_ega_bar(const ShEga *g, uint16_t col, uint8_t units, uint8_t colour);
 
-/* blit the sprite set up in the screen's spr from seg:src to at on the drawn page (at without
-   the page); masked (not VF_NO_MASKING, VF_OPAQUE), only where the page's masks let it */
+/* blits the sprite set up in the screen's spr from seg:src to at on the drawn page. When masked,
+   it draws only where the page's masks allow */
 void sh_ega_blit(const ShEga *g, uint16_t seg, uint16_t src, uint16_t at);
-/* draw a sprite queue entry on the drawn page: the shifted copy if it starts half a byte in, cut
-   at the edges, its image mirrored in place if it faces the other way; blit: the game's (which
-   calls sh_ega_blit) */
+/* draws a sprite queue entry on the drawn page through the game's blit: uses the shifted copy at
+   half-byte positions, clips at the edges and mirrors the image in place if needed */
 ShDrawn sh_ega_sprite(const ShEga *g, const ShSprite *q, void (*blit)(uint16_t seg, uint16_t src, uint16_t at));
 #endif

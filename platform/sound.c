@@ -1,15 +1,12 @@
-/* sound.c - the sound device: the engine makes the sound (engine/audio: the PC speaker as a
- * band-limited square, the sound options, custom music, the mixer); this pulls its samples at
- * each frame of the game, queues them to SDL's audio device, and writes them to a WAV file with
- * --wav. The settings go to the engine before each pull.
- * The output is 44100 Hz stereo, 16 bits. */
+/* sound.c - the sound device: each game frame, pulls the engine's samples (engine/audio) and
+ * queues them to SDL (44100 Hz, 16-bit stereo), and to a WAV file with --wav. */
 #include "platform.h"
 #include <string.h>
 
 static SDL_AudioDeviceID aud_dev;
 static EngWav aud_wav;
 
-/* the settings, as the engine takes them */
+/* pass the sound settings to the engine */
 static void aud_configure(void)
 {
     const ClientSettings *c = &cfg_now;

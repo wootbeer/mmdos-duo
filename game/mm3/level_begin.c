@@ -1,10 +1,6 @@
 /* level_begin.c - Mega Man 3: putting the player and the camera at the (re)start point, and
-   typing out a message with a talking face (B8A5-BA9A).
-
-   Plain C (docs/CONVERTING.md). The stage flow calls both routines through call_asm, so their
-   wrappers are checked. Both end in register code (the video driver, the sprite queue): right
-   before each such call the plain function sets the registers the original has there, so what
-   that code leaves at the end is the original's. */
+ * typing out a message with a talking face (B8A5-BA9A). Both end in register code, so the C
+ * sets the original's registers right before those calls. */
 #include "level_files.h"
 
 /* ---- the start of a level ---- */
@@ -35,10 +31,9 @@ static void level_draw(const Mm3Obj *p)
 #endif
 }
 
-/* start the level, from its start or (from_start 0) from the restart point: the camera 10 x 7
-   tiles up-left of the point, the player at the point, in the air, facing right, full energy;
-   the boss's slot and its shots cleared; then the palette and the map are drawn. A new start
-   also fills the weapons' energy */
+/* start the level from its start or (from_start 0) the restart point: the camera 10 x 7 tiles
+   up-left of it, the player there in the air with full energy, the boss's slots cleared, then
+   the palette and the map drawn. A new start also refills the weapons */
 void level_start(int from_start)
 {
     if (from_start) {

@@ -1,6 +1,5 @@
-/* vtap.c - the scene tap's hook (vtap.h) and the decoders both games' drivers share: the
- * sprite formats as the loaders leave them, before a driver converts them in place. They only
- * read the game's memory (never through the video devices) and run only when the hook is set. */
+/* vtap.c - the scene tap's hook (vtap.h) and the sprite and tile decoders both games' drivers use.
+ * They only read the game's memory and run only when the hook is set. */
 #define GAME_PLAIN                      /* plain C: no registers in the client (game/x86.h) */
 #include "vtap.h"
 #include "../x86.h"
@@ -12,7 +11,11 @@ static uint8_t *vtap_buf(int n)
 {
     static uint8_t *b;
     static int size;
-    if (n > size) { free(b); size = n * 2; b = (uint8_t *)malloc((size_t)size); }
+    if (n > size) {
+        free(b);
+        b = (uint8_t *)malloc((size_t)n * 2);
+        size = b ? n * 2 : 0;
+    }
     return b;
 }
 
@@ -28,6 +31,7 @@ void vtap_sprite_units(uint16_t seg, uint16_t off, int cols, int rows)
     if (!vtap_hook || cols <= 0 || rows <= 0) return;
     int w = cols * 8;
     uint8_t *pix = vtap_buf(w * rows);
+    if (!pix) return;
     for (int r = 0; r < rows; r++)
         for (int c = 0; c < cols; c++) {
             const uint8_t *u = &cpu.memory[LIN(seg, (uint16_t)(off + (r * cols + c) * 5))];
@@ -45,6 +49,7 @@ void vtap_sprite_groups(uint16_t seg, uint16_t off, int cols, int rows)
     if (!vtap_hook || cols <= 0 || rows <= 0) return;
     int w = cols * 8;
     uint8_t *pix = vtap_buf(w * rows);
+    if (!pix) return;
     for (int r = 0; r < rows; r++)
         for (int c = 0; c < cols; c++) {
             const uint8_t *g = &cpu.memory[LIN(seg, (uint16_t)(off + (r * cols + c) * 9))];

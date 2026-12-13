@@ -1,6 +1,5 @@
-/* cpu.h - the 8086's registers and the memory bus (engine/cpu.c): what the converted C (game/x86.h)
- * and the engine's machine need of the CPU. The time is the clock's (engine/clock.h). The 8086
- * interpreter itself is the test rig's (rig/cpu.c): the engine runs only C. */
+/* cpu.h - the 8086's registers and the memory bus (cpu.c). The interpreter is only in the test
+ * rig (rig/cpu.c); the engine runs only C. */
 #ifndef CPU_H
 #define CPU_H
 #include <stdint.h>
@@ -27,8 +26,8 @@ typedef struct Cpu {
 } Cpu;
 
 extern Cpu cpu;
-extern uint64_t cpu_writes;     /* memory writes so far (the rig's time measuring tells loops that wait from loops that work) */
-extern void (*cpu_write_hook)(uint32_t a);  /* each write through wb() (the interpreter's, DOS's), for RIG_WRITERS */
+extern uint64_t cpu_writes;     /* memory writes so far (the rig tells waiting loops from working ones) */
+extern void (*cpu_write_hook)(uint32_t a);  /* each write through wb(), for RIG_WRITERS */
 
 void cpu_reset(void);
 void cpu_interrupt(int n);      /* hardware or software interrupt now */
@@ -37,14 +36,13 @@ void wb(uint32_t a, uint8_t v);
 uint16_t rw(uint32_t a);
 void ww(uint32_t a, uint16_t v);
 
-/* the machine behind the CPU: I/O ports (engine/ports.c), the BIOS's services (engine/dos.c) */
+/* I/O ports (ports.c) and BIOS services (dos.c) */
 uint8_t eng_port_in(uint16_t port);
 void eng_port_out(uint16_t port, uint8_t v);
 void eng_bios_call(int n);
 
-/* one instruction at CS:IP: the BIOS "ROM"'s stubs run in C (engine/dos.c), anything else
-   needs the interpreter: eng_interpreter, the rig's (rig/cpu.c). The engine has none (NULL): it
-   runs only C, so reaching original code stops it, saying where */
+/* one instruction at CS:IP: the BIOS ROM stubs run in C (dos.c), anything else in eng_interpreter
+   (the rig's). The engine has none, so reaching original code stops it with a message. */
 void eng_step(void);
 extern void (*eng_interpreter)(void);
 

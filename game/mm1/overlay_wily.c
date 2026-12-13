@@ -1,15 +1,6 @@
-/* overlay_wily.c - Mega Man (MM1): WILEY.BIN, Dr. Wily's stage. It brings back enemies from the
- * other stages (hoppers, swingers, droppers, the carrier, vents) with a sniper and a turret of its
- * own, and the three bosses again behind gates: each, beaten, bursts and opens the way on (an
- * exit gate the player is walked through). Last comes Wily's machine, which walks to and fro
- * firing three shots; it takes two beatings (a stronger second body), then bursts into pieces and
- * the stage is over. Source: decomp/mm1/overlays/WILEY.ASM.
- *
- * Plain C (overlay.h, docs/CONVERTING.md): each routine is a static function with parameters
- * and results. The game reaches the entries (the start, can break, touch, the enemies' frame,
- * and the events and no transition as the screen transition), the overlay its events' ends
- * through EVENT_END and the restarts through RESTART: they are in the table at the end, by their
- * offset. The @lift functions are the rig's (#if GAME_LIFT). */
+/* overlay_wily.c - Mega Man (MM1): WILEY.BIN, Dr. Wily's stage: enemies from the other stages, a
+ * sniper and a turret, the three bosses again behind gates, and Wily's machine (two bodies).
+ * Routines reached by offset are in the table at the end. Source: decomp/mm1/overlays/WILEY.ASM. */
 #include "overlay.h"
 
 /* the overlay's objects */
@@ -95,8 +86,8 @@ enum { A_NO_TRANSITION = 0x0BAD, A_NOTHING = 0x0BB0, A_END_FIRST = 0x0E4F, A_END
 #define FR_MACHINE_LAST 0x046A
 #define FR_MACHINE_TOP  0x047C          /* the upper part: the first body's, the second's */
 #define FR_MACHINE_TOP2 0x048E
-/* an enemy's own words: where the hoppers turn back; the droppers' floor; how the swingers'
-   speeds swing and where they come back; where the carrier comes again */
+/* enemy vars: hopper limits, the droppers' floor, the swingers' swing and return, the carrier's
+   return */
 #define lim_right       var[0]
 #define lim_left        var[1]
 #define drop_floor      var[2]
@@ -118,8 +109,7 @@ static inline WilyPieces *wily_pieces(void) { return (WilyPieces *)&C8(PIECES); 
 static const OvlDrops wily_drops = { SEED, NEXT_DROP, ITEMS, ITEMS_DROPPED, SCREEN_STATE };
 static const OvlDoors wily_doors = { DOOR_TILES, DOOR_EVENTS, A_NO_TRANSITION, EVENT_STEP_AT };
 
-/* end the event running now (its routine at EVENT_END, which may change the answer), and say
-   what ends the next */
+/* run the current event's end (EVENT_END, which may change the answer) and set the next one */
 static void wily_event_end(Mm1Transition *t, uint16_t next)
 {
     ovl_run_end(EVENT_END, t);
@@ -147,8 +137,8 @@ static int wily_breaks(uint16_t arm, uint16_t at)
     return 0;
 }
 
-/* the player touches a door tile: its event. With none, the pending tile (a beaten boss's way
-   on, or Dynaman's bomb landed) */
+/* run the touched door tile's event. With none, the pending tile (a beaten boss's way on, or
+   Dynaman's landed bomb) */
 static Mm1Touched wily_touched(uint8_t state, uint16_t door)
 {
     if (door == 0) {
@@ -231,8 +221,7 @@ static void wily_end_shots(void)
     REGS(flags_zc(ovl_obj(SHOTS_LAST)->flags == 0, 0));
 }
 
-/* the first step of a gate's event: where its tiles go; the gate's sound (the answer as the
-   touch gave it, or as the end left it; play_sound's flags) */
+/* a gate event's first step: place the gate and play its sound */
 static void wily_gate_starts(uint16_t col, uint16_t row)
 {
     GATE_ROW = row;
@@ -244,8 +233,7 @@ static void wily_gate_starts(uint16_t col, uint16_t row)
 /* how the camera is walked after a gate: across, down, until it is over */
 typedef struct { int over; uint16_t across, down; } WilyWalk;
 
-/* the answer of a walk: the game waits, the scroll across, down (the flags of the neg or inc
-   that made it) */
+/* answer a walk step: the game waits, scroll across and down */
 static void wily_walk_answer(Mm1Transition *t, WilyWalk w)
 {
     ovl_answer_walk(t, SCREEN_CHANGING, w.across, w.down);
@@ -264,8 +252,8 @@ static uint16_t wily_on_to_boundary(uint16_t v)
     return (uint16_t)(((v & 7) ^ 7) + 1);
 }
 
-/* after a boss's gate the camera is walked right to the next tile boundary while its x is short
-   of right_of, then up while its y is past below */
+/* after a boss's gate: walk the camera right until x reaches right_of, then up while y is past
+   below */
 static WilyWalk wily_walk_right_up(uint16_t cam_x, uint16_t cam_y, uint16_t right_of, uint16_t below)
 {
     if (cam_x < right_of) return (WilyWalk){ 0, wily_on_to_boundary(cam_x), 0 };
@@ -311,9 +299,8 @@ static void wily_exit_begins(const WilyExit *e)
     ovl_sound_keep_ax(SND_GATE);
 }
 
-/* opened, the player is walked until he is A0h right of the camera's x, then down while its y
-   is short of the exit's bottom. Then the map tiles of the way back become shut, and the pending
-   tile is done */
+/* once open, walk the player until A0h right of the camera, then down to the exit's bottom.
+   Then shut the way back and clear the pending tile */
 static WilyWalk wily_exit_walk(const WilyExit *e, uint16_t cam_x, uint16_t cam_y)
 {
     uint16_t d = (uint16_t)(ovl_player()->x - cam_x);
@@ -359,8 +346,7 @@ static void wily_exit_ends(const WilyExit *e, Mm1Transition *t)
     REGS(al = e->open; flags_zc(b->flags == 0, 0));
 }
 
-/* the gates' variables and tiles (opening even, odd, odd; closing even, odd), the player walked
-   8 right or left */
+/* the gates (Gate) */
 static const Gate wily_gate_first = { EVENT_STEP_AT, GATE_COL_AT, GATE_ROW_AT, 8, 9, 9, 8, 7, 8 };
 static const Gate wily_gate_sonic = { EVENT_STEP_AT, GATE_COL_AT, GATE_ROW_AT, 5, 6, 6, 5, 4, 8 };
 static const Gate wily_gate_volt = { EVENT_STEP_AT, GATE_COL_AT, GATE_ROW_AT, 2, 3, 3, 2, 1, 0xFFF8 };
@@ -464,8 +450,7 @@ static void wily_sonicman_comes(Mm1Transition *t)
     wily_gate_starts(0x96, 0x11);
 }
 
-/* event: Sonicman's gate. He comes in again; after the gate the camera is walked right, then
-   up; then 1 */
+/* event: Sonicman's gate; then the camera walks right and up; then 1 */
 static void wily_sonic_gate_event(Mm1Transition *t, const OvlCamera *cam)
 {
     if (EVENT_STEP == 0) {
@@ -559,8 +544,7 @@ static void wily_dropper_c_wakes(Mm1Transition *t, const OvlCamera *cam)
     wily_no_more(t);
 }
 
-/* the end of the middle part: the swingers stop coming back, the droppers, the sniper and the
-   shots go */
+/* the end of the middle part: the swingers stop returning; droppers, sniper and shots go */
 static void wily_middle_ends(Mm1Transition *t)
 {
     (void)t;
@@ -592,8 +576,7 @@ static void wily_voltman_comes(Mm1Transition *t)
     wily_gate_starts(0x27, 0x1F);
 }
 
-/* past Voltman's gate the camera is walked left to the next tile boundary while its x is past
-   140h, then up while its y is past 150h */
+/* past Voltman's gate: walk the camera left while x is past 140h, then up while y is past 150h */
 static WilyWalk wily_walk_left_up(uint16_t cam_x, uint16_t cam_y)
 {
     if (cam_x > 0x140) return (WilyWalk){ 0, (uint16_t)-wily_back_to_boundary(cam_x), 0 };
@@ -601,8 +584,7 @@ static WilyWalk wily_walk_left_up(uint16_t cam_x, uint16_t cam_y)
     return (WilyWalk){ 1, 0, 0 };
 }
 
-/* event: Voltman's gate (the player goes through it leftwards). He comes in again; after the
-   gate the camera is walked left, then up; then 1 */
+/* event: Voltman's gate (passed leftwards); then the camera walks left and up; then 1 */
 static void wily_volt_gate_event(Mm1Transition *t, const OvlCamera *cam)
 {
     if (EVENT_STEP == 0) {
@@ -658,8 +640,7 @@ static void wily_sniper_low_comes(Mm1Transition *t, const OvlCamera *cam)
     wily_no_more(t);
 }
 
-/* event: the sniper further on, and four vents, each first after its wait (the event before
-   ended, its end routine kept) */
+/* event: the sniper further on and four vents (the previous event's end routine is kept) */
 static void wily_vents_come(Mm1Transition *t, const OvlCamera *cam)
 {
     static const struct { uint16_t x; uint8_t wait; } at[4] = { { 0x760, 1 }, { 0x7C0, 0x20 }, { 0x820, 0x10 }, { 0x880, 0x30 } };
@@ -705,8 +686,7 @@ static void wily_dynaman_comes(Mm1Transition *t)
     wily_gate_starts(0x9D, 0x2F);
 }
 
-/* event: Dynaman's gate. He comes in again; after the gate the camera is walked right, then
-   up; then 1 */
+/* event: Dynaman's gate; then the camera walks right and up; then 1 */
 static void wily_dyna_gate_event(Mm1Transition *t, const OvlCamera *cam)
 {
     if (EVENT_STEP == 0) {
@@ -728,8 +708,7 @@ static void wily_dyna_ends(Mm1Transition *t)
     wily_exit_ends(&wily_exit_dyna, t);
 }
 
-/* door tile 4: Dynaman's bomb has landed. The answer: TOUCH_BLOWS_UP, the bomb (cx:dx, which
-   the game blows up; flags as the touch's search left them: found) */
+/* door tile 4: Dynaman's bomb has landed. Answers TOUCH_BLOWS_UP with the bomb in cx:dx */
 static void wily_bomb_lands(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
@@ -924,8 +903,8 @@ static int wily_gun_drawn(Mm1Obj *o)
     return 0;
 }
 
-/* the sniper, crouched, faces the player; when he comes within 80h in front of it it stands
-   (8 frames) and halfway fires three shots spreading out; then it rests 30h frames */
+/* the sniper faces the player; within 80h in front it stands (8 frames), firing three spreading
+   shots halfway, then rests 30h frames */
 static void wily_sniper_aims(Mm1Obj *o)
 {
     o->frame = FR_SNIPER;
@@ -957,9 +936,7 @@ static void wily_sniper_aims(Mm1Obj *o)
         for (int k = 0; k < 3; k++) s[k].vx = (int16_t)-s[k].vx;
 }
 
-/* the sniper: crouched, it faces the player, and when he comes within 80h in front of it it
-   stands (8 frames) and halfway fires three shots spreading out (a sound); then it rests 30h
-   frames. Any hit destroys it */
+/* the sniper: any hit kills it */
 static void wily_sniper_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -972,8 +949,7 @@ static void wily_sniper_frame(void)
     ovl_leave(s);
 }
 
-/* the turret faces the player; every 40h frames it opens and fires three shots, one after the
-   other, straight at him (a sound each) */
+/* the turret faces the player and every 40h frames fires three aimed shots */
 static void wily_turret_aims(Mm1Obj *o)
 {
     static const uint8_t when[3] = { 0x2E, 0x36, 0x3E };
@@ -996,9 +972,8 @@ static void wily_turret_aims(Mm1Obj *o)
     }
 }
 
-/* the turret: faces the player; every 40h frames it opens and fires three shots, one after the
-   other, straight at him (a sound each). Only open can it be hit: explosions and Sonic destroy
-   it, the buster takes a unit a hit, Volt and Dyna do nothing */
+/* the turret: hit only while open. Explosions and Sonic kill it, buster 1 unit, Volt and Dyna
+   nothing */
 static void wily_turret_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -1031,9 +1006,8 @@ static void wily_shots_frame(void)
     ovl_leave(s);
 }
 
-/* the machine bursting (30h frames from a beating): eight pieces fly out from it, drawn with the
-   explosion's frames (in Voltman's first shield slot). After the second beating, when they are
-   done, Wily is beaten */
+/* the machine bursting (30h frames): eight pieces fly out, drawn with the explosion's frames (in
+   Voltman's first shield slot). After the second beating, Wily is beaten when they are done */
 static void wily_explosion_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -1064,8 +1038,8 @@ done:
     ovl_leave(s);
 }
 
-/* the machine walks 3 a frame, toward the player but not past 100h-340h, and every 40h frames
-   fires three shots (down, straight, up) */
+/* the machine walks 3 a frame toward the player within 100h-340h, and every 40h frames fires
+   three shots (down, straight, up) */
 static void wily_machine_walks(Mm1Obj *m)
 {
     uint16_t frame = m->frame;                      /* the next frame every 4 */
@@ -1092,9 +1066,8 @@ static void wily_machine_walks(Mm1Obj *m)
     if (t == 0x3F) { wily_fire(&s[2], mx, my, vx, -2); ovl_sound(SND_SHOT); sh_sound_at(SND_SHOT, mx); }
 }
 
-/* shots that hit the machine: explosions take four units; the buster one a hit; Sonic six (then
-   two), Volt and Dyna two (then eight). 1 if it is beaten. (The original counts the weapon down
-   in ah, and leaves cl, al and cx as it counts them) */
+/* hits on the machine: explosions 4, buster 1, Sonic 6 (second body 2), Volt and Dyna 2 (then
+   8). 1 if beaten. ah, cl, al and cx are left as the original counts them */
 static int wily_machine_hurt(Mm1Obj *m, OvlHit h)
 {
     uint8_t n = h.hits;
@@ -1126,11 +1099,8 @@ static int wily_machine_hurt(Mm1Obj *m, OvlHit h)
     return left != 0;
 }
 
-/* Wily's machine: its body and the upper part (its second, stronger, after the first beating),
-   its energy bar. It walks 3 a frame, toward the player but not past 100h-340h, and every 40h
-   frames fires three shots (down, straight, up). Explosions take four units; the buster one a
-   hit; Sonic six (then two), Volt and Dyna two (then eight). Beaten: a sound, it bursts and comes
-   back with full energy; the second time it is gone */
+/* Wily's machine and its energy bar. Beaten once, it bursts and returns as the stronger second
+   body with full energy; the second time it is gone */
 static void wily_machine_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -1160,9 +1130,8 @@ static void wily_items_frame(void)
     ovl_update_items(ITEMS, ITEMS_DROPPED, ITEMS_LAST, SCREEN_STATE);
 }
 
-/* the enemies' frame, with the screen state and the camera's tile: over when Wily is beaten
-   (the explosion's pieces have flown), x = 1 with ah as it is, y = bx as it is (OvlLeft), which
-   the game keeps as the boss's place */
+/* the enemies' frame: over when Wily is beaten, with al = 1 and ah, bx as they are (OvlLeft),
+   which the game stores as the boss's place */
 static OvlFrame wily_stage_frame(uint8_t screen, uint16_t col, uint16_t row)
 {
     C8(SCREEN_STATE) = screen;
@@ -1196,8 +1165,7 @@ static OvlStart wily_again_at_start(void)
     return (OvlStart){ 1, 0 };
 }
 
-/* after a death in Wily's room: the event running ends (its end kept); the start is column
-   3Bh, row 34h (before its gate) */
+/* after a death in Wily's room: end the current event; start at column 3Bh, row 34h */
 static OvlStart wily_again_in_room(void)
 {
     Mm1Transition none;
@@ -1205,8 +1173,7 @@ static OvlStart wily_again_in_room(void)
     return (OvlStart){ 0x3B, 0x34 };
 }
 
-/* the stage starts afresh: gravity for the items, the hoppers, the waves, Voltman, the carrier's
-   bomb and pieces, the vents' shots, Dynaman and his bomb */
+/* a fresh start: gravity for the objects that fall */
 static void wily_setup(void)
 {
     for (Mm1Obj *o = ovl_obj(ITEMS); o <= ovl_obj(ITEMS_LAST); o++) o->phys |= PHYS_GRAVITY;

@@ -1,16 +1,6 @@
 /* context.c - Mega Man 3: which screen the game shows, for the engine's custom music
- * (engine/context.h). Read-only: it never writes the game's memory, and nothing in the game
- * calls it (the engine does: the routines the game enters, its game frames, its display
- * frames). Not part of the game's logic.
- *
- * The screens by the routines entered: the setup screen's drawing; a picture loaded (load_name:
- * the three title pictures, the message picture of "game over" and "you got", Wily's castle,
- * the ending); the driver clearing the page (only the stage select does); the player's
- * frame, death and boss-beaten sequence (back in the stage: not stage_start, which loads the
- * stage while the select screen still shows); tiles straight on the screen (the weapon menu);
- * the PAUSE and "Exit to DOS?" messages; the boss's energy bar (column 0BF5h, drawn every game
- * frame of a boss fight). And by the variables: stage_index,
- * wily_part, the boss-room state, the player's status. */
+ * (engine/context.h), found from the routines the game enters and a few variables.
+ * Read-only: it never writes the game's memory, and the game never calls it. */
 #include "main_loop.h"
 #include "../../engine/context.h"
 #include "../../engine/scene.h"
@@ -109,11 +99,9 @@ const EngContextHooks mm3_context_hooks = {
     mm3_ctx_reset, mm3_ctx_routine, mm3_ctx_game_frame, mm3_ctx_frame, mm3_ctx_sound_now, mm3_ctx_screen_x,
 };
 
-/* ---- the map and the camera's limits, for the Enhanced picture's wide sides (engine/scene.h).
-   Read-only like the rest: they read the map, the tile attributes and the counters. ---- */
+/* ---- the map and the camera's limits, for the Enhanced picture's wide sides (engine/scene.h) ---- */
 
-/* the tile an animated tile shows now (what video_anim_frame draws when its time comes; between
-   its times the counters still give the frame it drew last) */
+/* the tile an animated tile shows now (as video_anim_frame draws it) */
 static int m3v_anim(uint8_t tile)
 {
     const Mm3Screen *s = mm3_screen();
@@ -145,8 +133,7 @@ static int m3v_limits(int *x0, int *y0, int *x1, int *y1)
 
 const EngVideoOps mm3_video_ops = { m3v_map_tile, m3v_limits, mm3_view_extra };
 
-/* ---- what a snapshot holds besides the machine (save states, game/resume.h): the game's own
-   C statics, and this file's (so the screen seen is the same after a load) ---- */
+/* ---- the C statics a save state holds besides the machine (game/resume.h) ---- */
 static const GameVar m3ctx_vars[] = {
     { &m3ctx_screen, sizeof m3ctx_screen }, { &m3ctx_games, sizeof m3ctx_games },
     { &m3ctx_boss_at, sizeof m3ctx_boss_at }, { 0, 0 },

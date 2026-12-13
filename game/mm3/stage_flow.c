@@ -1,13 +1,6 @@
 /* stage_flow.c - Mega Man 3: the player dying and game over, a boss beaten, the start of a
- * stage, and the text-mode setup screen's drawing (CC36-CF0B, D314-D47A).
- *
- * The main loop reaches these through call_asm, so their wrappers are checked and leave the
- * original's registers: the plain functions' last calls are to register code (frame_end,
- * spr_queue, level_begin, the loaders) whose registers reach the return as the original's
- * do, and the wrappers add the results (cf, al) and the flags of the original's own last
- * test. Some wait for a key (game over, the weapon got, Wily's stage): there the loop calls
- * idle(). The verifier can't run those waits (no keys come while it runs the original), so
- * such a call is reported as not checked and runs as C; the other calls are checked. */
+ * stage, and the text-mode setup screen's drawing (CC36-CF0B, D314-D47A). The waits for a key
+ * call idle() and can't be checked by the verifier; the other calls are checked. */
 #include "main_loop.h"
 
 /* sound n, as sound_play called as C: leaving its registers (ax) */
@@ -26,9 +19,8 @@ static int flow_draw_dying(void)
 
 /* ---- dying ---- */
 
-/* one frame of the player dying (sequence_step): the sound, the burst until it has left the
-   screen, then a life lost and the stage restarted (the stage comes back as death_frames
-   counts down: DYING_OVER), or game over: wait for C (DYING_CONTINUE) or S (DYING_TO_SELECT,
+/* one frame of the player dying (sequence_step): the burst, then a life lost and the stage
+   restarted (DYING_OVER), or game over: wait for C (DYING_CONTINUE) or S (DYING_TO_SELECT,
    not in Wily's stage) */
 int dying_frame(void)
 {
@@ -125,9 +117,8 @@ static void flow_centre_regs(void)
 }
 #endif /* GAME_LIFT */
 
-/* scroll the screen until the player is in the middle (between Wily stage parts): the
-   scripted move scrolls by auto_scroll_x, y. 1 when there (and the frame finished) - not
-   reached by the tests */
+/* between Wily stage parts: scroll until the player is in the middle. 1 when there (and the
+   frame finished). Not reached by the tests */
 int camera_centre(void)
 {
     Mm3Obj *p = player_obj();
@@ -157,10 +148,9 @@ static uint16_t flow_sparkle_anim(void)
     return sparkle_phase == 2 ? ANIM_SPARKLE2 : sparkle_phase == 1 ? ANIM_SPARKLE1 : ANIM_SPARKLE0;
 }
 
-/* one frame of a boss beaten (sequence_step): SPARKLE_FRAMES frames of sparkles flying out
-   from it (BOSS_SPARKLED after), then the weapon got screen until Space (a robot master:
-   BEATEN_STAGE_WON), or in Wily's stage the end (BEATEN_WILY_DONE) or the camera to the
-   middle and the next part of the stage (BEATEN_WILY_PART) */
+/* one frame of a boss beaten (sequence_step): SPARKLE_FRAMES frames of sparkles, then the
+   weapon got screen (BEATEN_STAGE_WON), or in Wily's stage the end (BEATEN_WILY_DONE) or the
+   next part (BEATEN_WILY_PART) */
 int beaten_frame(void)
 {
     if (sequence_step == 0) {               /* the sparkles start at the boss */
@@ -313,9 +303,8 @@ void text_print(void)
 }
 #endif /* GAME_LIFT */
 
-/* the setup screen's lines, from SETUP_TEXT: each line's text (the one at setup_line lit),
-   then each of its choices (the one chosen lit); the sound line shows its hidden marks.
-   Returns the address after the last text */
+/* the setup screen's lines from SETUP_TEXT, the current line and choices lit; the sound line
+   shows its hidden marks. Returns the address after the last text */
 uint16_t setup_lines_draw(void)
 {
     V8(SETUP_MARK_F) = sound_on & HIDDEN_RETRACE ? 'f' : ' ';

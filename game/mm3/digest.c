@@ -1,19 +1,6 @@
-/* digest.c - Mega Man 3's state digest (game/digest.h): the parts of its memory that are the
- * game's state at the end of a game frame. From RIG_WRITERS runs over every MM3 script (EGA, CGA,
- * Tandy; docs/ENGINE.md, "State digest"):
- *   ds  0000-53C3    code and variables: sound_ptr and the ticks, the sprite lists, the player,
- *                    his shots, the debris, the stage's objects, object_count, the setup, ...
- *   ds  55C4-593C    the sprite loader's variables, the memory blocks' segments, the old vectors,
- *                    vflags
- *   ds  594A-5988    the views (camera, pages), the scroll's copy, edges, the animation clock and
- *                    phases, the map's size, rand_seed
- *   ds  5B49-5D08    the map's row table
- *   ds  5E09-78D6    the driver's table (the game patches it), variables, code
- *   map 0000-7BFF    the map and its tile tables (0D8A)
- * Left out: the decoded line or tile (ds 53C4-55C3), the sprite being drawn (593D-5949), the
- * drivers' row table (5989-5B48) and bit table (5D09-5E08), CGA's sprite variables and row table
- * (78D7-7A6C), the code after it with the LZW state (B1E3), the stack, the file read whole, the
- * LZW table, and the sprite and tile buffers in DOS memory. */
+/* digest.c - Mega Man 3's state digest (game/digest.h): the parts of its memory that make up the
+ * game's state at the end of a frame. Left out: decode buffers, the sprite being drawn, the
+ * drivers' row and bit tables, CGA's sprite variables, the LZW state, the stack and DOS blocks. */
 #include "mm3.h"
 #include "../digest.h"
 

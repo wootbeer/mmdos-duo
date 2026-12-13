@@ -1,10 +1,5 @@
 /* stage_files.c - Mega Man (MM1): loading a stage's files (.BIN overlay, .FRM graphics, .SCN map,
- * .BLK tiles) and hooking the overlay up to the engine.
- *
- * Plain C (docs/CONVERTING.md): mm1_load_blocks, mm1_load_stage_files and mm1_load_stage do the
- * work (files.h); the @lift functions are the routines for register code. DOS and the video
- * driver's tile loaders (through the game's table) are register code: they get the registers
- * the original has for them, and what they leave is what the routines leave. */
+ * .BLK tiles) and hooking the overlay up to the engine. */
 #include "overlay.h"
 #include "menus.h"
 
@@ -50,8 +45,7 @@ static int open_stage_file(const char *ext)
     return 1;
 }
 
-/* the driver loads a tile or its mask (drv_load_tile, drv_load_mask) from file_buf to at:
-   where the next one goes. The other registers are what unpacking left */
+/* the driver loads a tile or mask from file_buf to at; returns where the next one goes */
 static uint16_t vid_load_tile(uint16_t slot, uint16_t at)
 {
 #if GAME_LIFT
@@ -104,9 +98,8 @@ void load_block_file(void)
 }
 #endif /* GAME_LIFT */
 
-/* load the stage whose file name is at name (the code segment; dot: the dot in it): the .BIN
-   overlay to 2FB0, the .FRM graphics, the .SCN map (and the row table for it) and the .BLK
-   tiles. 0, or the error letter (exit_code) */
+/* load the stage named at cs:name (dot: its dot): the .BIN overlay to 2FB0, .FRM, .SCN and
+   .BLK. 0, or the error letter (exit_code) */
 int mm1_load_stage_files(uint16_t name, uint16_t dot)
 {
     stage_file_off = name;
@@ -165,8 +158,8 @@ static const struct { uint16_t name, dot; } stage_names[] = {
     { 0x131B, 0x1320 },                             /* WILEY. */
 };
 
-/* load the stage stage_now says (the intro, Wily's, or the one picked on the stage select),
-   hook its overlay up to the engine and put the player at its start. 0, or the error letter */
+/* load the stage for stage_now, hook up its overlay and put the player at the start.
+   0, or the error letter */
 int mm1_load_stage(void)
 {
     int s = stage_now == 0x40 ? 0 : stage_now == 0x80 ? 4 : stage_cursor == 0 ? 1 : stage_cursor == 6 ? 2 : 3;

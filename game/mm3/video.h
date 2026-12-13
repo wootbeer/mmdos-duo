@@ -1,16 +1,6 @@
-/* video.h - Mega Man 3's video drivers (EGA, CGA, Tandy: video_*.c, cga_setup.c) and the sprite
- * lists that feed them (sprite_list.c).
- *
- * The game picks a driver from the setup screen (the table at 5054: CGA, EGA, Tandy). Its init
- * fills the table of near routine offsets at 5E09 (DRV_*, mm3.h) that the game calls through. Each
- * driver's routines are plain C (docs/CONVERTING.md, "Plain C"): a function per operation, with
- * parameters and results, gathered in an Mm3VideoDriver (mm3_video_ega, mm3_video_cga,
- * mm3_video_tandy); the @lift functions are the routines as register code reaches them through
- * that table, and leave every register as the original does.
- *
- * In EGA the pages are offsets in A000; in Tandy and CGA they are segments of buffers in main
- * memory that are copied to the screen. The drivers' state is the Mm3Screen at 593C.
- * Names are ours. */
+/* video.h - Mega Man 3's video drivers (EGA, CGA, Tandy) and the sprite lists that feed them.
+ * A driver's init fills the table at 5E09 (DRV_*, mm3.h). In EGA the pages are offsets in A000;
+ * in CGA and Tandy they are segments of buffers in main memory copied to the screen. */
 #ifndef MM3_VIDEO_H
 #define MM3_VIDEO_H
 #include "mm3.h"
@@ -128,7 +118,6 @@ _Static_assert(sizeof(Mm3SpriteLists) == 0x0A25 - 0x0276, "Mm3SpriteLists");
 #define SPRITE_LISTS    0x0276
 static inline Mm3SpriteLists *mm3_sprites(void) { return (Mm3SpriteLists *)VPTR(SPRITE_LISTS); }
 static inline Mm3Sprite *sprite_at(uint16_t off) { return (Mm3Sprite *)VPTR(off); }
-static inline uint16_t sprite_off(const Mm3Sprite *s) { return (uint16_t)((const uint8_t *)s - VPTR(0)); }
 static inline Mm3FrameSprite *frame_sprite(uint16_t frame) { return (Mm3FrameSprite *)VPTR(frame + 8); }
 static inline Mm3SpriteImage *sprite_image(uint16_t seg, uint16_t off) { return (Mm3SpriteImage *)&cpu.memory[LIN(seg, off)]; }
 
@@ -224,11 +213,6 @@ static inline void cld(void) { cpu.flags &= ~F_DF; }
 
 /* ---- what the drivers share ---- */
 
-/* the scroll's bookkeeping (the same in the three drivers): the next view moves right and down by
-   so many pixels; when a whole tile is crossed its map position moves and the page copy is set
-   one tile over (col_bytes: a tile column in the page, row_bytes: a tile row), with edges saying
-   which edge to draw. Spends the original's instructions for the crossings when timed. */
-void video_scroll_track(int16_t right, int16_t down, uint16_t col_bytes, uint16_t row_bytes, int timed);
 /* is an animated tile drawn this frame, and as which tile? (ega_anim_tile, 6190) */
 typedef struct {
     uint8_t draw;               /* 1: draw tile */
@@ -297,15 +281,12 @@ typedef struct Mm3VideoDriver {
     void (*spare)(void);            /* 5E2B: the game never calls it */
 } Mm3VideoDriver;
 extern const Mm3VideoDriver mm3_video_ega, mm3_video_cga, mm3_video_tandy;
-/* the driver the game's table has now (NULL before an init) */
-const Mm3VideoDriver *mm3_video_driver(void);
 /* the driver whose routine the game's table has for operation i (a test can mix them: the Tandy
    ones); the client stops if none has it */
 const Mm3VideoDriver *mm3_drv(int i);
-/* a call of the driver's operation i through the game's table, as plain C (the client): op is the
-   operation's call, charged as the routine at drv_entry(i):  DRV(DRV_SCROLL, scroll(x, y));
-   DRV_ARG passes the engine's view of the game what the original has in di (a frame, a column).
-   The rig calls drv_entry(i) through the machine (call_asm), where the verifier checks it */
+/* the client's call of driver operation i, charged as the routine at drv_entry(i), e.g.
+   DRV(DRV_SCROLL, scroll(x, y)). DRV_ARG also passes what the original has in di (a frame, a
+   column) to the engine. The rig calls drv_entry(i) through call_asm instead */
 #define DRV(i, op) CHARGED_BY(lift_at(lift_code(), drv_entry(i)), mm3_drv(i)->op)
 #define DRV_ARG(i, arg, op) CHARGED_BY_ARG(lift_at(lift_code(), drv_entry(i)), arg, mm3_drv(i)->op)
 /* the same, keeping what the operation returns in var */
@@ -334,9 +315,7 @@ static inline void vid_draw_bar(uint16_t column, uint8_t units, uint8_t colour)
 #define cga_page0       buf_seg(BUF_592A)
 #define cga_page1       buf_seg(BUF_592C)
 #define cga_tiles_seg   buf_seg(BUF_592E)   /* the tiles, 2 bits a pixel, and their masks */
-/* where cga_draw_sprite draws: a page (rows of 54h bytes, ROW_OFFSET) or, for the sprite
-   drawn straight on the screen, the screen itself (rows of 50h bytes in two banks,
-   SCREEN_ROW_OFFSET) */
+/* where cga_draw_sprite draws: a page (ROW_OFFSET) or the screen itself (SCREEN_ROW_OFFSET) */
 #define sprite_row_bytes  V16(0x78D7)   /* bytes in a row */
 #define sprite_line       V16(0x78D9)   /* the sprite's row, times 2; bit 1: starts in the odd bank */
 #define sprite_row_table  V16(0x78DB)   /* ROW_OFFSET or SCREEN_ROW_OFFSET */

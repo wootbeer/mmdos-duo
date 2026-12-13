@@ -1,15 +1,7 @@
-/* video_ega.c - Mega Man 3's EGA driver: 320x200 in 16 colours (mode 0Dh) with a 336x224
- * virtual screen, two pages in video memory and the tile graphics past them (A000:6E40).
- * Tiles are drawn with the EGA's latches (write mode 1); sprites and bars plane by plane.
- * With masking on, a copy of each page's background is kept in the block at 592A at the same
- * offsets, and sprites are only drawn where it lets them. Sprites are 5 bytes per 8 pixels
- * (mask, then the 4 planes), with a copy shifted 4 pixels.
- *
- * First what the three drivers share (the animated tiles, the scroll's bookkeeping, DOS memory,
- * the driver table: the last three, and mirroring sprites, are the same in Mega Man 1, so their
- * work is in game/shared/screen.c); then the EGA driver, a plain function per operation (mm3_video_ega at the
- * end), each followed by the routine for register code. All the routines but 6190 and 65FC are
- * reached through the game's table, so the wrappers are exact. */
+/* video_ega.c - Mega Man 3's EGA driver: mode 0Dh with a 336x224 virtual screen, two pages in
+ * video memory and the tiles past them (A000:6E40). With masking on, each page's background is
+ * kept at the same offsets in the block at 592A. Sprites are 5 bytes per 8 pixels (mask, 4
+ * planes), with a copy shifted 4 pixels. Also what the three drivers share. */
 #include "video.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,14 +15,6 @@
 _Static_assert(sizeof(Mm3Screen) == sizeof(ShScreen) && offsetof(Mm3Screen, next) == offsetof(ShScreen, next)
                && offsetof(Mm3Screen, anim_clock) == offsetof(ShScreen, tick) && offsetof(Mm3Screen, width) == offsetof(ShScreen, width)
                && offsetof(Mm3View, page) == offsetof(ShView, page) && offsetof(Mm3View, fine_y) == offsetof(ShView, fine_y), "ShScreen");
-
-const Mm3VideoDriver *mm3_video_driver(void)
-{
-    static const Mm3VideoDriver *const all[] = { &mm3_video_ega, &mm3_video_cga, &mm3_video_tandy };
-    for (unsigned i = 0; i < sizeof all / sizeof all[0]; i++)
-        if (drv_entry(DRV_SHOW_PAGE) == all[i]->entries[DRV_SHOW_PAGE]) return all[i];
-    return NULL;
-}
 
 const Mm3VideoDriver *mm3_drv(int i)
 {
@@ -97,13 +81,6 @@ void video_install(const uint16_t *entries)
 
 int video_dos_free(uint16_t seg) { return sh_dos_free(seg); }
 int video_dos_alloc(uint16_t paras, uint16_t *seg) { return sh_dos_alloc(paras, seg); }
-
-void video_scroll_track(int16_t right, int16_t down, uint16_t col_bytes, uint16_t row_bytes, int timed)
-{
-    Mm3Screen *s = mm3_screen();
-    sh_scroll_track((ShScreen *)s, right, down, col_bytes, row_bytes);
-    if (timed) spend(sh_scroll_insns(s->edges));
-}
 
 /* Attribute 4: animates by anim_clock every 4^(attr & 3) frames, two frames (0, 1), or with 8
    four (0, 1, 2, 1). 8 alone: the frame is anim_phase[attr & 3]. (The time: the original's

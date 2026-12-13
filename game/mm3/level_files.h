@@ -1,6 +1,5 @@
 /* level_files.h - Mega Man 3: the level files (level_files.c), the start of a level
- * (level_begin.c) and the disk prompts and the fatal-error screen (disk_errors.c), in plain C.
- * Names are ours; the address is where the original keeps the variable. */
+ * (level_begin.c), the disk prompt and the fatal-error screen (disk_errors.c). */
 #ifndef MM3_LEVEL_FILES_H
 #define MM3_LEVEL_FILES_H
 #include "level_objects.h"

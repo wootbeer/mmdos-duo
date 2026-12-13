@@ -1,19 +1,10 @@
-/* overlay_sonic.c - Mega Man (MM1): SONIC.BIN, Sonicman's stage. Door tiles start events that
- * bring enemies in (and take the last lot away, changing the map back), blocks that only some
- * weapons break, a stretch of tiles that come and go, two gates and the boss, who rises and
- * falls and throws three sonic waves.
- * Source: decomp/mm1/overlays/SONIC.ASM.
- *
- * Plain C (overlay.h, docs/CONVERTING.md): each routine is a static function with parameters
- * and results. The game reaches the entries (the start, can break, touch, the enemies' frame,
- * and the events and no transition as the screen transition), the overlay its events' ends
- * through EVENT_END and the restarts through RESTART: they are in the table at the end, by their
- * offset. The @lift functions are the rig's (#if GAME_LIFT). */
+/* overlay_sonic.c - Mega Man (MM1): SONIC.BIN, Sonicman's stage: door events that bring enemies
+ * in and out, breakable blocks, tiles that come and go, two gates and the boss. Routines reached
+ * by offset are in the table at the end. Source: decomp/mm1/overlays/SONIC.ASM. */
 #include "overlay.h"
 
-/* the Sonic stage's map: 200 tiles a row (76 rows); a tile by its column and row. The events
-   write 13h to close a way (a wall), 9Ch and 9Eh to open it again (the background: 9Ch its top
-   row, 9Eh the rows under it), 8 and 16h for the ladder (16h its top) */
+/* the map: 200 tiles a row, 76 rows. Events write 13h to close a way, 9Ch (top row) and 9Eh to
+   open it, 8 and 16h (top) for the ladder */
 #define SONIC_MAP_W         200
 #define SONIC_AT(col, row)  ((row) * SONIC_MAP_W + (col))
 #define SONIC_TILE(col, row) MAP8(SONIC_AT(col, row))
@@ -84,9 +75,8 @@ enum { A_NO_TRANSITION = 0x0865, A_NOTHING = 0x0868, A_END_FIRST = 0x09A3, A_END
 #define FR_SONICMAN_A   0x0284          /* falling (two frames), rising */
 #define FR_SONICMAN_B   0x0296
 #define FR_SONICMAN_RISE 0x02A8
-/* an enemy's own words: where the hoppers, walkers and chasers turn back (or stop), and the
-   swoopers are gone (lim_left); the chasers' box top and bottom. The chasers start at (vx, vy),
-   the swoopers come in at height vy */
+/* enemy vars: the limits where hoppers, walkers and chasers turn (swoopers vanish at lim_left);
+   the chasers' box top and bottom. Chasers start at (vx, vy); swoopers come in at height vy */
 #define lim_right       var[0]
 #define lim_left        var[1]
 #define lim_bottom      var[2]
@@ -122,8 +112,7 @@ static inline OvlFlash *sonic_flash(void) { return (OvlFlash *)&C8(FLASH_VARS); 
 static const OvlDrops sonic_drops = { SEED, NEXT_DROP, ITEMS, ITEMS_DROPPED, SCREEN_STATE };
 static const OvlDoors sonic_doors = { DOOR_TILES, DOOR_EVENTS, A_NO_TRANSITION, EVENT_STEP_AT };
 
-/* end the event running now (its routine at EVENT_END, which may change the answer), and say
-   what ends the next */
+/* run the current event's end (EVENT_END, which may change the answer) and set the next one */
 static void sonic_event_end(Mm1Transition *t, uint16_t next)
 {
     ovl_run_end(EVENT_END, t);
@@ -137,8 +126,7 @@ static uint16_t sonic_rand_next(void)
     return ovl_rand_next(SEED);
 }
 
-/* can a weapon break the block at a map offset? The blocks in the table take damage by weapon
-   (Dyna's as Volt's) until their energy is gone: 1 then */
+/* damage the block at a map offset; 1 when its energy is gone */
 static int sonic_breaks(uint16_t arm, uint16_t at)
 {
     return ovl_breaks(BLOCKS, BLOCKS_LAST, arm, at);
@@ -192,8 +180,8 @@ static void sonic_arm_walker(Mm1Obj *o, uint16_t x, uint16_t y, uint16_t left, u
     o->lim_right = right;
 }
 
-/* a chaser: after delay frames it starts at x, y (and comes again at least wait frames after it
-   is destroyed), kept inside the box */
+/* a chaser: starts at x, y after delay frames, returns at least wait frames after it dies, and
+   stays inside its box */
 static void sonic_arm_chaser(Mm1Obj *o, uint8_t delay, uint8_t wait, uint16_t x, uint16_t y,
                              uint16_t left, uint16_t right, uint16_t top, uint16_t bottom)
 {
@@ -225,9 +213,8 @@ static void sonic_arm_swooper(Mm1Obj *o, uint8_t delay, int16_t vx, uint16_t y)
     o->lim_left = 0x30;
 }
 
-/* switch the spawners first..last (k-th of the table) on: each one's thing waits its time,
-   then shows frame, damage dmg. The original leaves the last one's thing in bx, which the event
-   answers with: the touch's transition */
+/* switch spawners first..last on. The original leaves the last one's thing in bx, which becomes
+   the touch's transition */
 static void sonic_arm_spawners(Mm1Transition *t, int first, int last, uint16_t frame, uint8_t dmg)
 {
     for (int k = first; k <= last; k++) {
@@ -261,8 +248,8 @@ static void sonic_first_lot(Mm1Transition *t, const OvlCamera *cam)
     REGS(flags_zc(1, 0));
 }
 
-/* An event's end may leave ax as the answer of the event that ends it (the gates' first steps
-   keep it): those that do say so, through ovl_answer */
+/* An event's end may set ax as the answer of the event ending it (the gates' first steps keep
+   it): those do so through ovl_answer. */
 
 /* the end of the first event: those enemies go, the way on opens (map tiles), the two blocks
    there get their energy back */
@@ -323,8 +310,7 @@ static void sonic_third_lot(Mm1Transition *t, const OvlCamera *cam)
     REGS(flags_zc(1, 0));
 }
 
-/* a hopper woken by a door tile on its own (unless it is about already), its wait at 5. No
-   transition */
+/* a door tile wakes a hopper (unless already active), its wait at 5. No transition */
 static void sonic_wake_hopper(Mm1Transition *t, Mm1Obj *o, uint16_t x, uint16_t y)
 {
     if (!(o->flags & OBJ_ACTIVE)) {
@@ -506,9 +492,8 @@ static void sonic_flash_ends(Mm1Transition *t)
 /* the two gates' variables and tiles (opening 6, 8, 7; closing 6, 5), the player walked 8 right */
 static const Gate sonic_gate_vars = { EVENT_STEP_AT, GATE_COL_AT, GATE_ROW_AT, 6, 8, 7, 6, 5, 8 };
 
-/* event: the gate before the boss's corridor (overlay.h: ovl_gate_step). Its first step (at
-   the touch): the event before ends, the tiles stop, the gate is at column 96h, a sound; the
-   answer as the touch gave it, or as the end left it */
+/* event: the gate before the boss's corridor. The first step ends the previous event, stops the
+   flashing tiles, sets the gate at column 96h and plays a sound */
 static void sonic_gate_event(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
@@ -531,10 +516,9 @@ static void sonic_gate_ends(Mm1Transition *t)
     (void)t;
 }
 
-/* event: the boss's gate. Its first step: the event before ends, Sonicman comes in (his waves
-   not out), the gate is at column A9h, a sound. After the gate the player is walked right to the
-   next tile boundary while the camera's x is short of A90h (80h: the game waits), then down to
-   one if its y is above 50h; then it is over (1) */
+/* event: the boss's gate (column A9h). The first step ends the previous event and brings
+   Sonicman in. After the gate the player is walked right while the camera's x is below A90h,
+   then down while its y is above 50h; then it is over (1) */
 static void sonic_boss_gate_event(Mm1Transition *t, const OvlCamera *cam)
 {
     if (EVENT_STEP == 0) {
@@ -580,9 +564,7 @@ static void sonic_boss_ends(Mm1Transition *t)
 
 /* ---- the enemies ---- */
 
-/* the tiles that come and go: a script of 8-byte steps (count, tile, column, row, sound), FFh
-   at the end. Every step whose count has come is done: the tile put in the map, drawn if on
-   screen (and hurting the player if the tiles hurt), its sound played */
+/* the tiles that come and go (ovl_flash_tiles) */
 static void sonic_flash_frame(void)
 {
     ovl_flash_tiles(FLASH_VARS);
@@ -593,8 +575,8 @@ static OvlHit sonic_hit(Mm1Obj *o, uint8_t kind)
     return ovl_collide_obj(o, kind);
 }
 
-/* spawner spw sends its thing o out of its tile, aimed as its flags say: 0 if the map has another
-   tile there now (the spawner stops) */
+/* spawner spw sends its thing o out, aimed as its flags say. 0 if the spawner's tile has changed
+   (it stops) */
 static int sonic_spawner_sends(const SonicSpawner *spw, Mm1Obj *o)
 {
     uint16_t at = (uint16_t)(MAP_ROW(spw->row) + spw->col);
@@ -646,9 +628,8 @@ static int sonic_spawner_sends(const SonicSpawner *spw, Mm1Obj *o)
     return 1;
 }
 
-/* the spawners (SonicSpawner). When its thing's wait runs out, a spawner sends it out again from
-   its tile (and stops if the tile has been changed), aimed at the player as its flags say. Then
-   the thing is drawn (a sound when it first shows; gone off screen), moved, hits the player */
+/* the spawners (SonicSpawner): when its thing's wait runs out, a spawner sends it out again.
+   The thing is drawn (a sound when it first shows, gone off screen), moved, and hits the player */
 static void sonic_spawners_frame(void)
 {
 #if GAME_LIFT
@@ -684,8 +665,7 @@ static void sonic_spawners_frame(void)
     REGS(si = ssi);
 }
 
-/* enemy o walks MOVE_X (turned round when it faces left), turning back at walls and at its
-   limits */
+/* enemy o walks MOVE_X (negated facing left), turning at walls and its limits */
 static void sonic_walks(Mm1Obj *o)
 {
     if (o->facing & 0x80) MOVE_X = (int16_t)-MOVE_X;
@@ -696,8 +676,7 @@ static void sonic_walks(Mm1Obj *o)
     else if (o->x <= o->lim_left) o->facing = 0;
 }
 
-/* the buster takes a unit a hit from enemy o (n hits): 1 if it is beaten. The original counts
-   the hits down in cx, left so */
+/* n buster hits on enemy o, a unit each: 1 if beaten. cx left as the original counts it */
 static int sonic_buster_takes(Mm1Obj *o, uint8_t n)
 {
     REGS(ch = 0);
@@ -709,8 +688,8 @@ static int sonic_buster_takes(Mm1Obj *o, uint8_t n)
     return n != 0;
 }
 
-/* shots that hit enemy o: the buster takes a unit a hit, Sonic does nothing, Volt, Dyna and
-   explosions destroy it. 1 if it is beaten. The original counts the weapon down in ah (left so) */
+/* hits on enemy o: buster 1 unit, Sonic nothing, Volt, Dyna and explosions kill. 1 if beaten.
+   ah left as the original counts it */
 static int sonic_buster_hurts(Mm1Obj *o, OvlHit h)
 {
     if (h.hits == 0) return 0;
@@ -731,8 +710,7 @@ static void sonic_hoppers_frame(void)
     ovl_hoppers(&sonic_drops, HOPPERS, HOPPERS_LAST, MOVE_AT, FR_HOPPER, FR_HOPPER_HOP);
 }
 
-/* the walkers: walk (4 a frame) for a while, stand for a random while, turning back at walls
-   and their limits; the buster takes a unit a hit, Sonic does nothing, the others destroy them */
+/* the walkers: walk 4 a frame, stand for a random while, turn at walls and their limits */
 static void sonic_walkers_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -770,9 +748,8 @@ static void sonic_swooper_rests(Mm1Obj *o)
     ovl_leaves_ax((uint16_t)((r & 0xFF00) | o->count));    /* (as the original leaves it) */
 }
 
-/* the swoopers: after their wait they come in at the right edge of the screen and fly left at
-   their speed until past their end or the screen's left edge, then wait a random while again;
-   the buster takes a unit a hit, Sonic does nothing, the others destroy them */
+/* the swoopers: come in at the screen's right edge and fly left until past their end or the
+   left edge, then wait a random while */
 static void sonic_swoopers_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -828,9 +805,8 @@ static void sonic_chaser_closes_in(Mm1Obj *o)
     else if (o->lim_bottom <= o->y) o->y = o->lim_bottom;
 }
 
-/* the chasers: after their wait they appear at their start and close in on the player (4 a
-   frame, every other frame) inside their box; one hit destroys them, and they come back after
-   a random wait */
+/* the chasers: appear at their start and close in on the player (4 every other frame) inside
+   their box; one hit kills; they return after a random wait */
 static void sonic_chasers_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -864,8 +840,8 @@ static void sonic_chasers_frame(void)
     ovl_leave(s);
 }
 
-/* shots that hit the big walker o: explosions take two units, the buster a unit a hit, the
-   other weapons nothing. 1 if it is beaten. The original counts the weapon down in ah (left so) */
+/* hits on the big walker: explosions 2 units, buster 1, others nothing. 1 if beaten. ah left
+   as the original counts it */
 static int sonic_big_walker_hurt(Mm1Obj *o, OvlHit h)
 {
     uint8_t n = h.hits;
@@ -887,8 +863,7 @@ static int sonic_big_walker_hurt(Mm1Obj *o, OvlHit h)
     return sonic_buster_takes(o, n);
 }
 
-/* the big walker: walks to and fro between its limits (and walls); explosions take two units,
-   only the buster hurts it otherwise. Destroyed, it comes back at its start */
+/* the big walker: walks between its limits and walls; when destroyed it returns at its start */
 static void sonic_big_walker_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -919,10 +894,7 @@ done:
 static const OvlSonicman sonic_sonicman = { BOSS, WAVES, FR_SONICMAN_RISE, FR_SONICMAN_A, FR_SONICMAN_B,
                                             0xA8, 0xE8, 0xB4, WAVE_FRAMES, 0, 0 };
 
-/* Sonicman: faces the player, rises and falls (turning at heights A8h and E8h), aiming his move
-   across at the player at the top; his energy bar; at height B4h, when his waves are not out,
-   he throws three. Explosions take 10h, the buster a unit a hit, Sonic nothing, Volt and Dyna two.
-   Beaten: the frame is over, where he was */
+/* Sonicman (ovl_sonicman): turns at heights A8h and E8h, throws at B4h */
 static OvlFrame sonic_boss_frame(void)
 {
     return ovl_sonicman(&sonic_drops, &sonic_sonicman);
@@ -934,8 +906,7 @@ static void sonic_items_frame(void)
     ovl_update_items(ITEMS, ITEMS_DROPPED, ITEMS_LAST, SCREEN_STATE);
 }
 
-/* the enemies' frame, with the screen state and the camera's tile. The boss's, last, says
-   whether it is over */
+/* the enemies' frame; the boss, last, says whether it is over */
 static OvlFrame sonic_enemies_frame(uint8_t screen, uint16_t col, uint16_t row)
 {
     C8(SCREEN_STATE) = screen;
@@ -963,8 +934,8 @@ static OvlStart sonic_restart_at_start(void)
     return (OvlStart){ 2, 6 };
 }
 
-/* after a death past the fourth event: it runs again (through a far pointer to it), the start
-   is column 3, row 3Eh */
+/* after a death past the fourth event: rerun it (through a far pointer); start at column 3,
+   row 3Eh */
 static OvlStart sonic_restart_at_fourth(void)
 {
     C16(SELF_CALL + 2) = OVL_SEG;
@@ -992,8 +963,7 @@ static OvlStart sonic_restart_at_gate(void)
     return (OvlStart){ 0x96, 0 };
 }
 
-/* the stage starts afresh: gravity for the items, the hoppers and the waves, no tiles coming
-   and going, and the items placed */
+/* a fresh start: gravity for items, hoppers and waves, flashing tiles off, items placed */
 static void sonic_setup(void)
 {
     static const struct { uint8_t slot; uint16_t frame, x, y; } placed[] = {

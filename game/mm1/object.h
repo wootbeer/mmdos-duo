@@ -1,21 +1,13 @@
-/* object.h - Mega Man (MM1)'s game data as C types: the objects (the player, his shots, the
- * explosion's pieces, and the stage overlay's enemies and items), their animation frames, the
- * sprite queue, the stage map and its tile tables, and the camera and video state. Views over
- * the emulated memory (GAME_VIEW in x86.h): the game keeps these at fixed places, and the
- * verifier compares that memory, so the data stays there and C reads and writes it through these.
- *
- * MM1 is not one segment as MM3 is. Its variables are at the start of its code segment, and
- * the rest is in far buffers:
- *   - code segment 0FFA (SEG_CODE0 = game_dseg, so V8/V16/VPTR): the game's variables, the
- *     player, his shots and the explosion's pieces, the player's and the shots' frames, the
- *     sprite queue;
- *   - data segment 0000 (SEG_DATA0): the map's row table, the video state and the camera
- *     (87F0-8837), the tile tables and the map (from 89F4);
- *   - the stage overlay, 2FB0 (SEG_STAGE_BUF): its enemies, items and bosses, and their frames;
- *   - a frame's sprite data is anywhere (its far pointer: MEGA.FRM at 1540, the rest at 1FC0).
- * An object's frame is in the segment the object is in (the original reaches both through ds),
- * so the routines that move or draw objects of either kind take the segment with the object:
- * mm1_obj(seg, off), mm1_obj_frame(seg, o). */
+/* object.h - Mega Man (MM1): the game's data as C views over emulated memory (GAME_VIEW, x86.h):
+ * objects, frames, the sprite queue, the map and tile tables, the camera and video state.
+ * Unlike MM3, MM1 spans several segments:
+ *   - code segment 0FFA (SEG_CODE0, V8/V16/VPTR): variables, the player, shots, explosion,
+ *     their frames, the sprite queue;
+ *   - data segment 0000 (SEG_DATA0): row table, video state and camera (87F0-8837), tile
+ *     tables and map (from 89F4);
+ *   - the stage overlay at 2FB0 (SEG_STAGE_BUF): enemies, items, bosses and their frames;
+ *   - sprite data via far pointers (MEGA.FRM at 1540, the rest at 1FC0).
+ * An object's frame is in the object's own segment, so routines take the segment with it. */
 #ifndef MM1_OBJECT_H
 #define MM1_OBJECT_H
 #include "mm1.h"

@@ -20,16 +20,10 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/* The app's start: descore's launcher (wootbeer/gsrandroid, DescoreLauncherActivity, by the same
- * author; GPLv3, see android/README.md), for our two games. Without game data it asks for the
- * folder that holds it (the system's folder picker), copies the games it finds there (GameData)
- * and shows each game with a Play button; "Add More Game Data" picks again, and "Start my last game
- * straight away" skips this screen next time. Play starts MainActivity (SDL, platform/main.c) with
- * the game's id as its argument, so the game starts at once; quitting the game goes to the game
- * list, where "Game data..." comes back here.
- *
- * It finishes itself when the game starts, so the game is what is left in the recent apps. Opened
- * from the home screen while the game runs, it brings the game back instead. */
+/* The app's start, adapted from descore's launcher (wootbeer/gsrandroid, GPLv3, see
+ * android/README.md). It asks for the game folder, copies the games (GameData) and starts
+ * MainActivity with the chosen one. It finishes when the game starts; opened while the game runs,
+ * it brings the game back. */
 public class LauncherActivity extends Activity {
     private static final String TAG = "mmdos-duo";
     private static final int REQ_PICK_FOLDER = 4242, REQ_SAVE_LOG = 4243;
@@ -37,7 +31,7 @@ public class LauncherActivity extends Activity {
     static final String EXTRA_SHOW_PICKER = "show_picker";
     private static final String PREFS = "mmdos-duo", PREF_TREE = "gameFolder", PREF_LAST = "lastGame", PREF_AUTO = "autoLast";
 
-    /* what the last copy did, for the game list (MainActivity takes it) */
+    /* the last copy's result, for the game list (MainActivity takes it) */
     static volatile String lastStatus;
 
     private float sizeBias;
@@ -192,13 +186,13 @@ public class LauncherActivity extends Activity {
 
     // --- the log ----------------------------------------------------------------------------
 
-    /* the game's log of its last run (platform/main.c, log_open): kept until the game starts again */
+    /* the log of the game's last run (platform/main.c, log_open) */
     private java.io.File logFile() {
         java.io.File dir = getExternalFilesDir(null);
         return new java.io.File(dir != null ? dir : getFilesDir(), "mmdos-duo.log");
     }
 
-    /* "Save Log": the system's save dialog, to put a copy where it can be sent from */
+    /* "Save Log": copy the log where the system's save dialog says */
     private void saveLog() {
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);

@@ -1,4 +1,4 @@
-/* sound.c - the PC speaker's sound effects: MM1's play_sound and timer interrupt (sprite_queue.c,
+/* sound.c - PC speaker sound effects: MM1's play_sound and timer interrupt (sprite_queue.c,
  * input_timer.c), MM3's sound_play and timer interrupt (player_move.c, system.c). */
 #include "sound.h"
 

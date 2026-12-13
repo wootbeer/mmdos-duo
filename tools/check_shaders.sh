@@ -1,7 +1,7 @@
 #!/bin/sh
-# Checks every shader of the client as phones see them (GLSL ES 1.00, strict like the Mali and
-# Samsung drivers), with glslangValidator. Needs a display with OpenGL (or xvfb-run).
-# usage: tools/check_shaders.sh path/to/mmdos-duo      (from Operation Carnage's tools/check_shaders.sh)
+# Checks every client shader as phones see them (GLSL ES 1.00, strict like the Mali and Samsung
+# drivers) with glslangValidator. Needs a display with OpenGL (or xvfb-run).
+# usage: tools/check_shaders.sh path/to/mmdos-duo
 set -e
 out=$(mktemp -d)
 MMDOS_DUMP_SHADERS="$out" SDL_AUDIODRIVER=dummy "$1" --frames 2 --ini "$out/none.ini" >/dev/null 2>&1 || true

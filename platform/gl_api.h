@@ -1,6 +1,5 @@
-/* gl_api.h - OpenGL for render.c: OpenGL ES 2 on Android, and on the PC desktop OpenGL 2.1
- * loaded through SDL (nothing links against the GL library). render.c sticks to what both have.
- * From Operation Carnage's src/sys/gl_api.h. */
+/* gl_api.h - OpenGL for render.c: GLES 2 on Android; on the PC, OpenGL 2.1 loaded through SDL
+ * so nothing links against the GL library. From Operation Carnage's src/sys/gl_api.h. */
 
 #ifndef MMDOS_GL_API_H
 #define MMDOS_GL_API_H
@@ -43,7 +42,7 @@ static inline int glr_load(void) { return 1; }
 	X(PFNGLDISABLEVERTEXATTRIBARRAYPROC, glDisableVertexAttribArray) \
 	X(PFNGLACTIVETEXTUREPROC, glActiveTexture)
 
-/* OpenGL 1.1 functions, loaded too so nothing links against the GL library */
+/* OpenGL 1.1 functions */
 typedef void (APIENTRY *gl_viewport_fn)(GLint, GLint, GLsizei, GLsizei);
 typedef void (APIENTRY *gl_clearcolor_fn)(GLclampf, GLclampf, GLclampf, GLclampf);
 typedef void (APIENTRY *gl_clear_fn)(GLbitfield);
@@ -56,7 +55,6 @@ typedef void (APIENTRY *gl_texSubImage2D_fn)(GLenum, GLint, GLint, GLint, GLsize
 typedef void (APIENTRY *gl_drawArrays_fn)(GLenum, GLint, GLsizei);
 typedef void (APIENTRY *gl_enable_fn)(GLenum);
 typedef void (APIENTRY *gl_blendFunc_fn)(GLenum, GLenum);
-typedef void (APIENTRY *gl_colorMask_fn)(GLboolean, GLboolean, GLboolean, GLboolean);
 typedef void (APIENTRY *gl_pixelStorei_fn)(GLenum, GLint);
 typedef void (APIENTRY *gl_readPixels_fn)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *);
 typedef GLenum (APIENTRY *gl_getError_fn)(void);
@@ -75,7 +73,6 @@ typedef GLenum (APIENTRY *gl_getError_fn)(void);
 	X(gl_enable_fn, glEnable) \
 	X(gl_enable_fn, glDisable) \
 	X(gl_blendFunc_fn, glBlendFunc) \
-	X(gl_colorMask_fn, glColorMask) \
 	X(gl_pixelStorei_fn, glPixelStorei) \
 	X(gl_readPixels_fn, glReadPixels) \
 	X(gl_getError_fn, glGetError)
@@ -122,7 +119,6 @@ GL_FUNCTIONS11(GL_DECLARE)
 #define glEnable p_glEnable
 #define glDisable p_glDisable
 #define glBlendFunc p_glBlendFunc
-#define glColorMask p_glColorMask
 #define glPixelStorei p_glPixelStorei
 #define glReadPixels p_glReadPixels
 #define glGetError p_glGetError

@@ -13,7 +13,7 @@
 #endif
 
 #ifdef _WIN32
-/* UTF-8 to the wide characters Windows' own calls take; 0 if it does not fit */
+/* UTF-8 to UTF-16; 0 if it does not fit */
 static int wide(const char *s, wchar_t *w, int n)
 {
     return MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n) > 0;

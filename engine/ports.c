@@ -1,6 +1,5 @@
-/* ports.c - the PC's I/O ports (ports.h): each to the model behind it, the clock's (timer,
- * interrupt controller, speaker gate, retrace), the video cards' (engine/display), the keyboard's
- * and the joystick's. Moved from the test rig's PC; the rig links it too. */
+/* ports.c - the PC's I/O ports, routed to the clock, the video cards, the keyboard and the
+ * joystick. The rig links it too. */
 #include "ports.h"
 #include "machine.h"
 #include "clock.h"
@@ -39,13 +38,13 @@ void eng_port_out(uint16_t p, uint8_t v)
 }
 
 /* ---------------- input ---------------- */
-/* a key: queued, the clock delivers it to port 60h with the keyboard interrupt */
+/* queued; the clock delivers it to port 60h with the keyboard interrupt */
 void eng_input_key(uint8_t sc)
 {
     if (M.kq_n < 64) M.kq[M.kq_n++] = sc;
 }
 
-/* the joystick: its axes time out after the one-shot at port 201h fires */
+/* the joystick's axes time out after the one-shot at port 201h fires */
 static int joy_mid = 40, joy_reach = 30;
 
 void eng_ports_joystick_range(int mid, int reach)

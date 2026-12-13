@@ -1,4 +1,4 @@
-# Widescreen "Wide" (docs/ENGINE.md, Phase 5): a copy of tests/mm3_p2_enemies.txt, run with renderer = enhanced,
+# Widescreen "Wide" (docs/ENGINE.md): a copy of tests/mm3_p2_enemies.txt, run with renderer = enhanced,
 # widescreen = 2 and --pokes (tools/wide.py). Play differs from the original's, so its traces are its own.
 # Mega Man 3: stage 1 with more enemies put in the free slots 1-5 to the right of the player, who fires at them:
 # a three-shot turret, a leaping ambusher whose area covers him, a thrower, a walker, and a falling block whose

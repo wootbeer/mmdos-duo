@@ -1,21 +1,21 @@
 """Sum up RIG_WRITERS reports: who writes which part of a game's memory.
 
   RIG_WRITERS=w1.txt rig/rig gamefiles/mm1 gamefiles/mm1/MM.EXE -f N -i tests/mm1_ega.txt -g mm1
-  python3 tools/writers.py mm1 w1.txt w2.txt ...     [--bytes] [--min N]
+  python3 tools/writers.py mm1 w1.txt w2.txt ...     [--raw] [--min N]
 
-The rig puts each byte's last write down to the innermost converted routine running (the original
-running; see rig/verify.c). This merges several runs (several cards and stages) and prints the
-regions of the game's memory, relative to the load segment, with the kinds of code that wrote them:
+The rig records, for each byte, the innermost converted routine that last wrote it (rig/verify.c).
+This merges several runs and prints the regions of the game's memory, relative to the load
+segment, with the kinds of code that wrote them:
   game     the game's logic (objects, player, weapons, the stage, the main loop, ...)
   driver   the video drivers (MM1 vdrv_*.c; MM3 video_*.c, cga_setup.c)
   load     the file loaders (MM1 stage_files.c, asset_load.c; MM3 level_files.c)
   dos      a BIOS/DOS call (a file read into a buffer, a vector set)
   isr      the timer and keyboard interrupts
   none     outside any converted routine (start-up)
-and the routines that wrote most of it. Each byte gets one label: game (and game+driver when
-both wrote it), driver, isr, loaded (only loaders or DOS), image (only the EXE's own start-up);
---raw keeps the sets of kinds instead. With --min N, regions under N bytes merge into their
-neighbours' lines (default 16). The table in docs/ENGINE.md ("State digest") was made from this.
+and the routines that wrote most of it. Each byte gets one label: game (game+driver when both
+wrote it), driver, isr, loaded (only loaders or DOS) or image (only the EXE's start-up); --raw
+keeps the sets of kinds instead. --min N merges regions under N bytes into their neighbours
+(default 16). The table in docs/ENGINE.md ("State digest") was made from this.
 """
 import glob, os, re, sys
 from collections import Counter, defaultdict

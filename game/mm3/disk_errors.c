@@ -1,14 +1,7 @@
-/* disk_errors.c - Mega Man 3: reading a level file, "insert the disk" prompts, the DOS
-   critical-error handler and the fatal-error screen (AFBF-B13A). The disk prompt and the
-   fatal path are reached by tests/mm3_loop_fatal.txt.
-
-   Plain C where the work allows (docs/CONVERTING.md): the prompt, printing and the file reader
-   are plain functions. The DOS and BIOS calls stay register code (dos_int) in small helpers;
-   the critical-error handler (reached through the int 24h vector) and the fatal-error screen
-   (jumped to, it resets the stack and leaves for DOS) stay exact register routines. So this is
-   a file of the machine's interface (GAME_MACHINE): registers in both builds.
-   The prompts wait for a key the keyboard interrupt delivers; spend() lets the rig deliver
-   due interrupts while C code waits. */
+/* disk_errors.c - Mega Man 3: reading a level file, the "insert the disk" prompt, the DOS
+ * critical-error handler and the fatal-error screen (AFBF-B13A). Register code in both builds
+ * (GAME_MACHINE): the handler and the fatal screen are reached by vector and by jump.
+ * The prompts wait on the keyboard interrupt; spend() lets the rig deliver it. */
 #define GAME_MACHINE
 #include "level_files.h"
 #include "main_loop.h"
@@ -39,8 +32,7 @@ static int wait_retry_or_abort(void)
 #define DISK_MSG_2          0x2257              /* insert disk 2 */
 #define SOUND_DISK          0x0B
 
-/* the driver's message routine for the text at text, keeping the registers the prompt keeps
-   (all but ax and the flags) */
+/* draws the message at text; keeps all registers but ax and the flags, as the prompt does */
 static void disk_message(uint16_t text)
 {
     uint16_t sds = ds, ses = es, ssi = si, sdi = di, sbx = bx, scx = cx, sdx = dx;
@@ -109,8 +101,7 @@ void disk_error_install(void)
 
 /* ---- text through the BIOS ---- */
 
-/* print the text at text (ends with 0), each character through the BIOS (teletype, page 0,
-   colour 3); returns where its 0 is */
+/* prints the 0-ended text through the BIOS teletype (colour 3); returns where its 0 is */
 uint16_t bios_print(uint16_t text)
 {
     for (uint8_t c; (c = V8(text)) != 0; text++) sh_bios_putc(c, 3);
@@ -154,9 +145,8 @@ static void fatal_print(uint16_t off)
     ax = sax;
 }
 
-/* the fatal-error screen's work: back to text mode, say what went wrong (file_error:
-   FILE_ERR_*, the file file_name), wait for a key, the stack back to the start. Returns where
-   the game leaves from (EXIT_*), with the flags of the original's test */
+/* text mode, the message for file_error (FILE_ERR_*), wait for a key, reset the stack.
+   Returns the exit to take (EXIT_*), with the flags of the original's test */
 static uint16_t fatal_screen(void)
 {
     sh_bios_mode(3);                            /* text mode */
@@ -194,8 +184,8 @@ void fatal_file_error(void)
 #endif /* GAME_LIFT */
 
 #if !GAME_LIFT
-/* the jump to the fatal-error screen (EXIT_WITH_ERROR, FILE_FATAL), as plain C: the screen,
-   charged as fatal_file_error, then the way out it chose (machine.c). Does not come back */
+/* the jump to the fatal-error screen (EXIT_WITH_ERROR, FILE_FATAL), charged as fatal_file_error,
+   then the exit it chose (machine.c). Does not return */
 void mm3_fatal(void)
 {
     uint16_t to;
@@ -204,7 +194,7 @@ void mm3_fatal(void)
 }
 #endif
 
-/* stop with file_error = why at the fatal-error screen. It never comes back: it leaves for DOS */
+/* the fatal-error screen with file_error = why. Does not return */
 void level_file_fatal(uint8_t why)
 {
     file_error = why;
@@ -229,8 +219,7 @@ static int dos_open(uint16_t name)
     return !get_cf();
 }
 
-/* read up to n bytes of the file to seg:0 (DOS): 1 if it read (ax = the bytes read). ds is
-   left at seg, as the original leaves it */
+/* read up to n bytes to seg:0: 1 if it read (ax = bytes). Leaves ds = seg, as the original */
 static int dos_read(uint16_t handle, uint16_t seg, uint16_t n)
 {
     bx = handle;
@@ -249,8 +238,8 @@ static void dos_close(uint16_t handle)
     dos_int(0x21);
 }
 
-/* open the level file file_name (asking for the disk while it is not there), read all of it
-   (up to FILE_MAX bytes) into file_buf_seg and close it. If it can't, the fatal-error screen */
+/* reads file_name whole (up to FILE_MAX) into file_buf_seg, prompting for the disk while it is
+   missing. On failure, the fatal-error screen */
 void level_file_load(void)
 {
     while (!dos_open(file_name)) {

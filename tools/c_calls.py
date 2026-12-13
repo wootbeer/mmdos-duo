@@ -1,18 +1,12 @@
-"""Which converted routines the C of a converted routine calls directly (a plain C call, or a
-function pointer it names), not through call_asm and the other ways the rig sees. Read from the
-sources, roughly: a routine's body, and the bodies of the helpers and macros it uses (not converted
-routines themselves), are searched for the names of converted routines. Used by tools/gen_costs.py.
+"""List the converted routines each converted routine calls directly from C (a plain call or a
+function pointer it names), not through call_asm. Searches a routine's body and the helpers and
+macros it uses. Used by tools/gen_costs.py.
 
-Plain C (docs/CONVERTING.md): a routine whose marker says plain=f (// @lift BBDD near plain=move_obj_x)
-has its work in the plain function f, and the @lift function is a wrapper around it. A call of f
-from anywhere but that wrapper counts as a call of the routine. What is inside CHARGED(...) is not
-a direct call: the routine charges its own time there, as with call_asm (CHARGED_AT too).
+A call of a routine's plain function (// @lift ... plain=f) from outside its wrapper counts as a call
+of the routine. Calls inside CHARGED(...) and the like do not count: the callee charges its own time.
 
-One source, two builds (docs/CONVERTING.md): the rig's (GAME_LIFT: the @lift wrappers and the calls
-through registers, which its verifier checks) and the client's (direct calls). By default the rig's
-build is read: #if GAME_LIFT blocks in, their #else out, REGS(...) in. With --client the client's:
-the #else in, the GAME_LIFT blocks and REGS(...) out, and a routine whose wrapper the client does not
-build starts from its plain function. Both must list the same calls (the time table is one).
+By default the rig's build is read (#if GAME_LIFT sides and REGS(...) in); --client reads the
+client's. Both must list the same calls, since there is one time table.
 
   python3 tools/c_calls.py mm1|mm3 [--client]
 """
@@ -54,7 +48,7 @@ def branches(src):
 
 
 def strip_call(src, name, repl):
-    """each name(...) replaced by repl (balanced parentheses)"""
+    """replace each name(...) by repl (balanced parentheses)"""
     out, i = [], 0
     for m in re.finditer(r'\b%s\s*\(' % name, src):
         if m.start() < i:
@@ -70,8 +64,7 @@ def strip_call(src, name, repl):
 
 
 def strip(src):
-    """comments, strings and character constants out, the other build's side, and what CHARGED(...)
-    calls"""
+    """remove comments, strings, character constants, the other build's side and CHARGED(...) calls"""
     src = re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
                  lambda m: ' ' if m.group(0)[0] in '/' else '0', src, flags=re.S)
     src = branches(src)
@@ -79,18 +72,7 @@ def strip(src):
         src = strip_call(src, 'REGS', '0')
     src = re.sub(r'\bVIA_REGS\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)',
                  lambda m: m.group(2 if CLIENT else 1), src)
-    out, i = [], 0
-    for m in re.finditer(r'\b(?:CHARGED(?:_AT|_BY|_ARG|_BY_ARG)?|DRV(?:_ARG|_GET)?|VIA)\s*\(', src):
-        if m.start() < i:
-            continue
-        j, d = m.end(), 1
-        while j < len(src) and d:
-            d += {'(': 1, ')': -1}.get(src[j], 0)
-            j += 1
-        out.append(src[i:m.start()] + 'CHARGED()')
-        i = j
-    out.append(src[i:])
-    return ''.join(out)
+    return strip_call(src, r'(?:CHARGED(?:_AT|_BY|_ARG|_BY_ARG)?|DRV(?:_ARG|_GET)?|VIA)', 'CHARGED()')
 
 
 def lifted_names(game, flag=None):

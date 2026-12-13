@@ -1,9 +1,6 @@
 /* player_weapons.c - Mega Man 3: firing the Mega Buster and the six weapons, moving the
  * shots, shots breaking blocks, items, and enemies touching the player or being shot.
- *
- * Plain C, with @lift wrappers for register code (see player_move.c). Where what the original
- * leaves in the registers comes from the last turn of a loop (the shots), the wrapper runs the
- * loop itself, a plain call a turn, and sets the registers after each as the original does. */
+ * Where the original's registers come from a loop's last turn, the wrapper runs the loop. */
 #include "player.h"
 
 /* ---- firing ---- */
@@ -204,9 +201,8 @@ static void vid_draw_map_tile(uint16_t col, uint16_t row, uint8_t tile)
 #endif
 }
 
-/* the shot where it is: a column of breakable blocks there breaks if this weapon breaks it
-   (the whole column, each block to its next tile, redrawn) and stops the shot; so does any
-   other wall */
+/* the shot against the map: walls and breakable blocks stop it. A breakable column this weapon
+   breaks moves each block to its next tile and is redrawn */
 static void shot_against_map(Mm3Obj *s)
 {
     Mm3Map *m = mm3_map();
@@ -377,9 +373,9 @@ static int boxes_meet(const Mm3Obj *a, const Mm3Obj *b)
     return !(a->left > b->right || a->right < b->left || a->top > b->bottom || a->bottom < b->top);
 }
 
-/* the enemy e (its type: 3Fh an item number, 80h it can be shot) against the player and the
-   shots: the player picks up an item or is hurt (weapon 2's shot shields him), and shots that
-   hit it go. Returns the shots that hit, 1 for an item picked up */
+/* the enemy e (type: 3Fh an item number, 80h shootable) against the player and his shots: an
+   item is picked up or the player hurt (weapon 2 shields him). Returns the shots that hit, 1
+   for an item picked up */
 uint8_t touch_player(Mm3Obj *e, uint8_t type)
 {
     Mm3Obj *p = player_obj();

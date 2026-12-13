@@ -1,12 +1,6 @@
-/* enemy_walkers.c - Mega Man 3: the robots of the levels (9D45-A7BA).
- *
- * Each is an object handler, run every frame for its object. On the first frame (OBJ_PRESENT
- * without OBJ_ACTIVE) it sets itself up at its home position; after that it is drawn (blinking
- * while its timer counts down after a hit), and unless the enemies are held it moves, takes the
- * player's hits and may fire.
- *
- * Plain C (see enemy.h): a plain function per robot, and its routine for the object loop. These
- * draw with spr_queue as C, and call the box, damage and spawners as the original's C did. */
+/* enemy_walkers.c - Mega Man 3: the robots of the levels (9D45-A7BA). Each is an object
+ * handler: it sets itself up on its first frame, then draws itself and, unless the enemies are
+ * held, moves, takes the player's hits and may fire. */
 #include "enemy.h"
 
 #define FLYER_GUARD_FRAMES      0x1EF7
@@ -123,9 +117,8 @@ static int flyer_guard_frame(Mm3Obj *o)
 void robot_flyer_guard(void) { ENEMY_RUN(flyer_guard_frame(obj_at(si))); }
 #endif /* GAME_LIFT */
 
-/* walking robots: walk, turn at ledges and walls; two of them fire. (enemies.c has a walker_frame
-   too: tools/c_calls.py reads the two as one, as it read the two files' walker() before, so the
-   time table (costs.txt) still counts the calls it counted: see docs/CONVERTING.md, Plain C) */
+/* walking robots: walk, turn at ledges and walls; two of them fire. enemies.c has a walker_frame
+   too: tools/c_calls.py reads the two as one, which the time table (costs.txt) relies on */
 static int walker_frame(Mm3Obj *o, uint16_t frames, uint8_t health)
 {
     if (!(o->flags & OBJ_ACTIVE)) {
@@ -211,9 +204,9 @@ static int turret_frame(Mm3Obj *o)
 void turret_four_way(void) { ENEMY_RUN(turret_frame(obj_at(si))); }
 #endif /* GAME_LIFT */
 
-/* the patroller's move: paces 78h pixels ahead of its target (the player when he is in its
-   area, else home) and turns at random, rising or sinking (state 3: back down). The original
-   works it out in ax, bx and dl, and what it leaves there can reach the return, so this does too */
+/* the patroller's move: paces 78h pixels ahead of its target (the player in its area, else
+   home), turns at random, rises or sinks (state 3: back down). Leaves ax, bx, dl as the
+   original, since they can reach the return */
 static void patroller_move(Mm3Obj *o)
 {
     const Mm3Obj *p = player_obj();
@@ -416,10 +409,9 @@ void walker_stop_shoot(void) { ENEMY_RUN(stop_shoot_frame(obj_at(si))); }
 #define WANDER_UP       4
 #define WANDER_UPDOWN   (WANDER_DOWN | WANDER_UP)
 
-/* flying robots that wander in their area: at an edge or a wall they turn and pick new
-   directions at random. The original's edge tests leave ax and bx, so these do too. in_cx: what
-   the original has in cx when it is called (the objects left, from the object loop); the move
-   down or up takes what it has in cx there as its move across */
+/* flying robots that wander in their area, turning at random at edges and walls. The edge
+   tests leave ax and bx as the original. in_cx: the original's cx on entry (objects left, from
+   the object loop), which its vertical move takes as its move across */
 static int wanderer_frame(Mm3Obj *o, uint16_t frames, uint16_t in_cx)
 {
     if (!(o->flags & OBJ_ACTIVE)) {

@@ -1,10 +1,6 @@
 /* enemies.c - Mega Man 3: handlers of the ordinary stage enemies (turrets, walkers, falling
- * blocks, a lift). Each runs once a frame for its object: the first time it sets the object up
- * from where the stage placed it, after that it draws it, moves it, fires, and takes the
- * player's hits. The object loop runs only objects marked present, so the "not present" exits
- * are never taken.
- *
- * Plain C (see enemy.h): a plain function per enemy, and its routine for the object loop. */
+ * blocks, a lift). The object loop runs only present objects, so the "not present" exits are
+ * never taken. */
 #include "enemy.h"
 
 /* frames (the first of each enemy's animation frames; its shots' frames follow) */
@@ -243,9 +239,8 @@ static int tile_still_there(Mm3Obj *o)
 }
 
 #define BLOCK_GOES_ON   (-1)
-/* a block's step (was) when it is not falling: it shakes (0-3) or crumbles (5 on), a frame on
-   every second step; shown until it is gone after the last. BLOCK_GOES_ON for a crumbling step
-   before gone_at that goes on (to hurt the player) */
+/* a block's step (was) when not falling: it shakes (0-3) or crumbles (5 on), a frame every
+   second step. BLOCK_GOES_ON: a crumbling step before gone_at that goes on to hurt the player */
 static int block_step(Mm3Obj *o, uint8_t was, uint8_t shakes_to, uint8_t gone_at)
 {
     o->step++;
@@ -428,9 +423,8 @@ static int walker_look(Mm3Obj *o)
     return solid_of(i) & TILE_FLOOR ? LOOK_WALK : LOOK_TURN;      /* ground under the next step, or an edge */
 }
 
-/* walks along, turns at walls and edges it can't climb, hops up single steps. The shooting one
-   also fires along the ground. damage, health: what it is set up with. (The name is shared with
-   enemy_walkers.c's walkers, for tools/c_calls.py: see there) */
+/* walks along, turns at walls and edges it can't climb, hops up single steps; the shooting one
+   fires along the ground. Named like enemy_walkers.c's walker_frame on purpose (see there) */
 static int walker_frame(Mm3Obj *o, uint16_t frames, uint8_t damage, uint8_t health)
 {
     if (!(o->flags & OBJ_ACTIVE)) {

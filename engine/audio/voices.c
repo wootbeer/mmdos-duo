@@ -1,20 +1,16 @@
-/* voices.c - the Enhanced path's voices: what the sequencer (sequencer.c) plays, made as
- * sound. Each voice is an oscillator at the note of the divisor it was given (1193182 Hz /
- * divisor, as the speaker), with an instrument, an envelope, a gain (the volume of its kind
- * of sound), a place left to right, and, with Chorus, a second oscillator a little sharper.
+/* voices.c - the Enhanced path's voices. Each is an oscillator at its divisor's note, with an
+ * instrument, an envelope, a gain, a pan and, with Chorus, a second slightly sharp oscillator.
+ * The sequencer's events are applied on the speaker's timeline (spk_time_us), so the voices
+ * sound where the speaker would.
  *
- * The sequencer's events come with their machine time; they are applied at the sample of that
- * time, on the speaker's timeline (spk_time_us), so the voices sound where the speaker would.
- *
- * Instruments (Settings "Instruments", by kind of sound):
+ * Instruments:
  *   Square      the speaker's square (band-limited with polyBLEP)
  *   Pulse 25%   thinner, brighter
  *   Pulse 12.5% thinner still, nasal
  *   Triangle    soft and hollow, like the NES's bass channel
  *   Soft        a rounded wave: a sine with a little of its third harmonic
- * With instruments off every voice is a plain square, switched on and off as the speaker is.
- * With them on each note has a short attack, a decay toward a sustain (a new divisor starts
- * the decay again) and a release at the end of the sound, so sounds no longer click.
+ * With instruments off every voice is a plain square. With them on each note has an attack, a
+ * decay toward a sustain and a release, so sounds do not click.
  */
 #include "audio_int.h"
 #include <string.h>
@@ -22,11 +18,6 @@
 
 const char *const eng_inst_names[ENG_INST_COUNT] = { "Square", "Pulse 25%", "Pulse 12.5%", "Triangle", "Soft" };
 const char *const eng_inst_keys[ENG_INST_COUNT] = { "square", "pulse25", "pulse12", "triangle", "soft" };
-/* shots bright and thin, hits square, blasts square, items a triangle, menus thin, the rest soft */
-const int eng_inst_defaults[ENG_KINDS] = {
-    ENG_INST_PULSE25, ENG_INST_SQUARE, ENG_INST_SQUARE, ENG_INST_TRIANGLE, ENG_INST_PULSE12, ENG_INST_SOFT,
-};
-
 /* each instrument's envelope (seconds), level and duty */
 typedef struct { float attack, decay, sustain, release, level, duty; } VoiceInst;
 static const VoiceInst voice_insts[ENG_INST_COUNT] = {
@@ -93,7 +84,6 @@ static void voice_apply(const VoiceEv *e)
         v->div = (uint16_t)e->b;
         break;
     case VEV_PAN: v->pan = e->a / 1000.0f; break;
-    case VEV_OFF: v->on = 0; break;
     default: break;
     }
 }
@@ -199,7 +189,7 @@ void voices_take(long long n, float *l, float *r, int *active)
     *active = any;
 }
 
-/* the voices' state, for save states (aud_vars, mixer.c) */
+/* the voices' state, for save states */
 const GameVar aud_voice_vars[] = {
     { voices, sizeof voices }, { vev, sizeof vev }, { &vev_head, sizeof vev_head }, { &vev_n, sizeof vev_n }, { 0, 0 },
 };

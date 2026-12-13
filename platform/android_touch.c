@@ -1,14 +1,8 @@
-/* android_touch.c - the on-screen touch controls on Android: their layout and the game's buttons, on
- * descore's touch module (android/app/jni/descore). TouchControlsView.java, a view over SDL's surface,
- * forwards touches here and draws the shapes descore reports (on the UI thread); main.c reads the
- * buttons held (atouch_held) and says each frame whether the controls are for now and what their
- * settings are (atouch_frame). The two threads meet in atomics only.
- *
- * Left: a d-pad (8 ways). Right: JUMP and FIRE, WEAPON above FIRE. Top right, one under another:
- * MENU (the settings: Java sends F12), ENTER and ESC. The top left is left free for the energy bars.
- * Touch controls (the Controls page): Auto hides them while a gamepad is in use (the Retroid
- * Pocket's own included) and a touch brings them back; Always keeps them; Off. Size: descore's 9
- * steps; opacity: 30 to 100%. */
+/* android_touch.c - the Android touch controls, on descore's touch module (android/app/jni/descore).
+ * TouchControlsView.java forwards touches and draws the shapes on the UI thread; main.c reads the
+ * held buttons on SDL's thread. The two threads share only atomics.
+ * Layout: d-pad left; JUMP, FIRE and WEAPON right; MENU, ENTER and ESC top right (the top left
+ * stays free for the energy bars). */
 #ifdef __ANDROID__
 #include <jni.h>
 #include <math.h>
@@ -17,7 +11,7 @@
 #include "../android/app/jni/descore/descore_touch.h"
 
 enum { B_JUMP, B_FIRE, B_WEAPON, B_ESC, B_ENTER, B_MENU, B_COUNT };
-/* the control each button holds (main.c's PAD_*, see android_touch.h) */
+/* the control each button holds (ATOUCH_*) */
 static const unsigned char b_pad[B_COUNT] = { ATOUCH_JUMP, ATOUCH_FIRE, ATOUCH_WEAPON, ATOUCH_BACK, ATOUCH_START, 0 };
 static const char *const b_label[B_COUNT] = { "JUMP", "FIRE", "WEAPON", "ESC", "ENTER", "MENU" };
 
@@ -28,7 +22,7 @@ static SDL_atomic_t changed;            /* a setting changed: Java lays them out
 
 /* UI thread only */
 static int initialized, menu_tapped, gamepad_in_use;
-static int pad_dirs;                    /* the d-pad's bits, kept apart from the buttons' */
+static int pad_dirs;                    /* the d-pad's bits, apart from the buttons' */
 static int button_bits;
 
 static void publish(void) { SDL_AtomicSet(&held, pad_dirs | button_bits); }
@@ -86,7 +80,7 @@ static void layout(int width, int height)
     button(B_ESC, w - m - tw, m + 2 * (th + gap), tw, th);
 }
 
-/* the gamepad hides them only in Auto */
+/* a gamepad in use hides them only in Auto */
 static void apply_gamepad(void)
 {
     if (initialized) descore_touch_set_gamepad_connected(gamepad_in_use && SDL_AtomicGet(&mode) == ATOUCH_AUTO);
@@ -145,7 +139,7 @@ JNIEXPORT void JNICALL JFN(nativeSetGamepadInUse)(JNIEnv *env, jclass cls, jbool
     apply_gamepad();
 }
 
-/* releases whatever the controls hold (they went out of use: the settings opened, say) */
+/* release everything (the controls went out of use) */
 JNIEXPORT void JNICALL JFN(nativeReleaseAll)(JNIEnv *env, jclass cls)
 {
     (void)env; (void)cls;
@@ -154,7 +148,7 @@ JNIEXPORT void JNICALL JFN(nativeReleaseAll)(JNIEnv *env, jclass cls)
     publish();
 }
 
-/* shapes to draw, 7 floats each (kind, button, x, y, w, h, alpha); how many */
+/* shapes to draw, 7 floats each (kind, button, x, y, w, h, alpha); returns the count */
 JNIEXPORT jint JNICALL JFN(nativeGetShapes)(JNIEnv *env, jclass cls, jfloatArray out)
 {
     (void)cls;
@@ -178,8 +172,7 @@ JNIEXPORT jstring JNICALL JFN(nativeButtonLabel)(JNIEnv *env, jclass cls, jint b
     return (*env)->NewStringUTF(env, b >= 0 && b < B_COUNT ? b_label[b] : "");
 }
 
-/* bit 0: the controls are for now (a game runs, the settings are closed, not Off); bit 1: a setting
-   changed, lay them out again */
+/* bit 0: the controls are active (in a game, settings closed, not Off); bit 1: lay them out again */
 JNIEXPORT jint JNICALL JFN(nativePoll)(JNIEnv *env, jclass cls)
 {
     (void)env; (void)cls;

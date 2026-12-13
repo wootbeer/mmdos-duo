@@ -1,25 +1,21 @@
-"""Widescreen "Wide" (docs/ENGINE.md, Phase 5): the client's own references for the wide test scripts.
+"""Widescreen "Wide" (docs/ENGINE.md): the client's own references for the wide test scripts.
 
   python3 tools/wide.py record [-j 3] [--dir ref/wide] [--client platform/mmdos-duo] [script ...]
   python3 tools/wide.py check  [-j 3] [--dir ref/wide] [--client platform/mmdos-duo] [script ...]
   python3 tools/wide.py gate   [-j 3] [--client platform/mmdos-duo] [script ...]
   python3 tools/wide.py crash  [-j 3] [--client platform/mmdos-duo] [script ...]
 
-Wide changes play, so the rig (which plays as the original) has no reference for it: the client
-is its own. Each script of tests/wide/ (copies of stage scripts) runs to 300 frames past its last
-line with renderer = enhanced, widescreen = 2, --pokes (as the rig does the scripts' pokes) and
---fast, under SDL's dummy video and audio drivers:
+Wide changes play, so the rig has no reference for it and the client is its own. Each script
+of tests/wide/ runs to 300 frames past its last line with Wide on, under SDL's dummy drivers:
     mmdos-duo GAME --frames N --script S --ini wide.ini --pokes --fast --state state.txt
               --shot shot.bmp --wav sound.wav
-record keeps DIR/<script>/state.txt (the state trace) and hashes.txt (SHA-256 of the last
-picture and of the sound); check runs them again and compares (exit 1 if any differs). DIR is
-local (ref/ is in .gitignore): the traces come from your game files.
-gate: the save-state check of Phase 4 with Wide on: a state saved at 35%, 70% and 93% of the run
-and loaded gives the same state trace from there, the same last picture and the same sound's
-tail as the run not interrupted, and saving changes nothing.
-crash: every test script (tests/mm1_*, tests/mm3_*, the pokes too) with Wide on: each must run
-to its last frame (they desync from their inputs: that is expected), with nothing on stderr but
-SDL's notes (and the DOS layer's note of a file not there, which mm3_loop_fatal asks for).
+record keeps DIR/<script>/state.txt and hashes.txt (SHA-256 of the last picture and of the
+sound); check runs them again and compares (exit 1 if any differs). DIR is local (ref/ is in
+.gitignore): the traces come from your game files.
+gate: states saved at 35%, 70% and 93% and loaded must give the same trace, picture and sound
+tail as the uninterrupted run, and saving must change nothing.
+crash: every test script with Wide on must reach its last frame (desyncs are expected) with
+nothing on stderr but SDL's notes and the missing-file note mm3_loop_fatal asks for.
 """
 import argparse, concurrent.futures, glob, hashlib, os, shutil, subprocess, sys, tempfile
 

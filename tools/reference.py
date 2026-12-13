@@ -4,25 +4,23 @@
   python3 tools/reference.py check  [-j 3] [--dir ref] [--rig rig/rig] [script ...]
   python3 tools/reference.py pacing [--dir ref] [--markdown]
 
-record runs each script (tests/mm1_*.txt, tests/mm3_*.txt; to 300 frames past its last line, as
-tools/verify.sh) with
+record runs each test script to 300 frames past its last line with
     rig -c -g GAME -H -S state.txt -A speaker.txt
-and keeps, in DIR/<script>/:
-    state.txt    the state trace: display frame, game frame, digest at each game frame end (-S)
-    screen.txt   the screen hash at each display frame end (-H: 320x200 RGB, or the text screen)
-    speaker.txt  the speaker's events: time in us, on (gate and data), PIT 2 divisor (-A)
-    run.txt      the command line and the rig's last line (frames, instructions, video mode)
-These come from your game files: DIR is local (ref/ is in .gitignore). DIR/MANIFEST lists a
-SHA-256 of each file, the commit and whether the tree had changes.
-check runs the same again (into a temporary directory) and compares each file, naming the first
-difference: exit 1 if any script differs. Use it on another build (--rig) or after a change.
-pacing reads the state traces: how many display frames (retraces) each game frame took, by
-script, card and game (docs/ENGINE.md, "Measurements"): 0 means the next game frame ended
-before the next retrace; 4-8 are the games' deliberate waits (READY, boss intros, deaths); a gap
-over 8 display frames is a menu, pause or load, counted as a break and left out.
-Runs at most -j rig processes at once (default 3).
+and keeps in DIR/<script>/:
+    state.txt    the state trace: display frame, game frame, digest at each game frame end
+    screen.txt   the screen hash at each display frame end
+    speaker.txt  the speaker's events: time in us, on (gate and data), PIT 2 divisor
+    run.txt      the command line and the rig's last line
+These come from your game files, so DIR stays local (ref/ is in .gitignore). DIR/MANIFEST lists
+each file's SHA-256, the commit and whether the tree had changes.
+check runs the same again in a temporary directory and names the first difference in each file;
+exits 1 if any script differs.
+pacing reports how many display frames each game frame took, by script, card and game
+(docs/ENGINE.md, "Measurements"). 4-8 are the games' deliberate waits; gaps over 8 (menus,
+pauses, loads) are left out.
+-j sets how many rig processes run at once (default 3).
 """
-import argparse, concurrent.futures, glob, hashlib, os, re, shutil, subprocess, sys, tempfile
+import argparse, concurrent.futures, glob, hashlib, os, shutil, subprocess, sys, tempfile
 from collections import Counter, defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

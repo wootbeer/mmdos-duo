@@ -1,19 +1,4 @@
-/* main.c - headless runner for the test rig.
- *
- *   rig GAMEDIR EXE [-f FRAMES] [-i SCRIPT] [-s DIR] [-e N] [-t]
- *
- *   -f  frames to run (60 per second of game time), default 600
- *   -i  input script: lines of "<frame> down|up|tap <key>", or "<frame> poke|pokew <offset> <value>"
- *       (hex, in the game's data segment; needs -g) to set up a state for a test. # comments
- *   -s  write a screenshot (PPM) every N frames (-e, default 60) and at the end into DIR
- *   -t  print the text screen at the end (and with each screenshot)
- *   -H  print a hash of the screen at every frame end ("H frame hash"), to compare runs' timing
- *       (tools/timing.py)
- *   -S FILE  the state trace (needs -g, and -c or -v): a line at the end of every game frame,
- *       "display-frame game-frame digest" (game/digest.h; tools/statediff.py compares two)
- *   -Sraw FILE  with -S: the state itself at every game frame, as changes (for statediff.py)
- *   -A FILE  the speaker's events: "time-us on divisor" at each change of the gate or divisor
- */
+/* main.c - the test rig's headless runner. Options: rig/README.md. */
 #include "../engine/cpu.h"
 #include "../engine/clock.h"
 #include "../engine/image.h"
@@ -46,7 +31,8 @@ static const Key keys[] = {
 };
 
 typedef struct { long frame; int down; uint8_t sc; int poke; uint16_t off, val; } Ev;   /* poke: 1 byte, 2 word */
-static Ev evs[4096]; static int nev;
+#define MAX_EVS 4096
+static Ev evs[MAX_EVS]; static int nev;
 
 static int keycode(const char *n)
 {
@@ -62,6 +48,7 @@ static void load_script(const char *path)
     while (fgets(line, sizeof line, f)) {
         long fr; char act[16], key[32]; unsigned o, v;
         if (line[0] == '#') continue;
+        if (nev + 2 > MAX_EVS) { fprintf(stderr, "%s: too many events\n", path); exit(1); }
         if (sscanf(line, "%ld %15s %x %x", &fr, act, &o, &v) == 4 && !strncmp(act, "poke", 4)) {
             evs[nev++] = (Ev){fr, 0, 0, act[4] == 'w' ? 2 : 1, o, v};
             continue;
@@ -105,7 +92,7 @@ static void hash_screen(long fr)
 static void apply_events(long fr)
 {
     void (*wh)(uint32_t) = cpu_write_hook;
-    cpu_write_hook = NULL;                      /* a poke is the script's, not the routine's that runs (RIG_WRITERS) */
+    cpu_write_hook = NULL;                      /* pokes are not the running routine's writes (RIG_WRITERS) */
     for (int i = 0; i < nev; i++) if (evs[i].frame == fr) {
         if (evs[i].poke == 1) SET8(game_dseg, evs[i].off, evs[i].val);
         else if (evs[i].poke == 2) SET16(game_dseg, evs[i].off, evs[i].val);
@@ -221,7 +208,7 @@ int main(int argc, char **argv)
     eng_image_init(argv[1]);
     if (eng_image_load(argv[2])) { fprintf(stderr, "cannot load %s\n", argv[2]); return 1; }
     if (getenv("RIG_UNPACK_CHECK")) {
-        /* the C unpacking against LINK's stub run on the interpreter: the same machine at the entry? */
+        /* compare the C unpacking with LINK's stub run on the interpreter */
         void *c = eng_image_snap_new();
         if (eng_image_unpack() != 1) { fprintf(stderr, "not EXEPACKed\n"); return 1; }
         uint16_t ecs = cpu.s[CS], eip = cpu.ip; uint64_t eic = eng_icount;
@@ -235,7 +222,7 @@ int main(int argc, char **argv)
                (unsigned long long)eic, (unsigned long long)eng_icount);
         return d || eic != eng_icount;
     }
-    /* -c runs no original code at all: the C unpacks the EXE too (RIG_STUB=1: the stub does, as in -v) */
+    /* -c runs no original code: the C unpacks the EXE too (RIG_STUB=1: the stub does, as in -v) */
     if (lmode == 1 && !getenv("RIG_STUB") && eng_image_unpack() < 0) return 1;
     const Lifted *lt = NULL; int ln = 0;
     if (game && !strcmp(game, "mm3")) { lt = mm3_lifted; ln = mm3_nlifted; lift_init(lt, ln, 0x0000, 0x0000, lmode); verify_init(strict, lim); }
@@ -258,8 +245,7 @@ int main(int argc, char **argv)
         fprintf(spk, "# speaker: time-us on divisor\n");
         eng_clock_speaker = speaker_event;
     }
-    /* the per-frame work happens in on_frame, which the machine calls at every frame end,
-       even when the game is deep in converted C that never comes back to this loop */
+    /* the per-frame work is in on_frame, called at every frame end wherever the game is */
     run.frames = frames; run.every = every; run.dir = dir; run.text = text;
     apply_events(0);
     eng_clock_on_frame(on_frame);

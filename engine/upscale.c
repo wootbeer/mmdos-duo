@@ -1,8 +1,5 @@
-/* upscale.c - Scale2x / Scale3x on colour numbers (upscale.h). The rules are AdvMAME's (Andrea
- * Mazzoleni's Scale2x and Scale3x, described at scale2x.it): a pixel becomes 2x2 or 3x3, each
- * part taking a neighbour's colour where two neighbours that meet there have the same colour
- * and the others do not, so diagonal edges come out smooth and no new colour is made. Past the
- * image's edges the edge pixels repeat. */
+/* upscale.c - Scale2x / Scale3x on colour numbers (AdvMAME's rules, scale2x.it): diagonal edges
+ * come out smooth and no new colour is made. Past the image's edges the edge pixels repeat. */
 #include "upscale.h"
 #include <stdlib.h>
 #include <string.h>

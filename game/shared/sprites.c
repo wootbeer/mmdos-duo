@@ -1,12 +1,11 @@
-/* sprites.c - the sprite queue: what MM1 (sprite_queue.c) and MM3 (sprite_list.c) do the same
- * way, with their differences in a ShSpriteQueue (sprites.h). */
+/* sprites.c - the sprite queue shared by MM1 (sprite_queue.c) and MM3 (sprite_list.c). */
 #include "sprites.h"
 #include "vtap.h"
 #include "view.h"
 
 static ShSprite *entry_at(uint16_t off) { return (ShSprite *)VPTR(off); }
 
-/* the scene tap (vtap.h): a sprite left out at the side, for the Enhanced picture's wide view */
+/* tells the scene tap about a sprite left out at the side, for the Enhanced picture's wide view */
 static void sh_tap_culled(const ShScreen *s, const ShFrameSprite *f, uint8_t facing, uint16_t left, uint16_t top,
                           uint32_t src, uint16_t x, uint16_t y, uint8_t flags)
 {
@@ -18,7 +17,7 @@ static void sh_tap_culled(const ShScreen *s, const ShFrameSprite *f, uint8_t fac
     vtap_hook(&e);
 }
 
-/* Widescreen "Wide": a map x as a signed place (a sprite just left of the map's 0 wraps to FFxxh) */
+/* Wide: map x as signed (a sprite just left of 0 wraps to FFxxh) */
 static long sh_map_x(uint16_t x) { return x >= 0xF000 ? (long)x - 0x10000 : (long)x; }
 
 ShQueued sh_sprite_queue(const ShSpriteQueue *q, const ShFrameSprite *f, uint8_t facing, uint16_t x, uint16_t y, uint8_t mode)

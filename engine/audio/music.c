@@ -1,15 +1,9 @@
-/* music.c - custom music: the player's own tracks for each screen of the games (off by default,
- * view-only: the games never see it).
+/* music.c - custom music: the player's own tracks for each screen (the games never see it).
  *
- * The engine tells us each display frame which screen is shown, as a list of keys from the most
- * particular to the broadest (eng_music_context; engine/context.c makes them, e.g.
- * "mm3.stage.sewer.boss", "stage.sewer.boss", "mm3.boss", "boss", "mm3.stage.sewer", ...). The
- * first key the [music] section of the ini maps decides: a track (looped, from its loop point),
- * "none" (silence) or "keep" (what plays, plays on). A key mapped to nothing found is silence
- * too, except where the context says "keep" by itself (pause, weapon menu: engine/context.c).
- * A change has to hold for a few frames (no flapping on screens that pass in a moment); then
- * the old track fades out while the new one fades in. The tracks are streamed from their files
- * (decode.c) and resampled to the output rate.
+ * Each display frame the engine gives the screen's keys, most particular first (context.c). The
+ * first key [music] maps decides: a track, "none" or "keep". A change must hold for a few frames,
+ * then the old track fades out while the new one fades in. Tracks are streamed (decode.c) and
+ * resampled to the output rate.
  */
 #include "audio_int.h"
 #include "decode.h"
@@ -145,8 +139,7 @@ static void voice_fill(MusVoice *v)
         int got = want > 0 ? mdec_read(v->dec, v->buf + 2 * v->buf_n, want) : 0;
         v->buf_n += got;
         v->src_pos += got;
-        if (got > 0 && got == want && !(v->loop_to && v->src_pos >= v->loop_to)) continue;
-        if (got > 0) continue;          /* a short read: try again, an end gives 0 */
+        if (got > 0) continue;          /* an end gives 0 */
         /* the end (or the loop's end): back to the loop point */
         if (v->src_pos == 0 || !mdec_seek(v->dec, v->loop_from)) { v->ended = 1; break; }
         if (v->src_pos == v->loop_from) { v->ended = 1; break; }  /* nothing between */
@@ -215,17 +208,15 @@ static void mus_switch(const MusMap *m)
 void eng_music_context(const char *const *keys)
 {
     const MusMap *choice = NULL;
-    int keep = 0, found = 0;
+    int keep = 0;
     for (int i = 0; keys && keys[i]; i++) {
         if (!strcmp(keys[i], "keep")) { keep = 1; break; }     /* the context's own "keep" */
         const MusMap *m = map_find(keys[i]);
         if (!m) continue;
-        found = 1;
         if (m->what == MAP_KEEP) keep = 1;
         else if (m->what == MAP_FILE) choice = m;
         break;
     }
-    (void)found;
     if (keep) { mus_pending_n = 0; return; }
     if (mus_have_choice && choice == mus_want) { mus_pending_n = 0; return; }
     if (choice != mus_pending || !mus_pending_n) { mus_pending = choice; mus_pending_n = 1; return; }

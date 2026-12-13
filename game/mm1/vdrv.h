@@ -1,14 +1,7 @@
-/* vdrv.h - Mega Man's three video drivers (EGA, Tandy, CGA: vdrv_*.c) and the picture and
- * sprite file loaders that feed them (asset_load.c).
- *
- * The game calls the driver through a table of routine offsets in the code segment (drv_*, mm1.h)
- * that the driver's init routine fills in. Each driver's routines are plain C (docs/CONVERTING.md,
- * "Plain C"): a function per operation, with parameters and results, gathered in an
- * Mm1VideoDriver (mm1_vdrv_ega, mm1_vdrv_cga, mm1_vdrv_tandy); the @lift functions are the
- * routines as register code reaches them through that table, and leave every register as the
- * original does. The driver's state is the Mm1Screen in the data segment (object.h); the code
- * segment has the table, the buffers' segments, the row offsets and the loader's state.
- * Names are ours. */
+/* vdrv.h - Mega Man (MM1): the three video drivers (vdrv_*.c) and the file loaders that feed them
+ * (asset_load.c). The game calls a driver through a table in the code segment (drv_*, mm1.h).
+ * Each driver is an Mm1VideoDriver of plain C operations; the @lift functions are the register
+ * entry points. Driver state is the Mm1Screen in the data segment (object.h). Names are ours. */
 #ifndef MM1_VDRV_H
 #define MM1_VDRV_H
 #include "object.h"
@@ -19,9 +12,6 @@
 #define DATA_SEG        SEG_DATA0
 #define D8(o)           (cpu.memory[LIN(DATA_SEG, (o))])
 #define D16(o)          (*(u16a *)&cpu.memory[LIN(DATA_SEG, (o))])
-/* through whatever ds is (asset_load.c) */
-#define DS8(o)          (cpu.memory[LIN(ds, (o))])
-#define DS16(o)         (*(u16a *)&cpu.memory[LIN(ds, (o))])
 
 /* Mm1Screen.vflags */
 #define VF_NO_MASKING   0x01            /* "Masking: OFF": sprites are drawn over everything */
@@ -130,22 +120,14 @@ typedef struct {
 VdrvAnim vdrv_anim_tile(uint8_t tile, uint8_t kind);
 void vdrv_anim_view(uint16_t seg, uint16_t at, uint16_t step, uint16_t row_skip);
 void vdrv_anim_regs(uint16_t ax0, uint16_t dx0, uint16_t (*draw_ax)(uint8_t tile), int dx_count, uint16_t dx_fixed);
-/* the shared helpers (game/shared/screen.c), as MM1's drivers call them: the data of all of a
-   sprite's frames mirrored in place at seg:base (through vid_flip), timed with the original's
-   loop's costs; the scroll's bookkeeping on the back page (the caller spends the original's
-   instructions, scroll_track_insns among them) */
+/* mirror all of a sprite's frames in place (game/shared/screen.c) */
 static inline void vdrv_mirror(uint16_t seg, uint16_t base, uint16_t units, uint16_t rows, int unit,
                                int t_init, int t_row, int t_part, int t_swap)
 {
     sh_mirror(seg, base, units, rows, unit, VID_FLIP, t_init, t_row, t_part, t_swap);
 }
-static inline void vdrv_scroll_track(int16_t right, int16_t down, uint16_t col_bytes, uint16_t row_bytes)
-{
-    sh_scroll_track(mm1_sh_screen(), right, down, col_bytes, row_bytes);
-}
-static inline int scroll_track_insns(uint8_t dirs) { return sh_scroll_insns(dirs); }
 void vdrv_install(const uint16_t *entries);
-/* DOS memory: 0 if refused, 0 if there is not that much */
+/* DOS memory: 0 if refused */
 static inline int vdrv_dos_free(uint16_t seg) { return !sh_dos_free(seg); }
 static inline int vdrv_dos_alloc(uint16_t paras, uint16_t *seg) { return sh_dos_alloc(paras, seg); }
 

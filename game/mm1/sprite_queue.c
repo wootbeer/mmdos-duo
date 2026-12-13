@@ -1,12 +1,6 @@
-/* sprite_queue.c - Mega Man (MM1): the sprites queued for a frame, the end of a frame, the
- * player's start position and starting a sound.
- *
- * Plain C (docs/CONVERTING.md): the work of each routine is a function with parameters and a
- * result; the @lift function after it is the routine for register code. All of these are
- * reached by register code (the overlays, the screens, the main loop), so the wrappers are exact.
- * The video driver and the overlay are still register code: the small vid_* and stage_* helpers
- * call them with their inputs in the registers. The queue, the frame end and starting a sound
- * are the same as Mega Man 3's: their work is in game/shared/ (sprites.c, screen.c, sound.c). */
+/* sprite_queue.c - Mega Man (MM1): the sprite queue, the end of a frame, the player's start
+ * position and starting a sound. The queue, frame end and sound are shared with Mega Man 3
+ * (game/shared/sprites.c, screen.c, sound.c). */
 #include "stage_play.h"
 #include "../digest.h"
 #include "../shared/vtap.h"
@@ -43,8 +37,7 @@ static uint16_t vid_show(void)
 _Static_assert(offsetof(Mm1Sprite, size) == offsetof(ShSprite, shift) && offsetof(Mm1Frame, data_seg) - offsetof(Mm1Frame, spr_x) == offsetof(ShFrameSprite, image_seg)
                && offsetof(Mm1SpriteData, size) == offsetof(ShSpriteImage, shift), "ShSprite");
 
-/* MM1's queue (the shared code, game/shared/sprites.c): 32 entries in each list, the player's
-   slot as the top sprite, a view of 208 rows, no clip */
+/* MM1's queue: 32 entries a list, the player's slot as the top sprite, 208 rows, no clip */
 static const ShSpriteQueue mm1_queue = {
     .back = SPRQ_A, .front = SPRQ_B, .back_last = SPRQ_A_LAST, .front_last = SPRQ_B_LAST,
     .ends = SPRQ + offsetof(Mm1SpriteQueue, back_end),
@@ -54,8 +47,8 @@ static const ShSpriteQueue mm1_queue = {
     .view_extra = mm1_view_extra,
 };
 
-/* draw every queued sprite (list A, the single slot, list B) and empty the queue. The driver
-   is register code: ds, es, si, di are kept around it, as the original pushes them */
+/* draw every queued sprite (list A, the single slot, list B) and empty the queue. ds, es, si, di
+   are kept, as the original pushes them */
 void mm1_sprites_draw(void)
 {
 #if GAME_LIFT
@@ -77,9 +70,8 @@ void draw_queued_sprites(void)
 }
 #endif /* GAME_LIFT */
 
-/* queue object o's sprite (o in segment seg, frame its frame there) with mode: QUEUE_ONE the
-   single slot, QUEUE_BACK list A, else list B. Clipped to the screen; queued if it is on it and
-   there is room. The result says how far it got (got), and the values the wrapper leaves */
+/* queue object o's sprite (frame in segment seg) with mode: QUEUE_ONE the single slot,
+   QUEUE_BACK list A, else list B. Queued only if on screen and there is room. */
 Mm1Queued mm1_sprite_queue(uint16_t seg, const Mm1Obj *o, uint16_t frame, uint8_t mode)
 {
     const ShFrameSprite *f = (const ShFrameSprite *)((const uint8_t *)mm1_frame(seg, frame) + offsetof(Mm1Frame, spr_x));
@@ -99,8 +91,7 @@ void queue_sprite(void)
 
 /* ---- the frame ---- */
 
-/* end of a frame: draw the queued sprites, step the animation counters, show the frame and
-   make the next frame's camera the current one */
+/* draw the queued sprites, step the animation counters, show the frame, advance the camera */
 void mm1_frame_end(void)
 {
     sh_frame_end(mm1_sh_screen(), mm1_sprites_draw, vid_show);
@@ -134,8 +125,7 @@ static void vid_redraw(uint16_t x, uint16_t y)
 #endif
 }
 
-/* put the player at the stage's start (the overlay says where) and the camera on him, and draw
-   the stage. refill: the weapons' energy full */
+/* put the player and camera at the stage's start and draw the stage; refill fills the weapons */
 void mm1_player_to_start(int refill)
 {
     Mm1Screen *v = mm1_screen();
@@ -174,9 +164,7 @@ void place_player_at_start(void)
 
 /* ---- sound ---- */
 
-
-/* start sound effect n on the PC speaker, if the sound is on and there is such a sound
-   (up to SND_LAST). 1 if it started */
+/* start sound effect n (up to SND_LAST) if sound is on; 1 if it started */
 int mm1_sound_start(uint16_t n)
 {
     return sh_sound_start(&mm1_sound, n);

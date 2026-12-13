@@ -1,4 +1,4 @@
-# Widescreen "Wide" (docs/ENGINE.md, Phase 5): a copy of tests/mm3_stage6.txt, run with renderer = enhanced,
+# Widescreen "Wide" (docs/ENGINE.md): a copy of tests/mm3_stage6.txt, run with renderer = enhanced,
 # widescreen = 2 and --pokes (tools/wide.py). Play differs from the original's, so its traces are its own.
 # Mega Man 3: setup (EGA, joystick off), title, stage select: 6 right moves then Enter, play
 30 tap right

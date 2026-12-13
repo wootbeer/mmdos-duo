@@ -1,5 +1,5 @@
-/* screen.c - the frame end and the video drivers' helpers that MM1 (sprite_queue.c,
- * vdrv_common.c) and MM3 (sprite_list.c, video_ega.c) share (screen.h). */
+/* screen.c - frame end and video driver helpers shared by MM1 (sprite_queue.c, vdrv_common.c)
+ * and MM3 (sprite_list.c, video_ega.c). */
 #include "screen.h"
 
 void sh_frame_end(ShScreen *s, void (*flush)(void), uint16_t (*show)(void))

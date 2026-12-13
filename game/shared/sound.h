@@ -1,8 +1,6 @@
-/* sound.h - the PC speaker's sound effects, the same mechanism in both games (sound.c): a sound
- * is a list of timer divisors ending in 0; starting one points sound_ptr at it and turns the
- * speaker on, and each tick of the timer (72.8 Hz) plays the next divisor. What differs is where
- * the variables and lists are, MM3's count of game ticks, and that MM3 starts a sound with
- * interrupts off (MM1 with them on): a ShSound per game. */
+/* sound.h - PC speaker sound effects, shared by both games (sound.c). A sound is a list of timer
+ * divisors ending in 0; each timer tick (72.8 Hz) plays the next one. What differs per game is
+ * in ShSound. */
 #ifndef SHARED_SOUND_H
 #define SHARED_SOUND_H
 #include "shared.h"
@@ -17,23 +15,18 @@ typedef struct {
     uint8_t cli;                /* starting a sound: interrupts off first */
 } ShSound;
 
-/* start sound effect n on the PC speaker, if the sound is on and there is such a sound; 1 if
-   it started. Interrupts are on after */
+/* starts sound n if sound is on and n exists; returns 1 if it started. Leaves interrupts on */
 int sh_sound_start(const ShSound *s, uint16_t n);
-/* a tick of the timer: the speaker's next divisor (or off at the sound's end); 1 every fourth
-   tick, when the game goes on to the old handler */
+/* plays the next divisor (or turns the speaker off at the end). Returns 1 every fourth tick,
+   when the game chains to the old handler */
 int sh_sound_tick(const ShSound *s);
 
-/* which sound is playing: the list sound_ptr is in (they lie one after another), or -1. Read
-   only (the engine's view of the game, engine/context.h) */
+/* the sound playing (the list sound_ptr points into), or -1. Read only, for engine/context.h */
 int sh_sound_now(const ShSound *s);
 
-/* ---- the sound tap (docs/ENGINE.md, "Sound"): read-only, for the engine's sequencer ----
-   The engine sets sh_sound_tap to hear what the game does with its one voice: a sound started
-   (its number and where its divisors are, a pointer into the game's memory), each timer tick,
-   the speaker turned off for good (the timer restored), and where on the map a sound comes
-   from (sh_sound_at, called by the places that start a sound for an object). None of these
-   writes the game's memory or changes a register; the pointer is NULL in the rig. */
+/* ---- the sound tap (docs/ENGINE.md, "Sound") ----
+   The engine's sequencer sets sh_sound_tap to hear sound starts, timer ticks, the final stop and
+   where a sound comes from. It is read only and NULL in the rig. */
 enum { SH_TAP_START, SH_TAP_TICK, SH_TAP_STOP, SH_TAP_AT };
 extern void (*sh_sound_tap)(int what, uint16_t n, const uint8_t *list, int x);
 /* sound n, just started, comes from map x (pixels) */

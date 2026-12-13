@@ -1,6 +1,5 @@
-/* packs.c - replacement images by hash, and the dump (packs.h). PNGs are read and written with
- * stb_image and stb_image_write (Sean Barrett, public domain or MIT; engine/vendor/, see
- * licenses/stb_image-LICENSE.txt), on files this code opens itself. */
+/* packs.c - replacement images by hash, and the dump (packs.h). PNGs go through stb_image and
+ * stb_image_write (Sean Barrett, public domain or MIT; licenses/stb_image-LICENSE.txt). */
 #include "osfile.h"
 #include "packs.h"
 #include "../game/shared/vtap.h"
@@ -17,14 +16,6 @@
 #define STBI_WRITE_NO_STDIO
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "vendor/stb_image_write.h"
-
-#ifdef _WIN32
-#include <direct.h>
-#define PK_MKDIR(p) eng_mkdir(p)
-#else
-#include <sys/stat.h>
-#define PK_MKDIR(p) eng_mkdir(p)
-#endif
 
 #define PK_SLOTS 8192                   /* open addressing, a power of 2 */
 enum { PK_NONE = 1, PK_LOADED, PK_DUMPED = 4 };
@@ -101,7 +92,7 @@ const EngPackImage *eng_pack_find(uint64_t hash)
         int w = 0, h = 0, comp = 0;
         uint8_t *px = file ? stbi_load_from_memory(file, (int)n, &w, &h, &comp, 4) : NULL;
         free(file);
-        if (px && w > 0 && h > 0 && w <= 4096 && h <= 4096) {     /* (a bigger one is not a tile's) */
+        if (px && w > 0 && h > 0 && w <= 4096 && h <= 4096) {
             e->im.w = w; e->im.h = h;
             e->im.rgba = (uint8_t *)malloc((size_t)w * h * 4);
             if (e->im.rgba) memcpy(e->im.rgba, px, (size_t)w * h * 4);
@@ -123,8 +114,8 @@ void eng_pack_dump(uint64_t hash, const uint8_t *pix, int w, int h, const uint8_
     char path[1100];
     snprintf(path, sizeof path, "%s/dump", pk_dir);
     for (char *c = path + 1; *c; c++)        /* the folder and those above it */
-        if (*c == '/' || *c == '\\') { char k = *c; *c = 0; PK_MKDIR(path); *c = k; }
-    PK_MKDIR(path);
+        if (*c == '/' || *c == '\\') { char k = *c; *c = 0; eng_mkdir(path); *c = k; }
+    eng_mkdir(path);
     snprintf(path, sizeof path, "%s/dump/%016llx.png", pk_dir, (unsigned long long)hash);
     FILE *f = eng_fopen(path, "rb");
     if (f) { fclose(f); return; }       /* an earlier run wrote it */

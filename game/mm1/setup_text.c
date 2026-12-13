@@ -1,9 +1,5 @@
-/* setup_text.c - Mega Man (MM1): the setup screen's text (in 80-column text mode, through the
- * BIOS) and a password screen nothing calls.
- *
- * Plain C (docs/CONVERTING.md): the plain functions do the work; the @lift functions are the
- * routines for register code (the setup screen calls draw_setup_menu by its address). The
- * BIOS and DOS are the machine's (game/shared/machine.c: their inputs as the original sets them). */
+/* setup_text.c - Mega Man (MM1): the setup screen's text (80-column text mode, through the BIOS)
+ * and a password screen that nothing calls. */
 #include "menus.h"
 #include "input_timer.h"
 
@@ -22,8 +18,7 @@ GAME_VIEW_END
 
 /* ---- the setup screen ---- */
 
-/* print the text at `text` (Mm1Text) in attribute attr, a character at a time; returns the
-   offset after it. text_col, text_row and text_left follow along */
+/* print the Mm1Text at `text` one character at a time; returns the offset after it */
 static uint16_t menu_text_print(uint16_t text, uint8_t attr)
 {
     const Mm1Text *t = (const Mm1Text *)VPTR(text);
@@ -58,9 +53,8 @@ void print_menu_item(void)
 }
 #endif /* GAME_LIFT */
 
-/* draw the six lines of the setup screen: each line's title (lit on the cursor's line) and
-   its choices (the one chosen lit), then the cursor home. Returns the offset after the last
-   text printed */
+/* draw the six setup lines, lighting the cursor's line and each chosen option; returns the
+   offset after the last text printed */
 static uint16_t setup_menu_draw(void)
 {
     uint16_t at = MENU_TABLE, end = 0;
@@ -128,9 +122,8 @@ static void pass_show(Mm1Obj *o, uint16_t frame, int draw)
     if (draw) { mm1_sprites_draw(); mm1_vid_present(); }
 }
 
-/* the password screen (PASS.FRM): the time picks one of 12 words, the player types it (A-Z,
-   Space, -, Backspace, Enter). Two wrong tries end the game. 1 if typed right, 0 if not (or
-   the file could not be loaded) */
+/* The password screen (PASS.FRM): the clock picks one of 12 words for the player to type.
+   1 if typed right; 0 after two wrong tries or if the file did not load. */
 int mm1_password_run(void)
 {
     Mm1Loaded frm;

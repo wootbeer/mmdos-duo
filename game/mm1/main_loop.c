@@ -1,24 +1,19 @@
-/* main_loop.c - Mega Man (MM1): the program (machine.c enters it): the setup screen, the video
- * driver, the title, then stage after stage until the ending or F10. It never returns, so the
- * verifier can't check it; it is checked by running it (rig -c) against the original's screens,
- * and what it calls the rig calls through its address, for the verifier (see menus.h). */
+/* main_loop.c - Mega Man (MM1): the program: setup screen, video driver, title, then stages until
+ * the ending or F10. It never returns, so it is checked by running it (rig -c, see menus.h). */
 #include "menus.h"
 #include "input_timer.h"
 #include "../shared/vtap.h"
 
-/* the original main loop's own instructions in a frame of play (measured: the routines it
-   calls charge their own time, see tools/gen_costs.py, but this loop never returns) */
+/* the main loop's own instructions per frame (measured; the routines it calls charge their own) */
 #define LOOP_INSNS      27
 
-/* the CGA init is called through the original's own call instruction (at 5276h, the target
-   relative to 5279h): the setup screen never picks the Tandy driver, and the Tandy tests patch
-   that call into one to the Tandy init (tests/mm1_p1_tandy.txt). This keeps them working */
+/* The CGA init is called through the original's call at 5276h. The setup screen never picks the
+   Tandy driver, so the Tandy tests patch this call (tests/mm1_p1_tandy.txt). */
 #define CGA_INIT_CALL   0x5276
 #define ALL_BEATEN      (STAGE_MASTERS | STAGE_INTRO)   /* bosses_beaten before Wily's stage */
 #define MEGA_ROOM       0xA800          /* room for MEGA.FRM at 1540 */
 
-/* the video driver for the card chosen (vid_flags: VF_EGA_DRIVER the EGA driver, VF_ON_VGA
-   alone the Tandy one, else CGA); 1 if it is set up. al is the flags, as the original has it */
+/* init the driver vid_flags picks (EGA, VF_ON_VGA alone: Tandy, else CGA); 1 if set up */
 static int init_video(uint8_t flags)
 {
     uint16_t init = (flags & VF_EGA_DRIVER) ? A_EGA_INIT
@@ -34,7 +29,7 @@ static int init_video(uint8_t flags)
 #endif
 }
 
-/* the video driver's memory back to DOS (free): 1 if DOS refused */
+/* free the driver's memory; 1 if DOS refused */
 static int free_video(void)
 {
 #if GAME_LIFT
@@ -54,8 +49,7 @@ enum {
     FRAME_OVER,                 /* the stage is over: *played says which (1 after a game over) */
 };
 
-/* one frame of a stage, after the slowdown and the animated tiles: the player (or his death),
-   the boss beaten, his shots and the explosion, the enemies, the end of the frame */
+/* one frame of a stage, after the slowdown and the animated tiles */
 static int stage_frame(uint8_t *played)
 {
     if (player_energy == 0) {
@@ -110,16 +104,15 @@ static void ending(void)
     mm1_wait_for_space();
 }
 
-/* the stage just played (STAGE_WILY: the ending): play's, kept across its frames, so a file
-   static (a snapshot holds it: mm1_main_vars) */
+/* the stage just played (STAGE_WILY: the ending); a file static so snapshots keep it */
 static uint8_t played;
 const GameVar mm1_main_vars[] = { { &played, sizeof played }, { 0, 0 } };
 
-/* the game proper: the title until Space, then stage after stage. 0 after the ending or F10,
-   1 on an error (or F10 on the stage select) */
+/* the title, then stage after stage. 0 after the ending or F10; 1 on an error or F10 on the
+   stage select */
 static int play(void)
 {
-    /* a run taken up again from a safe point (game/resume.h): straight to the loop it was in */
+    /* resuming from a safe point (game/resume.h): jump back into its loop */
     if (game_resume.point == MM1_AT_SELECT) goto choose;
     if (game_resume.point == MM1_AT_PAUSE) goto pause;
     if (game_resume.point == MM1_AT_WEAPONS) goto weapons;
@@ -129,8 +122,8 @@ static int play(void)
     VIA(call_asm(A_FINISH_FRAME), finish_frame, mm1_frame_end());
     int buttons = mm1_wait_for_space();
     last_scancode = 0;
-    /* the first time, whatever the title left in al, as in the original: the page shown
-       (finish_frame's ax), or the joystick's buttons last read; never 80h, the ending */
+    /* the first time, whatever the title left in al, as in the original: the page shown or the
+       joystick buttons; never 80h (the ending) */
 #if GAME_LIFT
     (void)buttons;
     played = al;
@@ -194,10 +187,8 @@ static int play(void)
     }
 }
 
-/* the program after the keyboard's handler is in: the setup screen, the video driver, the
-   joystick and the timer, the game, then the timer and the driver's memory back (machine.c,
-   mm1_main, does the rest). exit_code says why it stopped if not by the player: A no video
-   driver, M the driver's memory, or a load error (O, R, V) */
+/* everything between installing and removing the keyboard handler. exit_code says why it
+   stopped if not by the player: A no video driver, M the driver's memory, or a load error */
 void mm1_run(void)
 {
     int flags = 0;

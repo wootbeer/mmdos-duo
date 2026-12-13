@@ -1,26 +1,18 @@
 /* sequencer.c - the Enhanced path's sequencer and its self-check (docs/ENGINE.md, "Sound").
  *
- * Both games play their sounds the same way: a sound is a list of PIT divisors ending in 0;
- * starting one points sound_ptr at it and turns the speaker on, and each timer tick (72.8 Hz)
- * sets the speaker to the next divisor, or turns it off at the 0. The game keeps doing that
- * (its state is untouched); the engine is told of each start and tick (sh_sound_tap, engine.c)
- * and plays the same lists here, on voices (voices.c):
+ * A game sound is a list of PIT divisors ending in 0; the game plays the next one at each timer
+ * tick (72.8 Hz). The engine is told of each start and tick and plays the same lists on voices:
  *
- *   - a sound starts on a voice: with one channel always the same one (a new sound cuts the
- *     old, as on the speaker); with more, the voice already playing that sound (a sound
- *     started again starts again), else a free one, else the one started longest ago. A
- *     jingle (the player bursting, a boss beaten) stops the others: the game means it to be
- *     heard alone. Sound 0 (silence) stops them all.
+ *   - with one channel a new sound cuts the old, as on the speaker. With more it takes the voice
+ *     already playing that sound, else a free one, else the oldest. A jingle stops the others.
+ *     Sound 0 (silence) stops them all.
  *   - each tick, each voice plays its next divisor, or stops at the 0.
- *   - a voice is silent from its start to the next tick. (The speaker sounds the last divisor
- *     the timer was given for that moment: the self-check's model keeps that, the voices
- *     don't.)
+ *   - a voice is silent from its start to the next tick. The speaker keeps the last divisor
+ *     instead; the self-check's model does the same.
  *
- * The self-check: a model of the game's single voice, run from the same starts and ticks,
- * makes the events (time, on, divisor) the speaker should make; the speaker's own changes
- * (eng_seq_check_speaker) are compared with them as they come. Both are reduced to what can
- * be heard: the speaker's state after all the changes at one time (a divisor is written a
- * byte at a time), only when it changes, with the divisor of an off speaker left out.
+ * The self-check runs a model of the game's single voice and compares its events with the
+ * speaker's, reduced to what can be heard: the state after all changes at one time (a divisor is
+ * written a byte at a time), only when it changes, ignoring the divisor while off.
  */
 #include "../osfile.h"
 #include "audio_int.h"
@@ -255,7 +247,7 @@ void seq_reset(void)
     voices_reset();
 }
 
-/* the sequencer's state, for save states (aud_vars, mixer.c; not the self-check's) */
+/* the sequencer's state, for save states (not the self-check's) */
 const GameVar aud_seq_vars[] = {
     { seq_v, sizeof seq_v }, { &seq_clock, sizeof seq_clock }, { &seq_last, sizeof seq_last }, { 0, 0 },
 };

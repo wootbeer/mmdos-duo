@@ -4,7 +4,7 @@
 
 Only the code and message: tools/build.py adds the header values and the relocation table.
 """
-import os, struct, subprocess, sys, tempfile
+import os, subprocess, sys, tempfile
 from capstone import Cs, CS_ARCH_X86, CS_MODE_16
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mz, games, gen_asm

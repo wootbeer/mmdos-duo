@@ -1,14 +1,6 @@
-/* overlay_secur.c - Mega Man (MM1): SECUR.BIN, the intro stage's overlay (the security area
- * before the stage select). One guard who jumps at the player, a hatch that opens at the start,
- * and the gate at the end that opens, lets the player through and closes: then the stage is over.
- * Source: decomp/mm1/overlays/SECUR.ASM.
- *
- * Plain C (overlay.h, docs/CONVERTING.md): each routine is a static function with parameters
- * and results. The game reaches the entries (the start, can break, touch, the enemies' frame,
- * and the events and no transition as the screen transition), the overlay its events' ends
- * through EVENT_END and the restart through RESTART: they are in the table at the end, by their
- * offset. The @lift functions are the rig's (#if GAME_LIFT): they give the plain functions the
- * registers and leave the registers the original leaves. */
+/* overlay_secur.c - Mega Man (MM1): SECUR.BIN, the intro stage before the stage select. One
+ * guard, a hatch that opens at the start, and the gate at the end that ends the stage.
+ * Routines reached by offset are in the table at the end. Source: decomp/mm1/overlays/SECUR.ASM. */
 #include "overlay.h"
 
 /* the overlay's objects and variables */
@@ -52,8 +44,7 @@ enum { GATE_OPEN_EVEN = 0x29, GATE_OPEN_ODD = 3, GATE_SHUT_EVEN = 2, GATE_SHUT_O
 static const OvlDrops drops = { SEED, NEXT_DROP, ITEMS, ITEMS_DROPPED, SCREEN_STATE };
 static const OvlDoors doors = { DOOR_TILES, DOOR_EVENTS, A_NO_TRANSITION, EVENT_STEP_AT };
 
-/* end the event running now (its routine at EVENT_END, which may change the answer), and say
-   what ends the next */
+/* run the current event's end (EVENT_END, which may change the answer) and set the next one */
 static void event_end(Mm1Transition *t, uint16_t next)
 {
     ovl_run_end(EVENT_END, t);
@@ -97,8 +88,8 @@ static void guard_comes(Mm1Obj *g)
     g->y = g->guard_y;
 }
 
-/* running at the player, he faces him (unless he is close), and jumps when he is near
-   enough: 0Eh across from far behind him, 8 from in front. The move across, 4 running */
+/* he runs at the player (4 a frame), facing him unless close, and jumps when near enough
+   (0Eh across from behind, 8 from in front). Returns the move across */
 static int16_t guard_runs(Mm1Obj *g)
 {
     if (parity_even(--g->anim)) {
@@ -119,8 +110,7 @@ static int16_t guard_runs(Mm1Obj *g)
     return g->vx;
 }
 
-/* the guard: comes in from the right of the screen once woken, runs at the player and jumps
-   when close, takes eight hits and bursts */
+/* the guard: once woken, comes in from the right, runs and jumps at the player; eight hits */
 static void secur_guard_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -156,8 +146,8 @@ void secur_items_frame(void)
     ovl_update_items(ITEMS, ITEMS_DROPPED, ITEMS_LAST, SCREEN_STATE);
 }
 
-/* the enemies' frame, with the screen state and the camera's tile: over when the stage is
-   (the gate's event ended it), with ah and bx as they are left (overlay.h: OvlLeft) */
+/* the enemies' frame: over once the gate's event has ended the stage, with ah and bx as they
+   are (OvlLeft) */
 static OvlFrame secur_frame(uint8_t screen, uint16_t col, uint16_t row)
 {
     C8(SCREEN_STATE) = screen;
@@ -180,8 +170,8 @@ static int secur_breaks(uint16_t arm, uint16_t at)
 
 static void secur_none(Mm1Transition *t, const OvlCamera *cam);
 
-/* set the stage up after a death: no transition running (through a far pointer to it, which
-   it runs: to no effect); the start is at column 1, row 2 */
+/* after a death: no transition (run through a far pointer, to no effect); start at column 1,
+   row 2 */
 static OvlStart secur_restart_at(void)
 {
     C16(SELF_CALL + 2) = OVL_SEG;
@@ -231,9 +221,8 @@ static void secur_end_nothing(Mm1Transition *t)
     (void)t;
 }
 
-/* event: the hatch opens, a frame every four steps, the game waiting meanwhile; over when it is
-   open. The first step (at the touch) ends the event before and plays its sound, the answer as
-   the touch gave it (play_sound's flags) */
+/* event: the hatch opens a frame every four steps while the game waits. The first step (at the
+   touch) ends the previous event and plays the sound, answering as the touch gave it */
 static void secur_hatch_event(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
@@ -291,10 +280,9 @@ static void secur_guard_calms(Mm1Transition *t)
     REGS(flags_zc(g->flags == 0, 0));
 }
 
-/* event: the gate at the end opens upwards a tile at a time (steps 1-6: the game waits, a tile
-   to draw), the player walks through to the next tile boundary from the camera's x (7-14), it
-   closes behind him (15-20), and the stage is over (state 1). The first step (at the touch)
-   ends the event before and plays its sound, the answer as the touch gave it */
+/* event: the end gate opens a tile at a time (steps 1-6), the player walks through to the next
+   tile boundary (7-14), it closes (15-20), and the stage is over (state 1). The first step ends
+   the previous event and plays the sound */
 static void secur_gate_event(Mm1Transition *t, const OvlCamera *cam)
 {
     uint8_t s = EVENT_STEP;

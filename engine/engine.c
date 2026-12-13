@@ -1,8 +1,5 @@
-/* engine.c - loading and running a game, its display frames and its speaker (engine.h).
- *
- * The game runs on its own stack (fiber.h): the converted C keeps its loops and waits, and the
- * end of each display frame (eng_clock_service, wherever the game is) hands control back to the
- * platform: eng_frame runs exactly one display frame. */
+/* engine.c - loading and running a game one display frame at a time, and its sound hooks.
+ * The game runs on its own stack (fiber.h) and yields at the end of each display frame. */
 #include "osfile.h"
 #include "engine.h"
 #include "fiber.h"
@@ -19,11 +16,11 @@
 extern void (*lift_enter_hook)(const Lifted *l);
 
 static const GameModule *eng_cur;
-static jmp_buf eng_task_jb;             /* the game run's base on its stack: DOS exit and eng_stop land here */
-static void (*eng_task_body)(void);     /* what the run does: the game from its entry, or from a safe point */
+static jmp_buf eng_task_jb;             /* where DOS exit and eng_stop land, on the game's stack */
+static void (*eng_task_body)(void);     /* the game from its entry, or from a safe point */
 static int eng_task_running, eng_abort;
-static int eng_replay_on;               /* a load's run to its frame (eng_replay) */
-static uint8_t eng_keys_down[128];      /* the keys given and not let go (for the platform after a load) */
+static int eng_replay_on;               /* a state load's replay (eng_replay) */
+static uint8_t eng_keys_down[128];      /* the keys pressed and not released */
 static uint32_t eng_exe_len;
 static uint64_t eng_exe_fnv;
 static EngContext eng_ctx;
@@ -47,7 +44,6 @@ int eng_view_extra_now(void)
 }
 
 const GameModule *eng_game(void) { return eng_cur; }
-const EngContext *eng_context(void) { return &eng_ctx; }
 
 int eng_game_in(const GameModule *g, const char *dir)
 {
@@ -73,8 +69,7 @@ static void eng_speaker(double us, int on, uint16_t div)
     eng_seq_check_speaker(us, on, div);
 }
 
-/* the game's sound, tapped (game/shared/sound.h): the sequencer plays it too (engine/audio).
-   Only reads the game's memory */
+/* the game's sound events (game/shared/sound.h), for the Enhanced sequencer; read-only */
 static void eng_sound_tap(int what, uint16_t n, const uint8_t *list, int x)
 {
     const GameModule *g = eng_cur;
@@ -110,7 +105,7 @@ static void eng_routine(const Lifted *l)
     if (eng_cur && eng_cur->context) eng_cur->context->routine(l);
 }
 
-unsigned long eng_game_frames;          /* game frames ended so far (engine.h): for the frame rate shown */
+unsigned long eng_game_frames;
 
 static void eng_game_frame(void)
 {
@@ -122,8 +117,16 @@ static void eng_game_frame(void)
                 (unsigned long long)eng_cur->digest());
 }
 
-/* the end of a display frame: the screen shown (for the music), then back to the platform
-   (eng_frame returns) until it wants the next frame */
+/* back to the platform until it resumes the game; unwind if it was stopped */
+static void eng_yield(void)
+{
+    if (eng_fiber_on()) {
+        eng_fiber_yield();
+        if (eng_abort) longjmp(eng_task_jb, 1);
+    }
+}
+
+/* the end of a display frame: update the music's context, then back to the platform */
 static void eng_display_frame(void)
 {
     if (eng_cur && eng_cur->context) {
@@ -142,22 +145,10 @@ static void eng_display_frame(void)
             }
         }
     }
-    if (eng_fiber_on()) {
-        eng_fiber_yield();
-        if (eng_abort) longjmp(eng_task_jb, 1);
-    }
+    eng_yield();
 }
 
-/* the end of the retrace: back to the platform for the picture (eng_picture) */
-static void eng_picture_point(void)
-{
-    if (eng_fiber_on()) {
-        eng_fiber_yield();
-        if (eng_abort) longjmp(eng_task_jb, 1);
-    }
-}
-
-/* the DOS EXE from dir into memory, unpacked, at its entry; the converted routines in */
+/* load the EXE from dir, unpack it and set up the converted routines */
 static int eng_load_exe(const GameModule *g, const char *dir)
 {
     char exe[1100];
@@ -180,13 +171,7 @@ static int eng_load_exe(const GameModule *g, const char *dir)
 uint32_t eng_exe_size(void) { return eng_exe_len; }
 uint64_t eng_exe_hash(void) { return eng_exe_fnv; }
 
-/* the game's own main: frame after frame until it goes back to DOS */
-static void eng_run_dos(void)
-{
-    while (eng_clock_run_frame()) {}
-}
-
-/* a game run, on the game's stack: until it goes back to DOS (or eng_stop unwinds it) */
+/* a game run, on the game's stack, until it goes back to DOS or eng_stop unwinds it */
 static void eng_task(void)
 {
     if (setjmp(eng_task_jb) == 0) {
@@ -198,16 +183,16 @@ static void eng_task(void)
 static void eng_game_main(void)
 {
     if (eng_cur->run) eng_cur->run();
-    else eng_run_dos();
+    else while (eng_clock_run_frame()) {}
 }
 
-/* a run taken up again at a safe point: the game's main jumps there (game/resume.h) */
+/* a run resumed at a safe point: the game's main jumps there (game/resume.h) */
 static void eng_resume_main(void)
 {
     eng_cur->main();
 }
 
-/* unwind the run where it is (it is waiting between two frames; a run not yet begun just goes) */
+/* unwind the run, which waits between two frames (one not yet begun is just dropped) */
 static void eng_unwind(void)
 {
     if (eng_task_running && !eng_fiber_done() && eng_fiber_begun()) {
@@ -257,23 +242,25 @@ void eng_stop(void)
     eng_finish();
 }
 
+static int eng_between_done;            /* eng_picture took the frame's turn of eng_state_between */
+
 int eng_start(const GameModule *g, const char *dir)
 {
     eng_stop();
     for (int k = 0; k < ENG_NGAMES; k++) if (eng_games[k]->frame_hook) *eng_games[k]->frame_hook = NULL;
-    eng_cur = NULL;
     if (!(g->load ? g->load(g, dir) : eng_load_exe(g, dir))) return 0;
     eng_cur = g;
     eng_ports_joystick_range(g->joy_mid ? g->joy_mid : 40, g->joy_reach ? g->joy_reach : 30);
     memset(&eng_ctx, 0, sizeof eng_ctx);
     eng_log_last[0] = 0;
+    eng_between_done = 0;
     if (g->context) g->context->reset();
     if (g->frame_hook) *g->frame_hook = eng_game_frame;
     lift_enter_hook = eng_routine;
     sh_sound_tap = eng_sound_tap;
     eng_clock_speaker = eng_speaker;
     eng_clock_on_frame(eng_display_frame);
-    eng_clock_on_picture(eng_picture_point);
+    eng_clock_on_picture(eng_yield);
     eng_audio_reset(eng_clock_us());
     eng_scene_reset(g->video);
     vtap_hook = eng_scene_tap;
@@ -286,7 +273,6 @@ int eng_start(const GameModule *g, const char *dir)
     return 1;
 }
 
-static int eng_between_done;            /* eng_picture took the frame's turn of eng_state_between */
 
 int eng_frame(void)
 {
@@ -336,6 +322,7 @@ int eng_key_held(uint8_t scancode) { return eng_cur && eng_keys_down[scancode & 
 
 int eng_log_context(const char *path)
 {
+    eng_log_close();
     eng_log = eng_fopen(path, "w");
     if (!eng_log) { perror(path); return 0; }
     return 1;
@@ -349,6 +336,7 @@ void eng_log_close(void)
 
 int eng_state_log(const char *path)
 {
+    eng_state_close();
     eng_state = eng_fopen(path, "w");
     if (!eng_state) { perror(path); return 0; }
     eng_state_frames = 0;

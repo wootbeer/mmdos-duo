@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """make_icon.py - draws the Android app icon (original art: pixel letters, no game graphics).
 
-Writes android/app/src/main/res: the adaptive icon's foreground (drawable-nodpi, 432x432: 108dp
-at 4x, the letters inside the 66dp safe zone), its background colour (values/ic_launcher_colors.xml)
-and the legacy square icons (mipmap-*/ic_launcher.png) for Android before 8. Needs Pillow.
+Writes into android/app/src/main/res the adaptive icon's foreground (432x432, letters inside the
+66dp safe zone), its background colour, and the legacy icons for Android before 8. Needs Pillow.
 
     python3 tools/make_icon.py
 """
@@ -72,7 +71,10 @@ def legacy(size):
     d.rounded_rectangle([0, 0, size - 1, size - 1], radius=size // 6, fill=BG + (255,))
     fg = foreground(size * 108 // 72).resize((size * 108 // 72,) * 2, Image.NEAREST)
     off = (size - fg.size[0]) // 2
-    im.alpha_composite(fg, (off, off)) if off >= 0 else im.alpha_composite(fg.crop((-off, -off, -off + size, -off + size)))
+    if off >= 0:
+        im.alpha_composite(fg, (off, off))
+    else:
+        im.alpha_composite(fg.crop((-off, -off, -off + size, -off + size)))
     return im
 
 

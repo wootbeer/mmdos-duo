@@ -12,21 +12,15 @@ import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 
-/* The on-screen touch controls, laid over the game's surface (as in wootbeer/btgarecomp). The
- * controls themselves (layout, touch handling, the buttons they hold, their settings on the
- * Controls page) are native: platform/android_touch.c, on descore's touch module. This view
- * forwards touches to it and draws the shapes it reports, descore's flat translucent gray.
- *
- * Shown only while a game takes input (not on the game list, nor under the settings), and, with
- * Touch controls on Auto, hidden while a gamepad is in use: any gamepad input hides them, touching
- * the screen brings them back. On the game list and under the settings touches go on to SDL.
- *
- * A SurfaceView of its own, layered just above the game's (setZOrderMediaOverlay), rather than a
- * plain view: a drawing view over SDL's SurfaceView makes the window composite over the whole game. */
+/* The on-screen touch controls over the game (as in wootbeer/btgarecomp). The controls are native
+ * (platform/android_touch.c); this view forwards touches and draws the shapes they report. Shown
+ * only in a game with the settings closed; elsewhere touches go on to SDL.
+ * A SurfaceView layered above SDL's (setZOrderMediaOverlay): a plain view drawn over SDL's
+ * SurfaceView makes the window composite over the whole game. */
 public class TouchControlsView extends SurfaceView implements SurfaceHolder.Callback {
     private static final int FLOATS_PER_SHAPE = 7;
     private static final int POLL_MS = 100;
-    /* the top and bottom strips where system swipes start: a touch there doesn't bring them back */
+    /* top and bottom strips where system swipes start: a touch there doesn't bring them back */
     private static final float SYSTEM_EDGE_DP = 48.0f;
 
     interface MenuListener { void onMenuRequested(); }

@@ -1,11 +1,6 @@
 /* pickups.c - Mega Man 3: the shared object helpers (hit box, damage, item drops), the
- * energy items, breakable blocks, the restart point and a few empty handlers (80F0-8338).
- *
- * Plain C, with @lift wrappers for register code (see player_move.c). The enemies (register
- * code still) call the wrappers; the object loop runs the item handler through its wrapper. */
+ * energy items, breakable blocks, the restart point and a few empty handlers (80F0-8338). */
 #include "player.h"
-
-#define RAND_NEXT       0x5F0A          /* register code: ax = the next random number */
 
 #if GAME_LIFT
 /* the flags of the last add or sub of the original's box routine (8143), for the wrappers */
@@ -26,9 +21,8 @@ static uint8_t block_tile(uint16_t cell)
     return M8(map_seg(), (uint16_t)(offsetof(Mm3Map, cell) + cell));
 }
 
-/* a shot hit the breakable block at map index cell: if it is one of the blocks that take more
-   than one hit, it loses one. 1 if it breaks now (and if its tile has BREAK_COUNTED,
-   breakables_done counts it). The tests reach it only as an object handler (mm3_p2_objects) */
+/* a shot hit the breakable block at map index cell; a multi-hit block loses a hit. 1 if it
+   breaks now (counted in breakables_done if its tile has BREAK_COUNTED) */
 int breakable_hits(uint16_t cell)
 {
     uint16_t n = breakables_n;
@@ -66,9 +60,8 @@ void breakable_hit(void)
 
 /* ---- the restart point ---- */
 
-/* the last marked tile the player touched (hit_map_index), when it is a new one, becomes the
-   restart point: its column and row. 1 if it did. Called after the player's frame; the player
-   touches no new marked tile in the tests */
+/* a newly touched marked tile (hit_map_index) becomes the restart point. 1 if it did.
+   The tests never touch a new marked tile */
 int restart_track(void)
 {
     uint16_t i = hit_map_index;
@@ -200,9 +193,8 @@ void drop_item(void)
 }
 #endif /* GAME_LIFT */
 
-/* the object takes hits (0 is 65536) of the damage the current weapon does to it, from its table
-   (at that offset, a byte per weapon). 1 if that destroys it: an enemy may leave an item, the
-   boss in slot 0 not */
+/* the object takes hits (0 is 65536) times its damage from the current weapon (table: a byte
+   per weapon). 1 if destroyed: an enemy may leave an item, the boss in slot 0 not */
 int obj_hit(Mm3Obj *o, uint16_t table, uint16_t hits)
 {
     uint8_t damage = V8((uint16_t)(table + weapon));

@@ -1,4 +1,4 @@
-/* resume.c - safe points (game/resume.h): the engine listens (engine/state.c); the rig does not */
+/* resume.c - safe point state and hooks (game/resume.h); the engine sets the hooks, the rig does not */
 #include "../resume.h"
 
 GameResume game_resume;

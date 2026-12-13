@@ -1,14 +1,8 @@
-/* speaker.c - the PC speaker, made as a square wave.
+/* speaker.c - the PC speaker as a square wave.
  *
- * The emulated PC tells us each change of the speaker (on = gate and data both on, and the PIT
- * channel 2 divisor: 1193182 Hz / div), with its machine time. The square is made from those
- * changes as a series of steps at their exact (fractional) sample times. Each step is a
- * band-limited step (a windowed sinc, BLEP-style, as blip_buf does it: the steps' impulses go
- * into a buffer that is then summed up), so the edges fall between samples without aliasing.
- * Settings bandlimit = 0 puts each edge on the next whole sample, the plain square.
- *
- * Each change also carries a gain: the volume of the kind of sound playing (engine.h). At 1 the
- * square is exactly the one before the volume per kind existed.
+ * Each speaker change (gate, PIT channel 2 divisor, gain) comes with its machine time. The edges
+ * are band-limited steps (windowed sinc, as in blip_buf) at their fractional sample times, so they
+ * fall between samples without aliasing. With bandlimit = 0 each edge is on the next whole sample.
  */
 #include "audio_int.h"
 #include <string.h>
@@ -170,7 +164,7 @@ void spk_take(long long n, float *wave, float *note)
     *note = n >= 0 ? spk_freq[i] : 0;
 }
 
-/* the square's state, for save states (aud_vars, mixer.c) */
+/* the square's state, for save states */
 const GameVar aud_spk_vars[] = {
     { &eng_audio_changes, sizeof eng_audio_changes }, { spk_ev, sizeof spk_ev }, { &spk_nev, sizeof spk_nev },
     { spk_diff, sizeof spk_diff }, { spk_freq, sizeof spk_freq }, { &spk_base_us, sizeof spk_base_us },

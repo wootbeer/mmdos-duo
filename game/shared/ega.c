@@ -1,4 +1,4 @@
-/* ega.c - what MM1's EGA driver (vdrv_ega.c) and MM3's (video_ega.c) do the same way (ega.h). */
+/* ega.c - EGA driver code shared by MM1 (vdrv_ega.c) and MM3 (video_ega.c). */
 #include "ega.h"
 #include "screen.h"
 #include "vtap.h"
@@ -23,8 +23,7 @@
 #define VIEW_COLS       21
 
 static void vid_reg(uint16_t port, uint8_t index, uint8_t value) { outw(port, (uint16_t)(value << 8 | index)); }
-/* a latched write at at: the bit mask set before says which pixels change (the colour comes
-   from set/reset or the latches) */
+/* latched write at at: the bit mask already set picks the pixels that change */
 static void latched(uint16_t at) { (void)M8(VSEG_EGA, at); SET8(VSEG_EGA, at, GC_BIT_MASK); }
 static void vid_copy(uint16_t sseg, uint16_t src, uint16_t dseg, uint16_t dst, uint16_t n)
 {
@@ -115,7 +114,7 @@ void sh_ega_view(const ShEga *g, uint16_t at, uint16_t map, ShTileFn *tile)
     vid_reg(EGA_GC, GC_MODE, 0);
 }
 
-/* (the time: the original's instructions, counted on each path; the copies are rep movsb) */
+/* time: the original's instructions on each path; the copies are rep movsb */
 void sh_ega_scroll(const ShEga *g, int16_t right, int16_t down, ShTileFn *tile)
 {
     ShScreen *s = sh_ega_screen(g);
@@ -227,7 +226,7 @@ void sh_ega_blit(const ShEga *g, uint16_t seg, uint16_t src, uint16_t at)
     vid_reg(EGA_SEQ, SEQ_MAP_MASK, 0x0F);
 }
 
-/* (the time: the original's instructions on each path) */
+/* time: the original's instructions on each path */
 ShDrawn sh_ega_sprite(const ShEga *g, const ShSprite *q, void (*blit)(uint16_t seg, uint16_t src, uint16_t at))
 {
     ShScreen *s = sh_ega_screen(g);

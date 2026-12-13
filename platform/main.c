@@ -1,36 +1,6 @@
 /* main.c - mmdos-duo: Mega Man (1990) and Mega Man 3 (1992) for DOS in one SDL2 program.
- *
- * The platform layer (platform/, SDL2): window, picture, sound device, input, settings, ini.
- * Pick a game, then it runs as it did on DOS, setup screen and all, on the engine
- * (engine/engine.h, no SDL: the machine, the game modules, sound and music), whose games' code
- * is all C (game/), on the engine's machine (clock, memory, video cards, ports, BIOS and DOS) with
- * no 8086 interpreter: the EXE is unpacked in C and no original instruction runs (eng_step stops
- * with the address if one would). The original game files are needed. They are looked
- * for in the folders given on the command line, then gamefiles/mm1 and gamefiles/mm3 next to
- * the program and in the current folder. On Android: in the app's own files (where the game
- * folder picker, MainActivity.java, copies them) and its external files folder.
- *
- * Keys: the games' own (arrows, Space fire, J jump, Enter, F1/F2 speed). Gamepad: d-pad or
- * left stick, A jump, B or X fire, Start Enter, Y Esc. Both also work the PC joystick, so
- * the games' Joystick ON setting plays the same.
- * Client keys: F11 or Alt+Enter full screen, F12 (or Back on a gamepad, MENU on the touch
- * controls) the settings (menu.c), which also lead back to the game list. The game waits while
- * they are open.
- *
- * The picture: render.c (OpenGL with screen filters, or plain SDL_Renderer); the sound:
- * sound.c. Options go in mmdos-duo.ini next to the program or in the current folder (see
- * config_load); the settings menu saves to it.
- *
- * For tests: --frames N quits after N frames, --shot file.bmp saves the last picture as shown
- * (screen filter, colour look, touch controls and settings menu included), --touch shows the
- * touch controls, --ini file uses that ini (and saves to it), --wav file.wav writes the sound,
- * --script file plays key presses as the rig does ("<frame> down|up|tap <key>", frames of the
- * game; the key "menu" opens the settings), --log-context file writes the screen the engine
- * sees (for custom music) and the track playing, at each change, by display frame, --state
- * file writes the state trace (as rig -S: display frame, game frame, digest at each game frame
- * end), --seq-check file runs the sound sequencer's self-check (one square voice against the
- * speaker, event for event) and writes its mismatches and counts.
- */
+ * The SDL2 side: the game list, window, input, settings (mmdos-duo.ini), save states and the
+ * frame loop. The games run on the engine (engine/engine.h); see the README for keys and options. */
 #include <SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -65,9 +35,8 @@ static Game games[] = { { &mm1_module, "" }, { &mm3_module, "" } };
 #define NGAMES (int)(sizeof games / sizeof games[0])
 
 #define file_exists eng_file_exists
-#define dir_exists eng_dir_exists
 
-/* a folder holds a game if its EXE is there (any letter case the file system gives us) */
+/* a folder holds a game if its EXE is there (any letter case) */
 static int try_dir(Game *g, const char *dir)
 {
     if (strlen(dir) >= sizeof g->dir || !eng_game_in(g->m, dir)) return 0;
@@ -80,8 +49,8 @@ static void find_games(int argc, char **argv)
     char *base = SDL_GetBasePath();
     char ext[1024] = "", own[1024] = "";
 #ifdef __ANDROID__
-    /* the app's own files (where the game folder picker copies to), then Android/data/<package>/files:
-       reachable over USB or with a file manager */
+    /* the app's own files (where the launcher copies to), then Android/data/<package>/files,
+       which the player can reach over USB */
     const char *in = SDL_AndroidGetInternalStoragePath();
     if (in) snprintf(own, sizeof own, "%s/", in);
     const char *e = SDL_AndroidGetExternalStoragePath();
@@ -92,9 +61,8 @@ static void find_games(int argc, char **argv)
         int found = 0;
         g->dir[0] = 0;
         for (int i = 1; i < argc && !found; i++) found = try_dir(g, argv[i]);
-        /* gamefiles/<id> next to the program, in the current folder, above it, in the data
-           folder (when it is not next to the program); Android: <id> in the app's files.
-           Folder names in any letter case (GameFiles/MM1 as well) */
+        /* gamefiles/<id> next to the program, in the current folder, above it, or in the data
+           folder; on Android <id> in the app's files. Folder names in any letter case. */
         const char *roots[] = { base ? base : ".", ".", "..", data_dir, own, ext };
         for (int r = 0; r < 6 && !found; r++) {
             if (!roots[r][0]) continue;
@@ -110,14 +78,13 @@ static void find_games(int argc, char **argv)
 
 #ifdef __ANDROID__
 /* ---------------- Android: the game data ----------------
- * LauncherActivity.java (the app's start: descore's picker) copies the games from a folder the
- * player picks to the app's own files/mm1 and files/mm3, and starts one ("mm1" or "mm3" as our
- * argument). "Game data..." on the game list opens it again (folder_pick); when it comes back,
- * MainActivity.java tells us with nativeGameFolderStatus (the game list then looks for the games
- * again), and with nativeRequestGame if Play was pressed there. Both from the UI thread. */
+ * LauncherActivity.java copies the games to the app's files/mm1 and files/mm3. "Game data..." on
+ * the game list opens it again (folder_pick). When it returns, MainActivity.java calls
+ * nativeGameFolderStatus (look for the games again) and nativeRequestGame if Play was pressed.
+ * Both are called on the UI thread. */
 #include <jni.h>
 static SDL_SpinLock folder_lock;
-static int folder_busy, folder_done;
+static int folder_done;
 static char folder_msg[80];
 static char folder_game[8];             /* a game to start once the games are looked for again */
 
@@ -132,25 +99,15 @@ JNIEXPORT void JNICALL Java_io_github_mmdosduo_MainActivity_nativeRequestGame(JN
     if (s) (*env)->ReleaseStringUTFChars(env, id, s);
 }
 
-JNIEXPORT void JNICALL Java_io_github_mmdosduo_MainActivity_nativeGameFolderStatus(JNIEnv *env, jclass cls, jint busy, jstring msg)
+JNIEXPORT void JNICALL Java_io_github_mmdosduo_MainActivity_nativeGameFolderStatus(JNIEnv *env, jclass cls, jstring msg)
 {
     (void)cls;
     const char *m = msg ? (*env)->GetStringUTFChars(env, msg, NULL) : NULL;
     SDL_AtomicLock(&folder_lock);
     snprintf(folder_msg, sizeof folder_msg, "%s", m ? m : "");
-    folder_busy = busy != 0;
-    if (!busy) folder_done = 1;
+    folder_done = 1;
     SDL_AtomicUnlock(&folder_lock);
     if (m) (*env)->ReleaseStringUTFChars(env, msg, m);
-}
-
-/* 1 while a copy is under way */
-static int folder_copying(void)
-{
-    SDL_AtomicLock(&folder_lock);
-    int busy = folder_busy;
-    SDL_AtomicUnlock(&folder_lock);
-    return busy;
 }
 
 static void folder_pick(void)
@@ -158,7 +115,6 @@ static void folder_pick(void)
     JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
     jobject act = (jobject)SDL_AndroidGetActivity();
     if (!env || !act) return;
-    if (folder_copying()) { (*env)->DeleteLocalRef(env, act); return; }
     jclass cls = (*env)->GetObjectClass(env, act);
     jmethodID m = (*env)->GetMethodID(env, cls, "pickGameFolder", "()V");
     if (m) (*env)->CallVoidMethod(env, act, m);
@@ -167,7 +123,8 @@ static void folder_pick(void)
     (*env)->DeleteLocalRef(env, act);
 }
 
-/* back from the launcher: look for the games again; 1 if it did. game: the one to start ("" none) */
+/* Back from the launcher: look for the games again. Returns 1 if it did; game gets the one to
+   start ("" for none). */
 static int folder_poll(int argc, char **argv, char *game, size_t n)
 {
     SDL_AtomicLock(&folder_lock);
@@ -211,11 +168,11 @@ static uint8_t pc_scancode(SDL_Scancode s)
     }
 }
 
-/* ---------------- test scripts: "<frame> down|up|tap <key>" ----------------
- * a key by name or as its scancode (0x43: F9); key "menu" opens (or closes) the settings at that
- * frame, whatever the action; "<frame> host save|load|restart|back" does what F5, F7, F3 and a
- * step of rewind do (once each: the frame can come again after it). "<frame> poke|pokew <offset>
- * <value>" (hex, the data segment) only with --pokes, as the rig does them */
+/* ---------------- test scripts (--script) ----------------
+ * "<frame> down|up|tap <key>": a key by name or scancode (0x43 is F9). Key "menu" toggles the
+ * settings. "<frame> host save|load|restart|back" does what F5, F7, F3 and one rewind step do,
+ * once each (the frame can come again after a load). "<frame> poke|pokew <offset> <value>" (hex,
+ * data segment) applies only with --pokes, as in the rig. */
 typedef struct { long frame; uint8_t code; } ScriptEv;
 #define SCRIPT_MENU 0xFF
 enum { SCRIPT_SAVE = 0xF0, SCRIPT_LOAD, SCRIPT_RESTART, SCRIPT_BACK };
@@ -224,7 +181,7 @@ static int nscript;
 typedef struct { long frame; uint16_t off, val; int word; } ScriptPoke;
 static ScriptPoke pokes[256];
 static int npokes, pokes_on;
-static int fast;                        /* --fast (tests): no waiting for the next frame's time */
+static int fast;                        /* --fast (tests): do not wait for the next frame */
 
 static void load_script(const char *path)
 {
@@ -261,22 +218,25 @@ static void load_script(const char *path)
 }
 
 /* ---------------- gamepad: pressed buttons become key presses ---------------- */
-/* the game's controls, each as the key the games know: Weapon is Tab, which the games do not use;
-   the client's game code takes it as the next weapon (and the gamepad's right shoulder sends it) */
+/* The game's controls as the keys the games know. Weapon is Tab, which the games do not use:
+   the client's game code takes it as "next weapon". */
 enum { PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_JUMP, PAD_FIRE, PAD_START, PAD_BACK, PAD_WEAPON, PAD_N };
 static const uint8_t pad_key[PAD_N] = { 72, 80, 75, 77, 36, 57, 28, 1, 15 };
 static int pad_held[PAD_N];
 static int key_held[PAD_N];             /* the same controls held on the keyboard */
-static uint8_t sc_down[128];            /* the scancodes the game has seen go down and not up */
+static uint8_t sc_down[128];            /* scancodes the game has seen go down and not up */
 static SDL_GameController *pad;
-/* which buttons do what: up to 3 each (SDL_CONTROLLER_BUTTON_INVALID = none) */
-static int pad_btn[PAD_N][3] = {
-    { SDL_CONTROLLER_BUTTON_DPAD_UP, -1, -1 }, { SDL_CONTROLLER_BUTTON_DPAD_DOWN, -1, -1 },
-    { SDL_CONTROLLER_BUTTON_DPAD_LEFT, -1, -1 }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, -1, -1 },
-    { SDL_CONTROLLER_BUTTON_A, -1, -1 }, { SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, -1 },
-    { SDL_CONTROLLER_BUTTON_START, -1, -1 }, { SDL_CONTROLLER_BUTTON_Y, -1, -1 },
-    { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, -1, -1 },
-};
+#define PAD_DEAD 12000                  /* left stick dead zone */
+/* the buttons for each control, up to 3 (-1 for none) */
+#define PAD_BTN_DEFAULTS { \
+    { SDL_CONTROLLER_BUTTON_DPAD_UP, -1, -1 }, { SDL_CONTROLLER_BUTTON_DPAD_DOWN, -1, -1 }, \
+    { SDL_CONTROLLER_BUTTON_DPAD_LEFT, -1, -1 }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, -1, -1 }, \
+    { SDL_CONTROLLER_BUTTON_A, -1, -1 }, { SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, -1 }, \
+    { SDL_CONTROLLER_BUTTON_START, -1, -1 }, { SDL_CONTROLLER_BUTTON_Y, -1, -1 }, \
+    { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, -1, -1 }, \
+}
+static int pad_btn[PAD_N][3] = PAD_BTN_DEFAULTS;
+static const int pad_btn_default[PAD_N][3] = PAD_BTN_DEFAULTS;
 static int pad_pressed(int b)
 {
     for (int k = 0; k < 3; k++)
@@ -284,7 +244,7 @@ static int pad_pressed(int b)
     return 0;
 }
 
-/* a button no control of the game uses ([pad]): free for the save states */
+/* a button no game control uses: free for the save state buttons */
 static int pad_free_button(int btn)
 {
     for (int b = 0; b < PAD_N; b++)
@@ -292,7 +252,7 @@ static int pad_free_button(int btn)
     return 1;
 }
 
-/* the first keys of a run in the log, with their frames: what reached the game, for a report */
+/* log the first keys of a run with their frames, for bug reports */
 #define KEY_LOG_MAX 200
 static int key_logged;
 static void key_log(const char *from, uint8_t code)
@@ -311,8 +271,8 @@ static void pad_set(int b, int down)
     sc_down[pad_key[b]] = (uint8_t)down;
 }
 
-/* the PC joystick follows the gamepad and the keyboard, so the games' Joystick ON setting
-   works with either: button 1 fires, button 2 jumps */
+/* The PC joystick follows the gamepad and the keyboard, so the games' Joystick ON setting works
+   with either. Button 1 fires, button 2 jumps. */
 static void joystick_update(void)
 {
     int h[PAD_N];
@@ -327,19 +287,19 @@ static void key_track(uint8_t code)
 
 static int touch_held[PAD_N];           /* the on-screen controls */
 
-/* a key press or release for the game, from the keyboard or a script */
-static int slow_key;
+static int slow_key;                    /* frames left for F1/F2 to change the slowdown setting */
 
+/* a key press or release for the game, from the keyboard or a script */
 static void game_key(uint8_t code)
 {
-    if (code == 0x3B || code == 0x3C) slow_key = 30;    /* F1, F2: the slowdown, changed in the next frames */
+    if (code == 0x3B || code == 0x3C) slow_key = 30;    /* F1, F2 */
     key_log("key", code);
     eng_key(code);
     key_track(code);
     sc_down[code & 0x7F] = !(code & 0x80);
 }
 
-/* the settings open: the game lets go of everything held */
+/* the settings opened: release everything the game holds */
 static void release_all(void)
 {
     for (int c = 1; c < 128; c++) if (sc_down[c]) eng_key((uint8_t)(c | 0x80));
@@ -354,17 +314,16 @@ static void pad_poll(void)
 {
     int want[PAD_N] = { 0 };
     if (pad) {
-        const int dead = 12000;
         int x = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX);
         int y = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
         for (int b = 0; b < PAD_N; b++) want[b] = pad_pressed(b);
-        want[PAD_UP] |= y < -dead;
-        want[PAD_DOWN] |= y > dead;
-        want[PAD_LEFT] |= x < -dead;
-        want[PAD_RIGHT] |= x > dead;
+        want[PAD_UP] |= y < -PAD_DEAD;
+        want[PAD_DOWN] |= y > PAD_DEAD;
+        want[PAD_LEFT] |= x < -PAD_DEAD;
+        want[PAD_RIGHT] |= x > PAD_DEAD;
     }
 #ifdef __ANDROID__
-    atouch_held(touch_held, PAD_N);     /* the touch controls (android_touch.c) */
+    atouch_held(touch_held, PAD_N);
     if (smenu_is_open()) memset(touch_held, 0, sizeof touch_held);
 #endif
     for (int b = 0; b < PAD_N; b++) pad_set(b, want[b] || touch_held[b]);
@@ -381,72 +340,8 @@ static void pad_open(void)
         }
 }
 
-/* ---------------- options: mmdos-duo.ini ----------------
- *
- *   [keys]            extra keys for the game's controls, by SDL key name
- *   jump = Z          (J still works too; up, down, left, right, jump, fire, enter, esc)
- *   fire = X
- *   [pad]             gamepad buttons, by SDL name (a b x y back start leftshoulder ...), up to 3
- *   jump = a
- *   fire = b, x
- *   [video]           (the settings menu writes these)
- *   display = default default (4:3 or square pixels, as aspect says), stretch or integer
- *   aspect = 4:3      4:3 as on a monitor of the time, or 1:1 for square pixels
- *   integer = 0       1 = scale by whole numbers only (the same as display = integer)
- *   fullscreen = 0
- *   filter = off      off, lcd, crt, crt-curved, scanlines, xbr (needs OpenGL)
- *   color = default   default, vivid, warm, cool, cinematic, muted
- *   brightness = 100  50 to 150
- *   opengl = 1        0 = the plain SDL_Renderer picture (no screen filters)
- *   renderer = original   enhanced = the picture rebuilt from the game's tiles and sprites
- *                     (engine/scene.c; screens it cannot rebuild stay Original). With it:
- *   smooth = 0        1 = the camera and the sprites at 1-pixel steps
- *   widescreen = 0    1 = 16:9, the map drawn beyond the original view at the sides (dimmed);
- *                     2 = Wide: the play area as wide (enemies wake, shots go and things
- *                     count as on the screen at the wider edges): changes play. Boss rooms
- *                     keep the original range (dimmed sides there)
- *   side_dim = 50     the sides' brightness, percent (0 to 100)
- *   hud = default     edge = the energy bars at the widescreen's edge
- *   card_colors = own own = the colours of the card the game runs on, ega = EGA's
- *   interpolate = 0   1 = drawn at the monitor's refresh (vsync), the camera and the sprites
- *                     between the game's last two frames (needs a display over 60 Hz)
- *   refresh = 0       the display's refresh for that, Hz (0: as SDL reports it)
- *   upscale = 1       2, 3 or 4: the picture made that many times bigger, each layer scaled
- *                     on its own (sharper sprites and tiles):
- *   upscale_sprites = scalenx   scalenx (Scale2x / Scale3x) or nearest
- *   upscale_tiles = scalenx
- *   packs = 0         1 = replacement images by hash from packs/<game>/ (README, "Replacement
- *                     packs"; packs_folder = another folder than packs/)
- *   pack_dump = 0     1 = write each image on the screen to packs/<game>/dump/<hash>.png
- *   [sound]
- *   volume = 10       0 to 100
- *   speaker = 0       1 = a small speaker's gentle low pass
- *   soft = 0          1 = the square rounded toward a warmer wave
- *   stereo = 0        1 = stereo width (chorus)
- *   reverb = off      off, low, medium, high
- *   bass = 0          1 = bass boost
- *   bandlimit = 1     0 = the plain square, edges on whole samples (as before)
- *   vol_shots = 100   the volume of each kind of sound, 0 to 100: shots, hits, blasts, items,
- *                     menus, other (engine/games.c)
- *   music = 0         1 = custom music: the tracks [music] maps
- *   music_volume = 70
- *   music_duck = 100  the music's level while an effect sounds, percent (100: no ducking)
- *   music_mute_jingles = 0   1 = the game's jingles (death, boss beaten) silent under a track
- *   music_fade = 1000 the fade between tracks, ms
- *   enhanced = 0      1 = the Enhanced sound path: the game's sounds played on voices
- *   channels = 1      voices, 1 to 8: a new sound takes a free one instead of cutting the last
- *   instruments = 0   1 = each kind of sound its instrument, with envelopes:
- *   inst_shots = pulse25   square, pulse25, pulse12, triangle, soft (also inst_hits, ...;
- *                     defaults: shots pulse25, hits square, blasts square, items triangle,
- *                     menus pulse12, other soft)
- *   chorus = 0        1 = a detuned second oscillator on each voice
- *   positional = 0    1 = sounds panned by where their source is on the screen
- *   [music]           tracks for the screens (README, "Custom music"; engine/context.c)
- *   folder = music    where the tracks are (default: music/ next to the program, in the
- *                     current folder or in gamefiles/)
- *   mm3.stage.sewer = sewer.ogg@12.5
- */
-static uint8_t key_map[SDL_NUM_SCANCODES];      /* SDL key -> game scancode, 0 = the usual */
+/* ---------------- options: mmdos-duo.ini (mmdos-duo.ini.example lists them) ---------------- */
+static uint8_t key_map[SDL_NUM_SCANCODES];      /* SDL key -> game scancode, 0 = the default */
 static int pad_back_free = 1;           /* Back opens the settings unless [pad] gives it a control */
 
 #define CFG_DEFAULTS { \
@@ -478,12 +373,12 @@ static const char *const cfg_display_keys[DISPLAY_COUNT] = { "default", "stretch
 static const char *const cfg_reverb_keys[REVERB_COUNT] = { "off", "low", "medium", "high" };
 static const char *const cfg_upscale_keys[ENG_UPSCALE_COUNT] = { "nearest", "scalenx" };
 const char *const cfg_upscale_names[ENG_UPSCALE_COUNT] = { "Nearest", "Scale2x/3x" };
-/* the touch controls (Android, android_touch.h): Auto hides them while a gamepad is in use */
+/* Android touch controls: Auto hides them while a gamepad is in use */
 const char *const cfg_touch_names[3] = { "Auto (gamepad hides)", "Always", "Off" };
 static const char *const cfg_touch_keys[3] = { "auto", "always", "off" };
 /* descore's size steps (descore_touch.c) */
 const char *const cfg_touch_sizes[9] = { "90%", "95%", "100%", "110%", "120%", "135%", "150%", "165%", "180%" };
-static int refresh_hz;                  /* [video] refresh: the display's, 0 as SDL says */
+static int refresh_hz;                  /* [video] refresh, 0 to ask SDL */
 static char packs_dir[1024];            /* [video] packs_folder, "" if not given */
 static char cfg_path[1100];             /* the ini read, and written by the settings menu */
 static char music_dir[1024];            /* [music] folder, "" if not given */
@@ -498,7 +393,7 @@ static char *trim(char *t)
     return t;
 }
 
-/* a comment after a value (" ; ..." or " # ...") cut off */
+/* cut a trailing " ; ..." or " # ..." comment */
 static char *uncomment(char *v)
 {
     for (char *c = v; *c; c++)
@@ -506,17 +401,9 @@ static char *uncomment(char *v)
     return v;
 }
 
-
 /* ---------------- bindings: the settings menu's Controls page (menu.c) ---------------- */
-static const int pad_btn_default[PAD_N][3] = {
-    { SDL_CONTROLLER_BUTTON_DPAD_UP, -1, -1 }, { SDL_CONTROLLER_BUTTON_DPAD_DOWN, -1, -1 },
-    { SDL_CONTROLLER_BUTTON_DPAD_LEFT, -1, -1 }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, -1, -1 },
-    { SDL_CONTROLLER_BUTTON_A, -1, -1 }, { SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, -1 },
-    { SDL_CONTROLLER_BUTTON_START, -1, -1 }, { SDL_CONTROLLER_BUTTON_Y, -1, -1 },
-    { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, -1, -1 },
-};
 static const char *const control_keys[PAD_N] = { "up", "down", "left", "right", "jump", "fire", "enter", "esc", "weapon" };
-static int bind_wait = -1;              /* the control waiting for a key or button, -1 none */
+static int bind_wait = -1;              /* control waiting for a key or button, -1 for none */
 static int bind_dirty;                  /* [keys] and [pad] to be written by cfg_save */
 
 static void bind_back_check(void)
@@ -532,7 +419,7 @@ const char *bind_name(int c)
     return c >= 0 && c < PAD_N ? n[c] : "";
 }
 
-/* what works a control now: its keys (the extra ones first), then its buttons */
+/* a control's keys (extra ones first), then its buttons */
 void bind_describe(int c, char *out, int n)
 {
     int len = 0, keys = 0, btns = 0;
@@ -555,7 +442,7 @@ void bind_describe(int c, char *out, int n)
     if (!btns && len < n) snprintf(out + len, n - len, "-");
 }
 
-/* held right now on the keyboard or the gamepad (the Controls page shows it, to try them) */
+
 int bind_held(int c)
 {
     if (c < 0 || c >= PAD_N) return 0;
@@ -566,11 +453,10 @@ int bind_held(int c)
     if (pad_pressed(c)) return 1;
     int x = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX);
     int y = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
-    return (c == PAD_UP && y < -12000) || (c == PAD_DOWN && y > 12000) ||
-           (c == PAD_LEFT && x < -12000) || (c == PAD_RIGHT && x > 12000);
+    return (c == PAD_UP && y < -PAD_DEAD) || (c == PAD_DOWN && y > PAD_DEAD) ||
+           (c == PAD_LEFT && x < -PAD_DEAD) || (c == PAD_RIGHT && x > PAD_DEAD);
 }
 
-/* the gamepad in use (the first SDL knows as one), or "none" */
 const char *bind_pad_name(void)
 {
     const char *n = pad ? SDL_GameControllerName(pad) : NULL;
@@ -581,7 +467,7 @@ void bind_start(int c) { bind_wait = c >= 0 && c < PAD_N ? c : -1; }
 int bind_waiting(void) { return bind_wait; }
 int bind_unsaved(void) { return bind_dirty; }
 
-/* the key pressed works the control waiting: its one extra key (the game's own key stays) */
+/* the key pressed becomes the waiting control's extra key (its own key still works) */
 static void bind_key(SDL_Scancode s)
 {
     int c = bind_wait;
@@ -592,7 +478,7 @@ static void bind_key(SDL_Scancode s)
     bind_dirty = 1;
 }
 
-/* the button pressed works the control waiting, and no other control */
+/* the button pressed works the waiting control, and no other */
 static void bind_button(int b)
 {
     int c = bind_wait;
@@ -605,7 +491,6 @@ static void bind_button(int b)
     bind_dirty = 1;
 }
 
-/* the control's extra key gone (the game's own key stays) */
 void bind_clear_key(int c)
 {
     if (c < 0 || c >= PAD_N) return;
@@ -621,7 +506,7 @@ void bind_reset(void)
     bind_dirty = 1;
 }
 
-/* the bindings as [keys] (pads = 0) or [pad] lines */
+/* write the bindings as [keys] (pads = 0) or [pad] lines */
 static void bind_write(FILE *o, int pads)
 {
     for (int c = 0; c < PAD_N; c++) {
@@ -645,7 +530,7 @@ static int control_index(const char *name)
     return -1;
 }
 
-/* a name from the list (any case) or its number; def if neither */
+/* a name from the list (any case) or its index; def if neither */
 static int cfg_pick(const char *v, const char *const *keys, int n, int def)
 {
     for (int i = 0; i < n; i++) if (!SDL_strcasecmp(v, keys[i])) return i;
@@ -656,13 +541,12 @@ static int cfg_pick(const char *v, const char *const *keys, int n, int def)
 static int cfg_clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 /* ---------------- the data folder: settings, saves, the log ----------------
- * Portable (the default): next to the program, when portable.txt or mmdos-duo.ini is there
- * (the builds put portable.txt there), else in the current folder when one of them is there.
- * Without either: the user's own folder for programs' data (Windows %APPDATA%\mmdos-duo,
- * Linux ~/.local/share/mmdos-duo), for a program kept where it cannot write (an AppImage,
- * Program Files). --ini FILE: that file, and its folder for the rest. Android: the app's files. */
+ * Portable: next to the program if portable.txt or mmdos-duo.ini is there, else the current
+ * folder if one of them is there. Otherwise SDL's pref path (%APPDATA%\mmdos-duo,
+ * ~/.local/share/mmdos-duo), for a program kept where it cannot write. --ini FILE uses that
+ * file's folder. Android: the app's files. */
 
-/* the folder without a separator at its end ("." for none) */
+/* copy the folder without a trailing separator ("." for none) */
 static void dir_clean(char *d, size_t n, const char *from)
 {
     snprintf(d, n, "%s", from && from[0] ? from : ".");
@@ -670,6 +554,7 @@ static void dir_clean(char *d, size_t n, const char *from)
     while (len > 1 && (d[len - 1] == '/' || d[len - 1] == '\\') && !(len == 3 && d[1] == ':')) d[--len] = 0;
 }
 
+#ifndef __ANDROID__
 static int dir_marked(const char *d)
 {
     char p[1100];
@@ -678,6 +563,7 @@ static int dir_marked(const char *d)
     snprintf(p, sizeof p, "%s/mmdos-duo.ini", d);
     return file_exists(p);
 }
+#endif
 
 static void data_find(const char *given)
 {
@@ -709,16 +595,16 @@ static void data_find(const char *given)
     snprintf(cfg_path, sizeof cfg_path, "%s/mmdos-duo.ini", data_dir);
 }
 
-/* a path from the ini or the command line: as it is if absolute, else in the data folder */
+/* a path from the ini or the command line: absolute, or relative to the data folder */
 static void data_path(const char *p, char *out, size_t n)
 {
     if (eng_path_absolute(p)) snprintf(out, n, "%s", p);
     else snprintf(out, n, "%s/%s", data_dir, p);
 }
 
-/* a folder of ours (music, packs) in any letter case: in the data folder, next to the program,
-   in the current folder, in gamefiles/ in those, or above the current folder. Not there: in the
-   data folder (Android: the app's files) */
+/* Find one of our folders (music, packs), any letter case: in the data folder, next to the
+   program, in the current folder, in gamefiles/ in those, or one level up. Defaults to the data
+   folder. */
 static void folder_find(const char *name, char *out, size_t n)
 {
 #ifdef __ANDROID__
@@ -740,9 +626,8 @@ static void folder_find(const char *name, char *out, size_t n)
 #endif
 }
 
-/* the log: mmdos-duo.log in the data folder (--log FILE elsewhere, --log none for none), each
-   line written straight away so a crash keeps it; SDL_Log's own output (the console, Android's
-   logcat) as well */
+/* The log: mmdos-duo.log in the data folder (--log FILE, or --log none). Each line is flushed so a
+   crash keeps it. SDL_Log's own output (console, logcat) is kept too. */
 static FILE *log_file;
 static char log_path[1100];
 static SDL_LogOutputFunction log_prev;
@@ -771,7 +656,7 @@ static void log_open(const char *given)
     if (given) snprintf(log_path, sizeof log_path, "%s", given);
     else {
 #ifdef __ANDROID__
-        /* Android/data/<package>/files: reachable over USB or with a file manager */
+        /* Android/data/<package>/files: the launcher's Save Log reads it there */
         const char *e = SDL_AndroidGetExternalStoragePath();
         snprintf(log_path, sizeof log_path, "%s/mmdos-duo.log", e ? e : data_dir);
 #else
@@ -788,9 +673,9 @@ static void log_open(const char *given)
     signal(SIGABRT, on_crash);
 }
 
-static long max_frames_cli;             /* --frames given: tests, no message boxes */
+static long max_frames_cli;             /* --frames (tests): no message boxes */
 
-/* an error the player must see: in the log, and in a box (a Windows program has no console) */
+/* an error the player must see: in the log and in a message box (Windows has no console) */
 static void fatal(const char *what, const char *detail)
 {
     char m[1400];
@@ -801,8 +686,9 @@ static void fatal(const char *what, const char *detail)
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "mmdos-duo", m, NULL);
 }
 
+static int cfg_display_set;             /* [video] display given: the old "integer" key is ignored */
+
 /* one setting, from the ini or the command line */
-static int cfg_display_set;             /* [video] display given: the old integer = 1 is not used */
 
 static void cfg_apply(const char *sect, const char *k, char *v)
 {
@@ -887,7 +773,7 @@ static void cfg_apply(const char *sect, const char *k, char *v)
         if (!SDL_strcasecmp(k, "opacity")) cfg_now.touch_opacity = cfg_clamp(atoi(v), 30, 100);
     } else if (!SDL_strcasecmp(sect, "music")) {
         if (!SDL_strcasecmp(k, "folder")) snprintf(music_dir, sizeof music_dir, "%s", v);
-        else if (n_music_lines < 256) {     /* mapped after music.ini (music_find) */
+        else if (n_music_lines < 256) {     /* mapped after music.ini (music_load_map) */
             snprintf(music_lines[n_music_lines][0], 64, "%s", k);
             snprintf(music_lines[n_music_lines][1], 300, "%s", v);
             n_music_lines++;
@@ -913,7 +799,7 @@ static void config_load(void)
     bind_back_check();
 }
 
-/* the settings menu's keys, as they go in the ini */
+/* the settings as ini keys */
 typedef struct { const char *sect, *key; char val[24]; int done; } CfgKey;
 
 static int cfg_keys(const ClientSettings *s, CfgKey *k)
@@ -979,15 +865,13 @@ static int cfg_keys(const ClientSettings *s, CfgKey *k)
     return n;
 }
 
-/* write the settings into the ini: lines for keys already there are changed, missing ones
-   go after the last setting of their section (or a new section at the end); everything else
-   (comments, [keys], [pad], other settings) stays as it was */
+/* Write the settings into the ini. Existing keys are changed in place; missing ones go after the
+   last setting of their section, or in a new section at the end. Everything else stays. */
 void cfg_save(void)
 {
     CfgKey keys[64], ini_keys[64], cli_keys[64];
     int nk = cfg_keys(&cfg_now, keys);
-    /* a setting the command line changed is not written while it is as the command line left
-       it: the ini keeps its own */
+    /* a setting still as the command line set it keeps the ini's value */
     cfg_keys(&cfg_ini, ini_keys);
     cfg_keys(&cfg_cli, cli_keys);
     for (int k = 0; k < nk; k++)
@@ -1004,7 +888,7 @@ void cfg_save(void)
         }
         fclose(f);
     }
-    /* each line's section, and the last setting (or the header) of each section */
+    /* each line's section, and the last setting (or header) of each section */
     static char line_sect[512][32];
     int ins_after[512];
     char sect[32] = "";
@@ -1034,7 +918,7 @@ void cfg_save(void)
         char *eq = *t != '#' && *t != ';' && *t != '[' ? strchr(t, '=') : NULL;
         int replaced = 0;
         int bsect = !SDL_strcasecmp(line_sect[i], "keys") ? 1 : !SDL_strcasecmp(line_sect[i], "pad") ? 2 : 0;
-        if (bind_dirty && bsect) {      /* the bindings are written whole, after the header */
+        if (bind_dirty && bsect) {      /* bindings are rewritten whole, after the header */
             if (eq) continue;
             fputs(lines[i], o);
             if (*t == '[' && !(bind_done & bsect)) { bind_write(o, bsect == 2); bind_done |= bsect; }
@@ -1051,7 +935,7 @@ void cfg_save(void)
                 }
         }
         if (!replaced) fputs(lines[i], o);
-        if (ins_after[i])               /* the section's missing keys after its last setting */
+        if (ins_after[i])               /* the section's missing keys */
             for (int k = 0; k < nk; k++)
                 if (!keys[k].done && !SDL_strcasecmp(keys[k].sect, line_sect[i])) { fprintf(o, "%s = %s\n", keys[k].key, keys[k].val); keys[k].done = 1; }
     }
@@ -1071,17 +955,15 @@ void cfg_save(void)
 }
 
 /* ---------------- settings on the command line ----------------
- * Every ini setting: --key value, --key=value, or --section.key value when a key is in more than
- * one section (--keys.jump=Z, --pad.fire=b). A setting that is on or off can go without a value
- * (--fullscreen) or with no- (--no-fullscreen); - and _ are the same (--music-volume 60). They
- * hold for this run only: the settings menu does not write them into the ini. */
+ * --key value, --key=value, or --section.key value (--keys.jump=Z). On/off settings can omit the
+ * value or take a no- prefix; - and _ are the same. They hold for this run only. */
 static const struct { const char *sect, *key, *what; } cli_extra[] = {
     { "video", "opengl", "0 for no OpenGL (no screen filters)" },
     { "video", "refresh", "the display's refresh rate, 0 as the system says" },
     { "video", "packs_folder", "the texture packs folder" },
     { "music", "folder", "the custom music folder (also --music_folder)" },
 };
-/* the test tools' own options and how many values they take */
+/* test options and how many values they take (read in main) */
 static const struct { const char *name; int args; } cli_tools[] = {
     { "frames", 1 }, { "shot", 1 }, { "script", 1 }, { "ini", 1 }, { "wav", 1 }, { "log-context", 1 },
     { "selfcheck-dump", 1 }, { "state", 1 }, { "seq-check", 1 }, { "subframes", 1 }, { "shot-sub", 1 },
@@ -1096,7 +978,7 @@ static int cli_is_game(const char *a)
     return 0;
 }
 
-/* the section a key is in (the first that has it); NULL if none */
+/* the first section that has the key; NULL if none */
 static const char *cli_section(const char *key)
 {
     static CfgKey k[64];
@@ -1127,7 +1009,7 @@ static void cli_help(void)
            "                   enter esc weapon (as in [keys] and [pad])\n");
 }
 
-/* 1 to go on, 0 to stop (--help) */
+/* returns 0 to stop (--help) */
 static int cli_settings(int argc, char **argv)
 {
     for (int i = 1; i < argc; i++) {
@@ -1184,14 +1066,11 @@ static int cli_settings(int argc, char **argv)
     return 1;
 }
 
-/* where the custom music is: [music] folder (relative to the ini's folder if not absolute), else
-   music/ next to the program, in the current folder, or in gamefiles/ there (Android: the app's
-   own files/music, where the folder picker copies a music folder it finds) */
+/* music.ini in the music folder, then the ini's [music] lines, which win */
 static void music_load_map(const char *dir)
 {
     eng_music_folder(dir);
     eng_music_clear_map();
-    /* music.ini in the folder: key = value lines (as in [music]); the ini's own [music] wins */
     char p[1300];
     snprintf(p, sizeof p, "%s/music.ini", dir);
     FILE *f = eng_fopen(p, "r");
@@ -1208,6 +1087,7 @@ static void music_load_map(const char *dir)
     for (int i = 0; i < n_music_lines; i++) eng_music_map(music_lines[i][0], music_lines[i][1]);
 }
 
+/* the custom music folder: [music] folder, else music/ found by folder_find */
 static void music_find(void)
 {
     char d[1200];
@@ -1219,10 +1099,10 @@ static void music_find(void)
 
 static SDL_Window *win;
 
-/* ---------------- touch: on-screen d-pad and buttons ----------------
- * Shown once the screen is touched (always on Android). Left: a d-pad (8 ways). Right: jump and
- * fire. Top middle: Esc and Enter; top right: MENU (the settings). Places are in output pixels,
- * sized from the output height; fingers come in 0..1 of the window, which maps to the same. */
+/* ---------------- touch: on-screen d-pad and buttons (not Android: android_touch.c) ----------------
+ * Shown once the screen is touched. Left: an 8-way d-pad. Right: jump and fire. Top middle: Esc
+ * and Enter; top right: MENU. Positions are in output pixels, sized from the output height. */
+#ifndef __ANDROID__
 static int touch_on;
 typedef struct { SDL_FingerID id; float x, y; } Finger;
 static Finger fingers[10];
@@ -1246,7 +1126,7 @@ static int in_spot(Spot s, float x, float y, float slack)
     return dx * dx + dy * dy <= r * r;
 }
 
-/* which controls the fingers on the screen hold */
+/* which controls the fingers hold */
 static void touch_update(void)
 {
     int w, h;
@@ -1271,7 +1151,7 @@ static void touch_update(void)
     }
 }
 
-/* 1 if a new finger came down on MENU */
+/* 1 if (fx, fy), in 0..1 of the window, is on MENU */
 static int touch_on_menu(float fx, float fy)
 {
     int w, h;
@@ -1300,8 +1180,7 @@ static void fill_circle(Spot s, Uint8 a)
     }
 }
 
-/* a label in the 8x16 font, centred on (x, y), its pixels s by s, with a dark outline so it reads
-   over the game's picture */
+/* a label in the 8x16 font at scale s, centred on (x, y), with a dark outline */
 static void touch_label(float x, float y, const char *t, int s, Uint8 a)
 {
     static const float off[5][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { 0, 0 } };
@@ -1325,8 +1204,7 @@ static void touch_arrow(Spot s, int dir, Uint8 grey, Uint8 a)
 {
     float r = s.r;
     for (float d = -r * 0.5f; d <= r * 0.5f; d += 1.0f) {
-        /* d runs from the base to the tip; the half width shrinks to 0 at the tip; one pixel
-           wide lines across */
+        /* one-pixel lines from the base to the tip, narrowing to 0 */
         float half = r * 0.65f * (r * 0.5f - d) / r;
         switch (dir) {
         case 0: olay_rect(s.x - d, s.y - half, 1, 2 * half, grey, grey, grey, a); break;
@@ -1337,7 +1215,7 @@ static void touch_arrow(Spot s, int dir, Uint8 grey, Uint8 a)
     }
 }
 
-/* in a game: the controls; on the game list (touch screens): MENU alone */
+/* in a game: all the controls; on the game list: MENU only */
 static void touch_draw(int in_game)
 {
     if (!touch_on) return;
@@ -1363,13 +1241,15 @@ static void touch_draw(int in_game)
     fill_circle(fi, touch_held[PAD_FIRE] ? 150 : 70);
     fill_circle(es, touch_held[PAD_BACK] ? 150 : 50);
     fill_circle(en, touch_held[PAD_START] ? 150 : 50);
-    /* the labels: one size for the two big buttons, one for the small ones */
     int sb = touch_label_scale(ju.r * 1.3f, 4);
     touch_label(ju.x, ju.y, "JUMP", sb, touch_held[PAD_JUMP] ? 250 : 200);
     touch_label(fi.x, fi.y, "FIRE", sb, touch_held[PAD_FIRE] ? 250 : 200);
     touch_label(es.x, es.y, "ESC", ss, touch_held[PAD_BACK] ? 250 : 190);
     touch_label(en.x, en.y, "ENTER", ss, touch_held[PAD_START] ? 250 : 190);
 }
+#else
+static void touch_draw(int in_game) { (void)in_game; }
+#endif
 
 /* ---------------- picture ---------------- */
 static const uint8_t cga16[16][3] = {
@@ -1445,19 +1325,18 @@ static void draw_menu(int sel)
 /* ---------------- running a game ---------------- */
 static Game *cur;
 
-/* Widescreen "Wide" (changes play): the play area as wide as the picture's sides, with the
-   Enhanced picture (the game takes it at its next safe point; engine.h) */
+/* Widescreen "Wide": widen the play area to the picture's sides (Enhanced only). The game takes
+   it at its next safe point (engine.h). */
 static void view_extra_sync(void)
 {
     eng_set_view_extra(cfg_now.renderer && cfg_now.wide == WIDE_PLAY ? scr_wide_sides() : 0);
 }
 
-/* the games' slowdown (F1/F2: a delay each frame) kept as a setting: put in the game when it
-   starts (and again when the game resets it, or a state brings another), and F1/F2 in the game
-   change the setting */
+/* The games' F1/F2 slowdown (a delay each frame) is kept as a setting. It is put into the game
+   whenever the game's value differs (start, reset, state load), except just after F1/F2, when
+   the game's new value becomes the setting. */
 static int slow_seen = -1;              /* the value last put in or taken, -1: not yet */
-                                        /* slow_key (above): frames left for F1 or F2 to change it */
-static int slow_unsaved;                /* changed by F1/F2: the ini written when the game stops */
+static int slow_unsaved;                /* changed by F1/F2: write the ini when the game stops */
 
 static void slowdown_sync(void)
 {
@@ -1489,21 +1368,19 @@ static void menu_activate(int k)
 {
 #ifdef __ANDROID__
     if (k == NGAMES) { folder_pick(); return; }
-    if (folder_copying()) return;       /* not while its files are being copied */
 #endif
     if (k < NGAMES && games[k].dir[0]) start_game(&games[k]);
 }
 
 /* ---------------- save states (engine/state.h) ----------------
- * F5 saves the game to the slot, F7 loads it, F6 / F8 pick the slot (1 to 9), F3 starts the
- * stage again (as it was at its start), Backspace held goes back in time (rewind). Gamepad:
- * right stick click saves, left stick click loads, the left shoulder held rewinds. Slots are
- * files in saves/ next to the ini: <game>-<slot>.state. */
+ * F5 save, F7 load, F6/F8 pick the slot (1 to 9), F3 restart the stage, Backspace held rewinds.
+ * Gamepad: right stick click saves, left stick click loads, left shoulder held rewinds.
+ * Slots are saves/<game>-<slot>.state in the data folder. */
 int state_slot = 1;
-static char msg[80];                    /* shown over the game for a moment */
+static char msg[80];                    /* shown over the game for 2 seconds */
 static Uint64 msg_until;
 static int rewinding;
-static long save_at = -1;               /* --save-at F file: the state at frame F into file (tests) */
+static long save_at = -1;               /* --save-at F file (tests): save at frame F */
 static const char *save_at_file, *load_file;
 
 static void say(const char *fmt, const char *arg)
@@ -1520,8 +1397,8 @@ static void slot_path(char *out, size_t n)
     snprintf(out, n, "%s/%s-%d.state", dir, cur ? cur->m->id : "game", state_slot);
 }
 
-/* after a load: the keys the game holds that are not held now are let go (the platform's own
-   record of them is the game's). follow = 0 (tests): the game's record is taken as it is */
+/* After a load, take the game's held keys as ours, and release those not held now (follow = 0,
+   for tests: keep them all). */
 static void keys_after_load(int follow)
 {
     const Uint8 *now = SDL_GetKeyboardState(NULL);
@@ -1553,7 +1430,7 @@ static void state_load(void)
     if (eng_state_load(path, err, sizeof err)) {
         char t[16];
         snprintf(t, sizeof t, "%d", state_slot);
-        /* a state of the other Widescreen mode plays on in the mode set now (engine/state.h) */
+        /* a state saved in the other Widescreen mode plays on in the current one */
         if ((eng_state_view_extra() > 0) != (eng_view_extra_want() > 0))
             say(eng_state_view_extra() > 0 ? "State %s loaded (taken with Wide: plays on as set now)" : "State %s loaded (taken without Wide: plays on as set now)", t);
         else say("State %s loaded", t);
@@ -1575,20 +1452,17 @@ static void slot_move(int d)
     say("Slot %s", t);
 }
 
-/* rewind as the settings say: a state every 6 display frames (about 12 a second), the last
-   seconds of them (the ring keeps at least one: off is a ring of one, never gone back to) */
+/* A rewind state every 6 frames (about 12 a second). Off is a ring of one state, never used. */
 static void rewind_setup(void)
 {
     int on = cfg_now.rewind;
     eng_rewind_setup(6, on ? cfg_now.rewind_seconds * 12 : 1);
 }
 
-/* --timing FILE: each second of real time, the pictures shown, the game frames and the
-   emulated PC's clock (engine/clock.c), to compare a machine's pace with another's */
+/* --timing FILE: each second, the pictures shown, game frames and the emulated clock */
 static FILE *timing_out;
 
-/* when the program cannot keep up (fewer than 55 pictures a second): a line in the log, at most
-   one every 10 seconds, saying where the time went, for reports */
+/* Below 55 pictures a second, log where the time went: at most one line a minute, 10 a run. */
 static Uint64 slow_emu, slow_draw, slow_sleep, slow_over, slow_long;     /* counter ticks, the last second */
 static void slow_check(Uint64 frame_ticks)
 {
@@ -1600,25 +1474,21 @@ static void slow_check(Uint64 frame_ticks)
     if (!t0) { t0 = now; shown = 0; games0 = eng_game_frames; slow_emu = slow_draw = slow_sleep = slow_over = slow_long = 0; return; }
     if (now - t0 < hz) return;
     double secs = (double)(now - t0) / hz;
-    /* (the log stays small: a line a minute at most, SLOW_LINES of them a run) */
     enum { SLOW_LINES = 10 };
     static int lines;
     if (cur && !fast && !max_frames_cli && shown < 55 * secs && lines <= SLOW_LINES && (!last_log || now - last_log > 60 * hz)) {
-        if (lines++ == SLOW_LINES) {
-            SDL_Log("slow: more seconds like these, not logged");
-            last_log = now;
-            goto next;
+        if (lines++ == SLOW_LINES) SDL_Log("slow: more seconds like these, not logged");
+        else {
+            char c[160];
+            eng_clock_report(c, sizeof c);
+            SDL_Log("slow: %lu pictures and %lu game frames in %.2f s (%s); game %.0f ms, drawing %.0f ms, "
+                    "waiting %.0f ms (%.0f ms more than asked), longest frame %.1f ms; refresh %d, vsync %d, %s",
+                    shown, eng_game_frames - games0, secs, eng_image_text_mode() ? "text screen" : "graphics",
+                    slow_emu * 1000.0 / hz, slow_draw * 1000.0 / hz, slow_sleep * 1000.0 / hz, slow_over * 1000.0 / hz,
+                    slow_long * 1000.0 / hz, scr_refresh_hz(), scr_is_gl() ? SDL_GL_GetSwapInterval() : -1, c);
         }
-        char c[160];
-        eng_clock_report(c, sizeof c);
-        SDL_Log("slow: %lu pictures and %lu game frames in %.2f s (%s); game %.0f ms, drawing %.0f ms, "
-                "waiting %.0f ms (%.0f ms more than asked), longest frame %.1f ms; refresh %d, vsync %d, %s",
-                shown, eng_game_frames - games0, secs, eng_image_text_mode() ? "text screen" : "graphics",
-                slow_emu * 1000.0 / hz, slow_draw * 1000.0 / hz, slow_sleep * 1000.0 / hz, slow_over * 1000.0 / hz,
-                slow_long * 1000.0 / hz, scr_refresh_hz(), scr_is_gl() ? SDL_GL_GetSwapInterval() : -1, c);
         last_log = now;
     }
-next:
     t0 = now; shown = 0; games0 = eng_game_frames;
     slow_emu = slow_draw = slow_sleep = slow_over = slow_long = 0;
 }
@@ -1640,8 +1510,7 @@ static void timing_line(void)
     t0 = now; shown = 0; games0 = eng_game_frames;
 }
 
-/* the frame rates, top right: pictures shown and game frames a second (each over the last
-   second), the display's refresh and whether the swap waits for it */
+/* top right: pictures and game frames a second, the display's refresh, and vsync */
 static void fps_draw(void)
 {
     static Uint64 t0;
@@ -1666,7 +1535,6 @@ static void fps_draw(void)
     olay_text(x, y, txt, (float)sc, 255, 255, 160, 230);
 }
 
-/* the message, over the game */
 static void msg_draw(void)
 {
     if (!msg[0] || SDL_GetPerformanceCounter() > msg_until) return;
@@ -1679,16 +1547,14 @@ static void msg_draw(void)
 }
 
 /* ---------------- the frame loop ----------------
- * While a game runs, the engine runs it a display frame at a time (eng_frame: the game keeps
- * its own loops, on its own stack, and comes back to us at the end of every frame, wherever it
- * is); game_frame() then shows the frame, plays its sound, takes input and keeps 60 frames a
- * second. While the settings are open, game_frame() keeps showing the same frame: the game
- * waits. */
+ * eng_frame runs the game one display frame (the game keeps its own loops on its own stack).
+ * game_frame then plays the sound, takes input and shows the frame at 60 a second. While the
+ * settings are open, game_frame keeps showing the same frame and the game waits. */
 static int sel, quit;
 static long max_frames, frame;
 static const char *shot;
-static int subframes, shot_sub;         /* --subframes n: n - 1 interpolated pictures a frame, not timed; --shot-sub k: the shot is the k-th */
-static int selfcheck;                   /* --selfcheck: the Enhanced picture at 1:1 against the Original, every frame */
+static int subframes, shot_sub;         /* --subframes n: n - 1 untimed interpolated pictures a frame; --shot-sub k: shoot the k-th */
+static int selfcheck;                   /* --selfcheck: compare the Enhanced picture at 1:1 with the Original */
 static const char *selfcheck_dump;      /* --selfcheck-dump prefix: the first mismatch as two PPMs */
 static Uint64 freq, next;
 static int stick_x, stick_y;            /* the left stick in the settings: -1, 0, 1 */
@@ -1699,7 +1565,7 @@ static void set_fullscreen(int on)
     SDL_SetWindowFullscreen(win, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
 }
 
-/* F12, Back or MENU: open the settings (letting go of whatever the game holds), or close them */
+/* F12, Back or MENU: open or close the settings */
 static void toggle_settings(void)
 {
     if (smenu_is_open()) { smenu_close(); return; }
@@ -1721,8 +1587,8 @@ static void take_requests(void)
     }
 }
 
-/* a tap or click at output pixel (x, y) on the game list */
-static void list_tap(float x, float y)
+/* a tap at output pixel row y on the game list */
+static void list_tap(float y)
 {
     int w, h, px, py, vw, vh;
     scr_output_size(&w, &h);
@@ -1739,11 +1605,11 @@ static void handle_events(void)
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
         case SDL_QUIT: quit = 1; break;
-        case SDL_RENDER_DEVICE_RESET: scr_context_restore(); break;     /* Android: the GL context was made again */
+        case SDL_RENDER_DEVICE_RESET: scr_context_restore(); break;     /* Android: a new GL context */
         case SDL_FINGERDOWN: case SDL_FINGERMOTION: case SDL_FINGERUP: {
             int down = ev.type == SDL_FINGERDOWN;
             int was_open = smenu_is_open();
-#ifndef __ANDROID__                     /* Android: the touch controls are TouchControlsView's */
+#ifndef __ANDROID__                     /* Android: TouchControlsView handles the controls */
             if (down && touch_on && touch_on_menu(ev.tfinger.x, ev.tfinger.y)) { toggle_settings(); touch_event(&ev.tfinger, down, 0); break; }
             touch_event(&ev.tfinger, down, ev.type == SDL_FINGERUP);
 #endif
@@ -1751,7 +1617,7 @@ static void handle_events(void)
             int w, h;
             scr_output_size(&w, &h);
             if (was_open) smenu_tap(ev.tfinger.x * w, ev.tfinger.y * h);
-            else if (!cur) list_tap(ev.tfinger.x * w, ev.tfinger.y * h);   /* the game list: tap a game to play it */
+            else if (!cur) list_tap(ev.tfinger.y * h);
             break; }
         case SDL_MOUSEBUTTONDOWN:
             if (ev.button.which != SDL_TOUCH_MOUSEID && ev.button.button == SDL_BUTTON_LEFT && smenu_is_open()) {
@@ -1781,7 +1647,7 @@ static void handle_events(void)
             break;
         case SDL_CONTROLLERBUTTONDOWN: {
             int b = ev.cbutton.button;
-            if (bind_wait >= 0) { bind_button(b); break; }     /* the Controls page waits for one */
+            if (bind_wait >= 0) { bind_button(b); break; }
             if (smenu_is_open()) {
                 if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) smenu_input(SMENU_UP);
                 if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) smenu_input(SMENU_DOWN);
@@ -1806,7 +1672,7 @@ static void handle_events(void)
         case SDL_KEYDOWN: case SDL_KEYUP: {
             SDL_Scancode s = ev.key.keysym.scancode;
             int down = ev.type == SDL_KEYDOWN;
-            if (bind_wait >= 0) {       /* the Controls page waits for a key: Esc, F12 or Back cancel */
+            if (bind_wait >= 0) {       /* Esc, F12 or Back cancel */
                 if (!down || ev.key.repeat) break;
                 if (s == SDL_SCANCODE_ESCAPE || s == SDL_SCANCODE_F12 || s == SDL_SCANCODE_AC_BACK) bind_wait = -1;
                 else bind_key(s);
@@ -1817,9 +1683,8 @@ static void handle_events(void)
                 break;
             }
             if (down && s == SDL_SCANCODE_F12) { if (!ev.key.repeat) toggle_settings(); break; }
-            /* Android's Back (SDL delivers it as AC_BACK and keeps it from the system): in the
-               settings a step back (a page, then closed), on the game list quit, in a game the
-               settings, as MENU does */
+            /* Android's Back: a step back in the settings, quit on the game list, the settings
+               in a game */
             if (s == SDL_SCANCODE_AC_BACK) {
                 if (!down || ev.key.repeat) break;
                 if (smenu_is_open()) smenu_input(SMENU_CLOSE);
@@ -1856,7 +1721,7 @@ static void handle_events(void)
             if (!key_map[s] && (s == SDL_SCANCODE_F3 || (s >= SDL_SCANCODE_F5 && s <= SDL_SCANCODE_F8))) break;
             if (ev.key.repeat) break;
             uint8_t sc = key_map[s] ? key_map[s] : pc_scancode(s);
-            /* a release only for a key the game saw go down (not the Enter that closed the settings) */
+            /* release only keys the game saw go down (not the Enter that closed the settings) */
             if (sc && (down || sc_down[sc])) game_key(down ? sc : sc | 0x80);
             break; }
         }
@@ -1864,9 +1729,8 @@ static void handle_events(void)
     }
 }
 
-/* draw the game list or the game's screen, then wait for the next 60th of a second */
-/* the pack folder for the game running (engine/packs.h): [video] packs_folder, else packs/
-   found as music/ is; "" when neither packs nor the dump is on */
+/* Point the engine at the running game's pack folder ([video] packs_folder, else packs/), or at
+   none when packs and the dump are off. */
 static void packs_sync(void)
 {
     static char now[1300];
@@ -1885,20 +1749,17 @@ static void packs_sync(void)
     eng_pack_folder(want[0] ? want : NULL, rep, dump);
 }
 
-/* the Enhanced picture (engine/scene.h) into wide_rgb, as the settings say; 0 if the scene
-   cannot rebuild this frame (the Original picture is shown). behind: the interpolation, 0 the
-   frame now, toward 1 the frame before */
-static uint8_t *wide_rgb;
+static uint8_t *wide_rgb;                    /* the Enhanced picture */
 static int wide_now, scale_now, wide_ok;     /* wide_ok: wide_rgb holds an Enhanced picture */
 static long hold_last = -1;                  /* the last frame a screen held the stage */
-static int hold_placed, hold_dx, hold_dy;     /* where the game's picture goes on the kept one (game pixels) */
-static uint8_t *hold_keep;                     /* the kept Enhanced picture as it was when the hold began */
+static int hold_placed, hold_dx, hold_dy;    /* offset of the game's picture on the kept one (game pixels) */
+static uint8_t *hold_keep;                   /* the kept Enhanced picture as the hold began */
 
-static uint8_t hold_from[320 * 200 * 3];       /* the game's own picture of the frame the kept one shows */
-static int hold_sx, hold_sy;                   /* and where it falls in the kept one (output pixels) */
+static uint8_t hold_from[320 * 200 * 3];       /* the Original picture of the kept frame */
+static int hold_sx, hold_sy;                   /* its offset in the kept picture (output pixels) */
 
-/* the move of the game's picture (gfx_rgb) from the one the kept picture shows (hold_from):
-   within a little, what the most of its pixels agree on; none unless clearly better */
+/* How far gfx_rgb has moved from hold_from: the small shift where the most pixels match, or none
+   unless clearly better. */
 static void hold_place(int lines)
 {
     enum { RX = 16, RY = 4 };
@@ -1918,17 +1779,20 @@ static void hold_place(int lines)
             if (!dx && !dy) at0 = same;
             if (same > best) { best = same; bdx = dx; bdy = dy; }
         }
-    /* a clear win over staying put (a twentieth more of the picture), or stay put */
+    /* a clear win: a twentieth more of the picture */
     if (best - at0 < 320 / 2 * lines / 2 / 20) bdx = bdy = 0;
     hold_dx = bdx; hold_dy = bdy;
 }
+
+/* Build the Enhanced picture (engine/scene.h) into wide_rgb. Returns 0 if the scene cannot rebuild
+   this frame (show the Original). behind: interpolation, 0 for this frame, toward 1 the one before. */
 static int enhanced_picture(double behind)
 {
     EngSceneView v;
     memset(&v, 0, sizeof v);
     v.smooth = cfg_now.smooth;
     v.wide = cfg_now.wide ? scr_wide_sides() : 0;
-    /* Wide: the sides are play area, not dimmed (but where it falls back: a boss room) */
+    /* Wide: the sides are play area and not dimmed, except where it falls back (boss rooms) */
     v.dim = cfg_now.wide == WIDE_PLAY && eng_view_extra_now() > 0 ? 100 : cfg_now.side_dim;
     v.hud_edge = cfg_now.hud_edge;
     v.look = cfg_now.card_colors ? VT_CARD_EGA : -1;
@@ -1939,23 +1803,20 @@ static int enhanced_picture(double behind)
     packs_sync();
     if (!wide_rgb && !(wide_rgb = (uint8_t *)malloc((size_t)(320 + 2 * 160) * 200 * 3 * ENG_UPSCALE_MAX * ENG_UPSCALE_MAX))) return 0;
     if (!eng_scene_picture(wide_rgb, &v)) {
-        /* a screen over a stage that waits (the weapon menu, pause, a question; the game says so:
-           eng_scene_holding): the stage does not change under it, so the last Enhanced picture
-           stays around the original one (in the middle, menu and all), and widescreen stays */
+        /* A screen over a waiting stage (weapon menu, pause; eng_scene_holding): the stage does not
+           change, so keep the last Enhanced picture with the Original's changes laid over it. */
         if (eng_scene_holding()) hold_last = (long)eng_clock_frame();
-        /* (the frame the screen goes too, before the stage is drawn again: still kept) */
+        /* also the frame the screen closes, before the stage is drawn again */
         if (!wide_ok || hold_last < 0 || (long)eng_clock_frame() - hold_last > 2 || v.wide != wide_now || v.scale != scale_now) return 0;
         int n = scale_now, ow = (320 + 2 * wide_now) * n, lines = eng_scene_lines() * n;
-        /* the game may have moved the stage once more before its screen came (the picture kept
-           is a step behind): its picture goes where its stage meets the kept one */
+        /* the game may have scrolled once more before its screen came: line the pictures up */
         size_t sz = (size_t)ow * lines * 3;
         if (!hold_keep && !(hold_keep = (uint8_t *)malloc((size_t)(320 + 2 * 160) * 200 * 3 * ENG_UPSCALE_MAX * ENG_UPSCALE_MAX))) return 0;
         if (!hold_placed) { hold_place(lines / n); hold_placed = 1; memcpy(hold_keep, wide_rgb, sz); }
         else memcpy(wide_rgb, hold_keep, sz);
-        /* only what the game's picture has that its picture of the kept frame has not (the menu,
-           a message, what moved) goes on: elsewhere the kept picture is the same stage, with its
-           upscaling and packs. What differs is closed over gaps of HOLD_GAP pixels (a menu's
-           colour that the stage has too) so that what goes on goes whole */
+        /* Lay over only the pixels that differ from the kept frame's Original (the menu, a message,
+           what moved). The mask is closed over gaps of HOLD_GAP pixels so a menu goes on whole
+           even where it shares a colour with the stage. */
         enum { HOLD_GAP = 3 };
         static uint8_t differ[200][320], grown[200][320];
         int gl = lines / n;
@@ -1968,11 +1829,11 @@ static int enhanced_picture(double behind)
                                  memcmp(in + 3 * gx, hold_from + ((size_t)fy * 320 + fx) * 3, 3) != 0;
             }
         }
-        /* closing: grown (dilated), then kept only where all around is grown (eroded) */
+        /* closing: dilate, then erode; each pass across, then down */
         for (int pass = 0; pass < 2; pass++) {
             uint8_t (*src)[320] = pass ? grown : differ, (*dst)[320] = pass ? differ : grown;
             static uint8_t row[200][320];
-            for (int y = 0; y < gl; y++)            /* across, then down */
+            for (int y = 0; y < gl; y++)
                 for (int x = 0; x < 320; x++) {
                     int v = pass;
                     for (int k = -HOLD_GAP; k <= HOLD_GAP; k++) {
@@ -1991,8 +1852,7 @@ static int enhanced_picture(double behind)
                     dst[y][x] = (uint8_t)v;
                 }
         }
-        /* upscaled, a pixel's block takes from its neighbours' (smoothed edges): one more pixel
-           around what differs, or the kept picture's edges of what moved stay */
+        /* upscaling smooths from neighbours: grow the mask one more pixel so no old edges stay */
         if (n > 1) {
             memcpy(grown, differ, sizeof grown);
             for (int y = 0; y < gl; y++)
@@ -2004,8 +1864,8 @@ static int enhanced_picture(double behind)
                                 if (yy >= 0 && yy < gl && xx >= 0 && xx < 320 && grown[yy][xx]) { differ[y][x] = 1; break; }
                             }
         }
-        /* the game's pixel (gx, gy) is the kept frame's (gx + hold_dx, ...), which the kept
-           picture has at its own place moved by (hold_sx, hold_sy) */
+        /* game pixel (gx, gy) is the kept frame's (gx + hold_dx, gy + hold_dy), shifted by
+           (hold_sx, hold_sy) in the kept picture */
         int dx = hold_dx * n + hold_sx, dy = hold_dy * n + hold_sy;
         for (int gy = 0; gy < gl; gy++)
             for (int gx = 0; gx < 320; gx++) {
@@ -2020,11 +1880,11 @@ static int enhanced_picture(double behind)
                     }
                 }
             }
-        eng_scene_hud_home(wide_rgb, ow, gfx_rgb, dx, dy);     /* HUD Edge: the bars stay at the edge */
+        eng_scene_hud_home(wide_rgb, ow, gfx_rgb, dx, dy);     /* HUD Edge: keep the bars at the edge */
         return 1;
     }
     hold_placed = 0;
-    memcpy(hold_from, gfx_rgb, sizeof hold_from);      /* (the game's picture of this one) */
+    memcpy(hold_from, gfx_rgb, sizeof hold_from);
     eng_scene_shift(&hold_sx, &hold_sy);
     hold_last = eng_scene_holding() ? (long)eng_clock_frame() : -1;
     wide_now = v.wide;
@@ -2033,12 +1893,10 @@ static int enhanced_picture(double behind)
     return 1;
 }
 
-/* the high-refresh interpolation: pictures between the game frame before and this one, each at
-   the display's next refresh (vsync). A game frame can take several retraces (F2's slowdown:
-   2 from 8, 3 from 20): the pictures go from the frame before to this one over all of them,
-   each drawn where its time falls, not at a fixed step, so motion is even at any refresh rate.
-   --subframes n (tests) draws n - 1 of them a retrace, at fixed steps, without waiting */
-static unsigned long interp_at, interp_gap = 1;     /* the retrace of the last new frame; retraces since the one before */
+/* High-refresh interpolation: pictures between the last two game frames, one per display refresh.
+   A game frame can span several retraces (F2 slowdown), so each picture is placed by its time,
+   not a fixed step. --subframes n (tests) draws n - 1 a retrace at fixed steps, untimed. */
+static unsigned long interp_at, interp_gap = 1;     /* retrace of the last new frame; retraces since the one before */
 
 static void interp_latch(void)
 {
@@ -2049,7 +1907,7 @@ static void interp_latch(void)
     interp_at = r;
 }
 
-/* how far back toward the frame before: f is how far into this retrace (0 its start, 1 its end) */
+/* how far back toward the frame before; f is the position in this retrace, 0 to 1 */
 static double interp_behind(double f)
 {
     double into = (double)((unsigned long)eng_clock_frame() - interp_at) + (f < 0 ? 0 : f > 1 ? 1 : f);
@@ -2062,7 +1920,7 @@ static void interpolate(void)
     Uint64 slot = freq / 60, per = freq / (Uint64)(hz > 0 ? hz : 60), end = next + slot;
     for (int i = 1; i < (subframes ? subframes : 9); i++) {
         Uint64 now = SDL_GetPerformanceCounter();
-        /* room for this picture and the retrace's own before the retrace's time is up */
+        /* stop unless this picture and the retrace's own fit before the retrace ends */
         if (!subframes && now + 2 * per > end + per / 4) return;
         double f = subframes ? (double)i / subframes : (double)(now + per - (end - slot)) / (double)slot;
         if (!enhanced_picture(interp_behind(f))) return;
@@ -2074,13 +1932,14 @@ static void interpolate(void)
         int last = max_frames && frame + 1 >= max_frames;
         scr_present(last && shot && shot_sub == i ? shot : NULL);
         if (subframes) continue;
-        /* without vsync the swap does not wait: wait here for the next picture's time */
+        /* without vsync the swap does not wait, so wait here */
         Uint64 due = now + per;
         now = SDL_GetPerformanceCounter();
         if (now < due) SDL_Delay((Uint32)((due - now) * 1000 / freq));
     }
 }
 
+/* draw the game list or the game's screen, then wait for the next 60th of a second */
 static void present(void)
 {
     static Uint64 prev_end;
@@ -2102,19 +1961,17 @@ static void present(void)
     else scr_picture(gfx_rgb, 320, 200);
 #ifdef __ANDROID__
     atouch_frame(cur != NULL && !smenu_is_open(), cfg_now.touch_mode, cfg_now.touch_size, cfg_now.touch_opacity);
-#else
-    touch_draw(cur != NULL);
 #endif
+    touch_draw(cur != NULL);
     if (cur) msg_draw();
     if (cfg_now.show_fps) fps_draw();
     timing_line();
     int w, h;
     scr_output_size(&w, &h);
     smenu_draw(w, h);
-    /* the last frame of a test run: the whole output as shown, filters and overlays and all */
+    /* the last frame of a test run: --shot saves the output as shown */
     scr_present(max_frames && frame + 1 >= max_frames && shot && !shot_sub ? shot : NULL);
     if (max_frames && ++frame >= max_frames) quit = 1;
-    /* 60 frames a second whatever the display does */
     next += freq / 60;
     Uint64 now = SDL_GetPerformanceCounter();
     slow_draw += now - draw0;
@@ -2151,27 +2008,26 @@ static void game_frame(void)
                 if (c == SCRIPT_LOAD) state_load();
                 if (c == SCRIPT_RESTART) state_restart();
                 if (c == SCRIPT_BACK) { eng_rewind_back(); keys_after_load(1); }
-                if ((long)eng_clock_frame() != now) break;     /* another time now */
+                if ((long)eng_clock_frame() != now) break;     /* a load moved the clock */
             } else game_key(script[i].code);
         }
     slowdown_sync();
-    game_god_mode = cfg_now.god;           /* God mode (the settings): no damage */
+    game_god_mode = cfg_now.god;
     if (pokes_on && (long)eng_clock_frame() == now)
         for (int i = 0; i < npokes; i++) if (pokes[i].frame == now) eng_poke(pokes[i].off, pokes[i].val, pokes[i].word);
     pad_poll();
-    /* the input is in: on to the end of the retrace, where the EGA shows the frame (its panning
-       is set in the retrace, after the start address: taken at the retrace's start, the picture
-       jumped a few pixels when the scrolling started or stopped), then show it */
+    /* Run on to the end of the retrace before showing the frame: the games set the EGA panning
+       during the retrace, so a picture taken at its start jumps when scrolling starts or stops. */
     if (!eng_picture()) return;
     present();
 }
 
-/* what the log should say about the system, for reports */
+/* the system, in the log for bug reports */
 static void log_system(void)
 {
     SDL_version v;
     SDL_GetVersion(&v);
-    SDL_Log("mmdos-duo on %s, SDL %d.%d.%d, video %s, audio %s", SDL_GetPlatform(), v.major, v.minor, v.patch,
+    SDL_Log("mmdos-duo " MMDOS_VERSION " on %s, SDL %d.%d.%d, video %s, audio %s", SDL_GetPlatform(), v.major, v.minor, v.patch,
             SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "none",
             SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "none");
     char *base = SDL_GetBasePath();
@@ -2203,7 +2059,7 @@ int main(int argc, char **argv)
     }
     data_find(ini);
     log_open(log_given);
-    /* the picture is a must; sound and gamepads are not (a system without them still plays) */
+    /* video is required; sound and gamepads are not */
     if (SDL_Init(SDL_INIT_VIDEO) != 0) { fatal("Cannot start the video", SDL_GetError()); return 1; }
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) SDL_Log("no sound: %s", SDL_GetError());
     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) SDL_Log("no gamepads: %s", SDL_GetError());
@@ -2222,7 +2078,7 @@ int main(int argc, char **argv)
     if (cfg_now.fullscreen) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
 #endif
     win = scr_open("mmdos-duo", 960, 720, flags);
-    if (!win && (flags & SDL_WINDOW_FULLSCREEN_DESKTOP)) {     /* some systems: not full screen straight away */
+    if (!win && (flags & SDL_WINDOW_FULLSCREEN_DESKTOP)) {     /* some systems cannot start full screen */
         SDL_Log("full screen window failed (%s): windowed", SDL_GetError());
         win = scr_open("mmdos-duo", 960, 720, flags & ~SDL_WINDOW_FULLSCREEN_DESKTOP);
     }
@@ -2231,19 +2087,23 @@ int main(int argc, char **argv)
     if (wav) aud_wav_open(wav);
     pad_open();
 
-    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--touch")) touch_on = 1;
-    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--pokes")) pokes_on = 1;
-    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--fast")) fast = 1;
-    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--selfcheck")) selfcheck = 1;
-    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--selfcheck-hd")) { selfcheck = 1; eng_scene_force_hd = 1; }
+    for (int i = 1; i < argc; i++) {
+#ifndef __ANDROID__
+        if (!strcmp(argv[i], "--touch")) touch_on = 1;
+#endif
+        if (!strcmp(argv[i], "--pokes")) pokes_on = 1;
+        if (!strcmp(argv[i], "--fast")) fast = 1;
+        if (!strcmp(argv[i], "--selfcheck")) selfcheck = 1;
+        if (!strcmp(argv[i], "--selfcheck-hd")) { selfcheck = 1; eng_scene_force_hd = 1; }
+    }
     for (int k = 0; k < NGAMES; k++) if (games[k].dir[0]) { sel = k; break; }
 #ifdef __ANDROID__
-    /* no games yet (the first start): ask for their folder straight away */
+    /* first start, no games yet: ask for their folder */
     int any = 0;
     for (int k = 0; k < NGAMES; k++) any |= games[k].dir[0] != 0;
     if (!any) { sel = NGAMES; folder_pick(); }
 #endif
-    /* a game named on the command line (mm1 or mm3) starts right away */
+    /* a game named on the command line (mm1 or mm3) starts at once */
     for (int i = 1; i < argc; i++) for (int k = 0; k < NGAMES; k++)
         if (!strcmp(argv[i], games[k].m->id) && games[k].dir[0]) { sel = k; start_game(&games[k]); }
 
@@ -2253,7 +2113,7 @@ int main(int argc, char **argv)
         if (cur) {
             rewind_setup();
             view_extra_sync();
-            if (load_file) {                /* --load: from that state on (the input before it is in it) */
+            if (load_file) {                /* --load (tests) */
                 char err[160];
                 if (!eng_state_load(load_file, err, sizeof err)) { fatal(load_file, err); return 1; }
                 frame = (long)eng_clock_frame();
@@ -2267,7 +2127,7 @@ int main(int argc, char **argv)
                     }
             int back = 0;
             while (!quit && cur) {
-                if (rewinding) {            /* back in time: a state every other frame, shown */
+                if (rewinding) {            /* step back a state every other frame */
                     if (!(back++ & 1) && !eng_rewind_back()) rewinding = 0;
                     present();
                     handle_events();
@@ -2288,7 +2148,7 @@ int main(int argc, char **argv)
             eng_stop();
             if (slow_unsaved && !max_frames) cfg_save();    /* F1/F2 changed the slowdown */
             slow_unsaved = 0;
-            cur = NULL;                 /* back to the list from the settings, quit, or the game went back to DOS */
+            cur = NULL;                 /* back to the game list */
             continue;
         }
 #ifdef __ANDROID__

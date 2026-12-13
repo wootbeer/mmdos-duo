@@ -1,25 +1,14 @@
-/* video_tandy.c - Mega Man 3's Tandy driver: 320x200 in 16 colours (mode 9), two pixels a
- * byte. Pages are 336x208 buffers in main memory (168 bytes a row) copied to the screen's four
- * banks at B800, with a background copy of each page for masking. Sprites are a mask byte and a
- * pixel byte for each 2 pixels.
- *
- * The shipped game never uses it: the setup screen's Tandy choice runs the CGA driver (the
- * table at 5054 points to 7EFA). And it could not work: its init does not allocate the
- * blocks at 590A, 5916, 591A, 591E and 590C the game loads into, nor set the 5E1B, 5E21 and
- * 5E27 routines, and its sprite converter takes ds and es the other way round from how the
- * game calls it, and its row loader clears the cx the game's picture loader counts rows in.
- * So none of this is reached as the game is; tests/mm3_p1_tandy.txt and mm3_p1_cga_options.txt
- * reach the drawing routines by pointing the driver table of a running CGA game at them.
- *
- * Plain C: a function per operation (mm3_video_tandy at the end), each followed by the routine
- * for register code; the wrappers are exact (those the tests reach are checked). */
+/* video_tandy.c - Mega Man 3's Tandy driver: mode 9, pages of 336x208 in main memory copied to
+ * B800's four banks. The shipped game never uses it (the Tandy choice runs CGA, 5054 -> 7EFA),
+ * and it could not work: its init allocates neither 590A, 5916, 591A, 591E nor 590C and leaves
+ * 5E1B, 5E21 and 5E27 unset, its sprite converter swaps ds and es, and its row loader clears the
+ * picture loader's cx. Tests reach it by pointing a running CGA game's table at it. */
 #include "video.h"
 #include "../shared/tandy.h"
 
 #define TANDY_ROW       0xA8            /* bytes a row of a page (336 pixels) */
 #define TANDY_SCREEN_ROW 0xA0           /* and of the screen */
 #define TANDY_TILE_ROWS (16 * TANDY_ROW)
-#define TANDY_PAGE_SIZE 0x8880          /* 208 rows */
 #define TANDY_TILE_BYTES 128            /* 8 bytes a row */
 #define TANDY_TILE_MASKS 0x8000         /* in the tiles' block, the masks after the tiles */
 #define TANDY_BANK      0x2000          /* the screen's rows go round four banks */

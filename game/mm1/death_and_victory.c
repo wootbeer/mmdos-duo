@@ -1,14 +1,8 @@
-/* death_and_victory.c - Mega Man (MM1): the player's death (and game over), the boss beaten
- * sequence, and the weapon menu. The calls that wait for a key (game over, the weapon got, the
- * weapon menu) can't be checked by the verifier: under -v such a call of player_death or
- * mm1_boss_beaten is reported as not checked and runs as C (the other calls are checked), and
- * the weapon menu is nocheck. They are checked by running them (rig -c).
- *
- * Plain C (docs/CONVERTING.md): mm1_death_frame, mm1_boss_frame and mm1_weapon_choose do the
- * work; the @lift functions (the rig's) leave the result in the flags. In the rig the video
- * driver and the overlay are reached as register code: before each call into them the registers
- * are what the original has there (what queue_sprite and play_sound left: mm1_queue_regs,
- * mm1_sound_regs), since they keep some and those are what the routines leave. */
+/* death_and_victory.c - Mega Man (MM1): the player's death and game over, the boss-beaten
+ * sequence, and the weapon menu. Calls that wait for a key cannot be verified (-v reports them
+ * as not checked; the weapon menu is nocheck), so they are tested by running them (rig -c).
+ * In the rig, calls into the driver and overlay get the original's registers, since the driver
+ * keeps some and they reach the routines' returns. */
 #include <string.h>
 #include "menus.h"
 #include "input_timer.h"
@@ -46,8 +40,7 @@ static void start_pieces(uint16_t x, uint16_t y)
     sh_sound_at(SND_DEATH, x);
 }
 
-/* move and draw the eight pieces, with a three-frame animation: the last piece's queueing,
-   and the frame (*frame) */
+/* move and draw the eight pieces (three-frame animation); returns the last piece's queueing */
 static Mm1Queued draw_pieces(uint16_t *frame)
 {
     Mm1Pieces *p = pieces();
@@ -75,8 +68,7 @@ static void pieces_regs(const Mm1Queued *q, uint16_t frame)
 }
 #endif /* GAME_LIFT */
 
-/* queue the sprite object's frame (mode), and (the rig) the registers as the original has them
-   after */
+/* queue the sprite object's frame; the rig also sets the registers the original has after */
 static void queue_sprite_obj(uint16_t frame, uint8_t mode)
 {
     Mm1Queued q = mm1_sprite_queue(SEG_CODE0, mm1_cobj(SPRITE_OBJ), frame, mode);
@@ -103,9 +95,9 @@ static void back_to_start(int refill)
 
 /* ---- the player's death ---- */
 
-/* one frame of the player's death: he bursts (40h frames), then a life is taken (game over
-   when none are left: wait for C to continue, or S for the stage select, not in the intro or
-   Wily's stage) and he beams in again (40h frames). DEATH_* says how it went */
+/* one frame of the player's death: he bursts (40h frames), loses a life and beams in again
+   (40h frames). With no lives left: game over, C continues, S goes to the stage select (not in
+   the intro or Wily's stage). Returns DEATH_* */
 int mm1_death_frame(void)
 {
     Mm1Obj *p = mm1_player();
@@ -209,9 +201,9 @@ static void picture_screen(uint16_t name)
     q->front_end = SPRQ_B;
 }
 
-/* one frame after a boss is beaten: he bursts (40h frames), a beam comes down to the player,
-   then the weapon got is shown (WPNSCN.STA) until Space, and after the third boss the skull
-   (SKULL.STA). BOSS_OVER when it is over (BOSS_AT_ONCE: the intro and Wily stages end at once) */
+/* one frame after a boss is beaten: he bursts (40h frames), the player beams out, then the new
+   weapon (WPNSCN.STA) until Space, and after the third boss the skull (SKULL.STA). Returns
+   BOSS_OVER when done (BOSS_AT_ONCE: the intro and Wily's stage end at once) */
 int mm1_boss_frame(void)
 {
     if (stage_now & (STAGE_INTRO | STAGE_WILY)) { boss_done(); return BOSS_AT_ONCE; }
@@ -282,16 +274,13 @@ void mm1_boss_beaten(void)
 
 /* ---- the weapon menu ---- */
 
-/* Esc: the weapon menu. Draws it (lives, energy tanks, the energy of each weapon got) and waits
-   for a choice: P the buster, S/V/D a weapon got. Meanwhile E uses an energy tank, F10 empties
-   the player's energy (!) and F4 recalibrates the joystick (when on). F10 and F4 act again and
-   again until another key, as the key stays the last one seen. Returns the weapon chosen (and
-   sets weapon); the shots are gone.
-   The client also closes it on Esc pressed again (gamepad Y), the weapon kept: the original has
-   no way out but a weapon's letter, which a gamepad cannot press (the rig keeps the original) */
+/* The weapon menu (Esc): P the buster, S/V/D a weapon got, E uses an energy tank, F10 empties
+   the player's energy (!), F4 recalibrates the joystick. F10 and F4 repeat until another key,
+   since the last key seen stays. Returns the weapon chosen; the shots are gone.
+   The client also closes it on a second Esc (gamepad Y), since the original needs a letter key. */
 #if !GAME_LIFT
-/* the client: the weapon got after (dir 1) or before (-1) this one, round (P, S, V, D: the
-   buster, then the weapons of the bosses beaten), its shots gone as the weapon menu leaves them */
+/* the client: switch to the next (dir 1) or previous (-1) weapon got, clearing the shots as the
+   weapon menu does */
 void mm1_weapon_next(int dir)
 {
     static const uint8_t got_by[4] = { 0, STAGE_SONIC, STAGE_VOLT, STAGE_DYNA };
@@ -362,9 +351,8 @@ uint16_t mm1_weapon_choose(void)
             for (int i = 0; i < SHOT_COUNT; i++) mm1_shot(i)->flags &= ~OBJ_ACTIVE;
             return weapon;
         }
-        /* the client: Left/Right (a gamepad's D-pad) choose the weapon got before or after this
-           one, Space (B or X) uses an energy tank as E does; each only when pressed here (not a
-           key held from play let go) */
+        /* the client: Left/Right pick the previous/next weapon, Space uses an energy tank like E;
+           only for keys pressed in the menu, not ones held over from play */
         if (last_scancode && !(last_scancode & 0x80)) down_here[last_scancode] = 1;
         int here = last_scancode & 0x80 && down_here[last_scancode & 0x7F];
         if (here && last_scancode == KEY_SPACE_UP) last_scancode = KEY_E_UP;

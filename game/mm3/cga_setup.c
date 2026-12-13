@@ -3,7 +3,6 @@
 #include "video.h"
 #include "../shared/vtap.h"
 
-
 #define CGA_SMALL       VF_NO_MASKING   /* Mm3Screen.vflags: masking off, so smaller page buffers */
 
 const uint16_t mm3_cga_entries[DRV_ENTRIES] = {
@@ -26,15 +25,13 @@ static const struct { uint16_t seg_at, paras, bytes_at, bytes; } blocks[10] = {
     { BLOCK_590C, 0x04E8, 0, 0 },
 };
 
-/* when block k can't be had, the blocks freed, from this place in the list on. The original's
-   list is off by one for blocks 7 and 8: failing on block 7 frees block 7's (stale) segment
-   instead of none, failing on block 8 leaks block 7 */
+/* when block k fails, free_list is freed from free_from[k] on. The original is off by one for
+   blocks 7 and 8: failing on 7 frees 7's stale segment, failing on 8 leaks 7. Kept as is */
 static const uint16_t free_list[9] = { BUF_592E, BUF_592C, BUF_592A, BLOCK_591E, BLOCK_591A, BLOCK_5916, BLOCK_5912, BLOCK_590E, BLOCK_590A };
 static const int free_from[10] = { 9, 8, 7, 6, 5, 4, 3, 1, 2, 0 };
 
-/* mode 4, the row tables, the pixel-swap table, the driver's entry points, then the memory
-   blocks. Out of memory: frees what it got, sets the exit message (1 if DOS refused that too)
-   and returns 0 (not reached by the tests). */
+/* mode 4, the tables, the driver's entry points, then the memory blocks. Out of memory: frees
+   what it got, sets exit_error (1 if DOS refused the free too) and returns 0 */
 int cga_mode_setup(void)
 {
     sh_bios_mode(0x04);

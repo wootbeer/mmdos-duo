@@ -1,18 +1,7 @@
-/* vtap.h - the scene tap: what the video drivers of both games draw, by its meaning, for the
- * engine's Enhanced renderer (engine/scene.c, docs/ENGINE.md "Phase 2").
- *
- * Each driver's plain functions (game/mm1/vdrv_*.c, game/mm3/video_*.c) and the shared sprite
- * queue report what they do through one hook, vtap_hook: tiles and masks as they are loaded,
- * sprite images decoded to indexed pixels as they are loaded (before the driver converts them in
- * place), tiles drawn into a page, a page copied into another a tile over, sprites and energy bars
- * drawn, a page shown with its fine scroll, the palette, and anything drawn that the scene cannot
- * describe (pictures, screens drawn straight on the screen). The hook only reads: it is NULL in
- * the rig, so the game, its time and the verifier are untouched, and the engine sets it.
- *
- * Pages are named by an id (EGA: the page's offset in A000; CGA, Tandy: its buffer's segment)
- * and places in them by their byte offset from the page's start; the geometry (VT_MODE) says how
- * bytes map to pixels and tiles. Not read by tools/c_calls.py: nothing here is a converted routine.
- */
+/* vtap.h - the scene tap: the video drivers report what they draw, by meaning, through vtap_hook
+ * for the engine's Enhanced renderer (engine/scene.c, docs/ENGINE.md "The picture"). The hook only
+ * reads and is NULL in the rig. Pages are named by an id (EGA: offset in A000; CGA, Tandy: buffer
+ * segment) and places by byte offset from the page's start; VT_MODE gives the geometry. */
 #ifndef SHARED_VTAP_H
 #define SHARED_VTAP_H
 #include <stdint.h>
@@ -68,18 +57,16 @@ typedef struct VtEvent {
 
 extern void (*vtap_hook)(const VtEvent *e);
 
-/* a sprite image as the loaders leave it, decoded and reported (VT_SPRITE_PIX, key seg:off):
-   rows of cols units of 5 bytes, a mask and the 4 planes (MM1); rows of cols groups of 9 bytes,
-   a mask and 8 pixels a byte each (MM3) */
+/* decode and report a loaded sprite image (VT_SPRITE_PIX, key seg:off). MM1: units of 5 bytes
+   (mask, 4 planes); MM3: groups of 9 bytes (mask, 8 pixels) */
 void vtap_sprite_units(uint16_t seg, uint16_t off, int cols, int rows);
 void vtap_sprite_groups(uint16_t seg, uint16_t off, int cols, int rows);
 /* a 16x16 tile in rows of the 4 planes, 2 bytes each (VT_TILE_PIX); a tile's mask (VT_TILE_MASK) */
 void vtap_tile_planar(int tile, const uint8_t *buf);
 void vtap_tile_mask(int tile, const uint8_t *mask);
-/* the source of the sprites queued (VT_SOURCE): the wrappers name the object whose sprite is
-   queued next (vtap_source, an id: its address), the queue takes it (vtap_take_source) and keeps
-   it with the entry (vtap_queued), the flush reports it before the entry is drawn (vtap_drawing).
-   Only C variables of the tap: nothing of the game's memory or time */
+/* the object behind each queued sprite (VT_SOURCE): the wrappers name it (vtap_source), the
+   queue takes it (vtap_take_source) and keeps it with the entry (vtap_queued), and the flush
+   reports it before drawing (vtap_drawing). Touches no game memory or time */
 void vtap_source(uint32_t obj);
 uint32_t vtap_take_source(void);
 void vtap_queued(uint16_t slot, uint32_t obj, uint16_t x, uint16_t y);

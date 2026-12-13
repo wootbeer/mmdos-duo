@@ -1,9 +1,5 @@
-/* asset_load.c - Mega Man: reading pictures (.STA) and sprite files (.FRM), run-length packed.
- *
- * Plain C (docs/CONVERTING.md): mm1_read_packed, mm1_load_picture and mm1_load_sprites do the
- * work (files.h); the @lift functions are the routines for register code. The video driver's
- * loaders that take each row or sprite are register code reached through the game's table:
- * they get the registers the original has at that point (what unpacking leaves), and keep some. */
+/* asset_load.c - Mega Man (MM1): loading run-length packed pictures (.STA) and sprite files
+ * (.FRM). The driver's loaders see the registers unpacking leaves, as in the original. */
 #include <stddef.h>
 #include "vdrv.h"
 #include "files.h"
@@ -21,9 +17,8 @@ typedef struct {
     uint16_t last;              /* dx: where the last read went */
 } Unpacked;
 
-/* unpack n bytes of the open file to seg:at. Packing: a count byte c, then c+1 bytes as they
-   are if c < 80h, else one byte to repeat 101h-c times. (The time: the original's
-   instructions, 26 a copied run, 30 and 3 a byte a repeated one) */
+/* unpack n bytes of the open file to seg:at. A count byte c < 80h: c+1 literal bytes;
+   else one byte repeated 101h-c times. Time: 26 per literal run, 30 + 3 a byte per repeat. */
 static Unpacked unpack(uint16_t seg, uint16_t at, uint16_t n)
 {
     Unpacked u = { .at = at, .end = (uint16_t)(at + n) };
@@ -53,9 +48,8 @@ static Unpacked unpack(uint16_t seg, uint16_t at, uint16_t n)
 }
 
 #if GAME_LIFT
-/* the registers read_packed leaves: ds = es = the segment, si where it stopped, ax the end,
-   cx and dx from the last read or run, bx the handle; cf on a read error, else zf = it
-   stopped at the end */
+/* the registers read_packed leaves: ds = es = seg, si where it stopped, ax the end, cx and dx
+   from the last read or run, bx the handle; cf on a read error, else zf = stopped at the end */
 static void unpacked_regs(uint16_t seg, const Unpacked *u)
 {
     ds = seg; es = seg;
@@ -67,8 +61,8 @@ static void unpacked_regs(uint16_t seg, const Unpacked *u)
 }
 #endif /* GAME_LIFT */
 
-/* unpack n bytes of the open file to seg:at, leaving the registers as read_packed does (the
-   driver's loaders run after it and see them). 1 if read */
+/* unpack n bytes to seg:at, leaving the registers as read_packed does (the driver's loaders
+   see them). 1 if read */
 int mm1_read_packed(uint16_t seg, uint16_t at, uint16_t n)
 {
     Unpacked u = unpack(seg, at, n);
@@ -86,8 +80,7 @@ void read_packed(void)
 }
 #endif /* GAME_LIFT */
 
-/* the driver puts the picture row in file_buf onto the screen at load_ptr (row: the rows
-   left, in di as the original has it) */
+/* the driver puts the picture row in file_buf on the screen (row: rows left, the original's di) */
 static void vid_load_row(uint16_t row)
 {
 #if GAME_LIFT
@@ -99,9 +92,8 @@ static void vid_load_row(uint16_t row)
 #endif
 }
 
-/* load a picture (192 rows) from the file named at seg:name onto the screen, a row at a time
-   through the driver. 0, or the error letter (load_error). The file's handle is not kept: the
-   reads and the close use the last file's (DOS gives the same one back) */
+/* load a 192-row picture onto the screen. 0, or the error letter (load_error). The original
+   does not keep the new handle: it reads with the last file's, which DOS hands back again. */
 int mm1_load_picture(uint16_t seg, uint16_t name)
 {
     file_name_seg = seg; file_name_off = name;
@@ -132,8 +124,8 @@ void load_picture(void)
 }
 #endif /* GAME_LIFT */
 
-/* the driver turns the sprite just read at seg:load_ptr into its format. The rig's registers are
-   the original's: what unpacking left (ds = seg), es:di = the frame, si = the sprites left */
+/* the driver converts the sprite just read at seg:load_ptr. Rig registers: ds = seg (from
+   unpacking), es:di = the frame, si = the sprites left */
 static void vid_prep_sprite(uint16_t seg, uint16_t fseg, uint16_t frame, uint16_t left)
 {
 #if GAME_LIFT
@@ -146,10 +138,9 @@ static void vid_prep_sprite(uint16_t seg, uint16_t fseg, uint16_t frame, uint16_
 #endif
 }
 
-/* load the sprite file named at seg:name to segment to (room bytes free there), filling in the
-   frames at fseg:frames (Mm1Frame: the width, data and data_seg). The file starts with the
-   number of sprites; each has its cols and rows, then packed data (5 bytes per 8 pixels: mask
-   and 4 planes) that the driver converts. Each sprite gets a header (Mm1SpriteData) */
+/* Load a sprite file into segment `to` (room bytes free), filling in the frames at
+   fseg:frames. The file: the sprite count, then per sprite its cols, rows and packed data
+   (5 bytes per 8 pixels: mask and 4 planes). Each sprite gets an Mm1SpriteData header. */
 Mm1Loaded mm1_load_sprites(uint16_t seg, uint16_t name, uint16_t fseg, uint16_t frames,
                            uint16_t to, uint16_t room)
 {

@@ -15,7 +15,7 @@ with a skip length (newer LINK, MM1), its code, "Packed file is corrupt", then t
 relocations grouped by 64K frame.
 """
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 MSG = b'Packed file is corrupt'
 RUN_MIN = 8

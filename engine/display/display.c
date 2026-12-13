@@ -1,7 +1,6 @@
-/* display.c - the video cards' device models (display.h): the EGA's planes, latches, write modes and
- * registers, the CGA's and Tandy's memory at B800, the text mode, the video BIOS, and the picture
- * as shown (the CRTC's start address, offset, line compare and display end, the attribute
- * controller's palette and panning). Moved from the test rig's PC; the rig links it too. */
+/* display.c - the video cards' device models: the EGA's planes, latches and registers, CGA and
+ * Tandy memory at B800, text mode, the video BIOS, and the picture as the CRTC and attribute
+ * controller show it. The rig links it too. */
 #include "display.h"
 #include "../machine.h"
 #include "../clock.h"
@@ -105,9 +104,7 @@ static void set_mode(int m)
         memset(M.mem + 0xB8000, 0, 0x8000);
         memset(M.plane, 0, sizeof M.plane);
     }
-    for (int i = 0; i < 16; i++) M.attr[i] = M.vmode == 0x0D ? (i & 8 ? i + 8 : i) : ega_default_pal[i];
-    if (M.vmode == 0x0D) for (int i = 0; i < 16; i++) M.attr[i] = (i & 7) | (i & 8 ? 0x10 : 0) | (i == 6 ? 0x14 : 0);
-    if (M.vmode == 0x0D) for (int i = 0; i < 16; i++) M.attr[i] = (uint8_t[]){0,1,2,3,4,5,20,7,56,57,58,59,60,61,62,63}[i];
+    memcpy(M.attr, ega_default_pal, 16);
     M.seq[2] = 0x0F; memset(M.gc, 0, sizeof M.gc); M.gc[8] = 0xFF; M.gc[7] = 0x0F;
     M.crtc[0x0C] = M.crtc[0x0D] = 0; M.crtc[0x13] = M.vmode == 0x0D ? 20 : 40;
     M.crtc[0x12] = 0xC7; M.crtc[0x07] = 0x1F; M.crtc[0x18] = 0xFF;
@@ -205,9 +202,20 @@ void eng_display_render(uint8_t *rgb)
     } else memset(rgb, 0, 320 * 200 * 3);
 }
 
+/* the text attributes of each line that has any but 7: background, then foreground, columns 24-63 */
 void eng_display_attrs(void)
 {
-    for (int y = 0; y < 25; y++) { int any = 0; for (int x = 0; x < 80; x++) { uint8_t a = M.mem[0xB8000 + (y * 80 + x) * 2 + 1]; if (a != 7) any = 1; } if (!any) continue; printf("%2d: ", y); for (int x = 24; x < 64; x++) printf("%X", M.mem[0xB8000 + (y * 80 + x) * 2 + 1] >> 4); printf("  "); for (int x = 24; x < 64; x++) printf("%X", M.mem[0xB8000 + (y * 80 + x) * 2 + 1] & 15); printf("\n"); }
+    const uint8_t *t = M.mem + 0xB8000;
+    for (int y = 0; y < 25; y++) {
+        int any = 0;
+        for (int x = 0; x < 80; x++) if (t[(y * 80 + x) * 2 + 1] != 7) any = 1;
+        if (!any) continue;
+        printf("%2d: ", y);
+        for (int x = 24; x < 64; x++) printf("%X", t[(y * 80 + x) * 2 + 1] >> 4);
+        printf("  ");
+        for (int x = 24; x < 64; x++) printf("%X", t[(y * 80 + x) * 2 + 1] & 15);
+        printf("\n");
+    }
 }
 
 void eng_display_text(char *out)

@@ -1,5 +1,5 @@
-/* context.c - an EngContext as the keys of the ini's [music] section, most particular first:
- * for each key "<game>.<key>" and then "<key>" alone (so one mapping can serve both games).
+/* context.c - an EngContext as [music] keys, most particular first. Each key comes as
+ * "<game>.<key>" and then "<key>" alone, so one mapping can serve both games.
  *
  *   stage:  stage.<name>[.<part>], stage.<number>, stage          e.g. mm3.stage.sewer
  *   boss:   stage.<name>.boss, stage.<number>.boss, boss, then the stage's keys

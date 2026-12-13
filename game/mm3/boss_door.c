@@ -1,8 +1,5 @@
-/* boss_door.c - Mega Man 3: the doors into and out of the boss room: solid objects drawn behind
- * the rest. When the player touches one it opens, the player walks through (a scripted move,
- * STATUS_AUTO) and it closes behind him.
- *
- * Plain C (see enemy.h): a plain function per door, and its routine for the object loop. */
+/* boss_door.c - Mega Man 3: the doors into and out of the boss room. When the player touches
+ * one it opens, walks him through (STATUS_AUTO) and closes behind him. */
 #include "enemy.h"
 
 #define DOOR_FRAMES     0x21D9          /* four frames, from shut to open */
@@ -37,8 +34,7 @@ static void auto_stop(void)
     auto_move_dx = 0; auto_move_dy = 0;
 }
 
-/* one step of the door sliding open: every 8 frames the next frame; while it opens the player
-   stands in his walking (jumping) frame */
+/* one step of the door opening (a frame every 8); meanwhile the player shows his jump frame */
 static int door_opening(Mm3Obj *o)
 {
     o->step++;
@@ -68,8 +64,7 @@ static int door_closing(Mm3Obj *o, int *ended)
     return o->step >= DOOR_SHUT;
 }
 
-/* a scroll step towards a whole-tile view: d = the distance in tiles, fine = the pixels into
-   the tile */
+/* a scroll step towards a tile-aligned view: d = distance, fine = pixels into the tile */
 static uint16_t align_step(uint16_t d, uint16_t fine)
 {
     if (d == 0) return 0;
@@ -80,9 +75,8 @@ static uint16_t align_step(uint16_t d, uint16_t fine)
     return 0x10 - fine;
 }
 
-/* the door to the boss room. When the player touches it: opens, walks him in while the view
-   scrolls to the room (the room's corner is the door's area), closes, and puts the stage's boss
-   in slot 0 (on the last stage the view does not scroll) */
+/* the door to the boss room: opens, walks the player in while the view scrolls to the room
+   (the door's area), closes, and puts the stage's boss in slot 0. No scroll on the last stage */
 static int boss_door_frame(Mm3Obj *o)
 {
     if (!(o->flags & OBJ_ACTIVE)) {
@@ -143,9 +137,8 @@ static int boss_door_frame(Mm3Obj *o)
 void boss_door_run(void) { ENEMY_RUN(boss_door_frame(obj_at(si))); }
 #endif /* GAME_LIFT */
 
-/* the door out of the boss room. When the boss is beaten and the player touches it: opens,
-   walks him out, closes (the stage tests never get there; mm3_p2_exit_door puts one by the
-   player) */
+/* the door out of the boss room, once the boss is beaten (no stage test reaches it;
+   mm3_p2_exit_door puts one by the player) */
 static int exit_door_frame(Mm3Obj *o)
 {
     if (!(o->flags & OBJ_ACTIVE)) {

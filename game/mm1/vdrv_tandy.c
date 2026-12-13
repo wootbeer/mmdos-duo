@@ -1,18 +1,9 @@
-/* vdrv_tandy.c - Mega Man's Tandy video driver.
- *
- * Mode 9 (320x200, 16 colours, 2 pixels a byte, four 2000h banks at B800). Like the CGA
- * driver it draws into allocated buffers, 168 bytes (336 pixels) a row: buf_seg(1) and (2)
- * are the shown and back pictures, (3) and (4) their tile masks, and buf_seg(0) (64K) holds
- * the tiles (128 bytes each) with their masks 8000h after. Sprites: per 8 pixels, 4 bytes of
- * mask nibbles and 4 of pixels, interleaved (mask, pixels, mask, pixels...).
- *
- * The setup screen's TANDY choice never gets here: the setup code gives it the same video
- * flags as CGA, so the start-up code calls the CGA driver's init. Not reached by the tests
- * except through tests/mm1_p1_tandy.txt, which patches the start-up call.
- *
- * Plain C: a function per operation (mm1_vdrv_tandy at the end), then the routine for register
- * code. All the routines are reached through the game's table, so the wrappers are exact; this
- * driver leaves more of what came in than the EGA one, and the wrappers keep it. */
+/* vdrv_tandy.c - Mega Man (MM1): the Tandy video driver. Mode 9 (320x200, 16 colours, 2 pixels a
+ * byte, four 2000h banks at B800). Buffers of 168 bytes a row: buf_seg(1), (2) the shown and back
+ * pictures, (3), (4) their tile masks, (0) the tiles (128 bytes each) with masks 8000h after.
+ * Sprites: per 8 pixels, mask and pixel bytes interleaved, 4 of each.
+ * Original quirk: the setup screen's TANDY choice gets CGA's flags, so the CGA driver runs
+ * instead. Only tests/mm1_p1_tandy.txt reaches this driver, by patching the start-up call. */
 #include "vdrv.h"
 #include "../shared/tandy.h"
 
@@ -81,9 +72,8 @@ void tandy_load_row(void)
 }
 #endif /* GAME_LIFT */
 
-/* a sprite just loaded at seg:load_ptr to the Tandy format, in place from the end: 5 bytes per
-   8 pixels become 8 (inverted mask nibbles and pixel bytes alternating). load_ptr past it.
-   (The time: the original's instructions, 143 a unit and 22) */
+/* convert the sprite just loaded at seg:load_ptr in place, from the end: 5 bytes per 8 pixels
+   become 8 (inverted mask nibbles and pixel bytes alternating). Time: 143 a unit + 22 */
 static void tandy_sprite_prep(uint16_t seg)
 {
     spend(22 + 143 * (load_units ? load_units : 0x10000));
@@ -118,10 +108,9 @@ void tandy_prep_sprite(void)
 }
 #endif /* GAME_LIFT */
 
-/* a tile from file_buf (rows of 4 planes x 2 bytes) to buf_seg(0) at at, 8 bytes a row (4
-   pixels a byte... 2 pixels a byte, the row's left byte at at, its right one 4 on). The
-   original rotates the planes through the carry in file_buf, which is left rotated, with the
-   bits of spill (its al) and of each pixel byte passing through: so does this */
+/* a tile from file_buf (rows of 4 planes x 2 bytes) to buf_seg(0) at `at`, 8 bytes a row (2
+   pixels a byte; the right half 4 on). Like the original it rotates the planes through the carry
+   in file_buf, leaving it rotated, with spill (its al) passing through */
 static uint16_t tandy_tile_load_spill(uint16_t at, uint8_t spill)
 {
     uint16_t buf = buf_seg(0), src = file_buf;
@@ -193,8 +182,8 @@ void tandy_load_mask(void)
 
 /* ---- tiles ---- */
 
-/* draw tile at at in the buffer pic, and unless masking is off its mask at at in the buffer
-   mask. (The time: the original's instructions, 16 or 6 a row and 16 or 13) */
+/* draw tile at `at` in buffer pic, and its mask in buffer mask unless masking is off.
+   Time: 16 or 6 a row, + 16 or 13 */
 static void tandy_tile_draw(uint16_t pic, uint16_t mask, uint8_t tile, uint16_t at)
 {
     sh_tandy_tile(&mm1_tandy, tile, pic, at, mask);
@@ -288,9 +277,8 @@ void tandy_map_tile(void)
 
 /* ---- scrolling ---- */
 
-/* scroll the view right and down by so many pixels (see ega_scroll_by): copy the shown buffers
-   one tile over into the back ones, and draw the new edge (its masks go to the shown mask
-   buffer). (The time: the original's instructions, counted on each path; the copies are rep movsb) */
+/* scroll the view (see ega_scroll_by): copy the shown buffers one tile over into the back ones
+   and draw the new edge (its masks go to the shown mask buffer). Time counted per path */
 static void tandy_scroll_by(int16_t right, int16_t down)
 {
     sh_tandy_scroll(&mm1_tandy, right, down, tandy_tile_at);
@@ -348,10 +336,8 @@ void tandy_bar(void)
 
 /* ---- sprites ---- */
 
-/* blit the sprite being drawn (spr: cols bytes by rows) from seg:src (mask byte, pixel byte)
-   to the buffer pic at at. Masked, the tile masks in the buffer mask keep it behind tiles.
-   Unmasked, the pixel byte is written as it is.
-   (The time: the original's instructions, 15 or 10 a byte, 4 a row and 12) */
+/* blit the current sprite from seg:src to buffer pic at `at`. Masked, it goes behind tiles;
+   unmasked, pixel bytes are written as they are. Time: 15 or 10 a byte, 4 a row, + 12 */
 static void tandy_sprite_blit(uint16_t seg, uint16_t src, uint16_t pic, uint16_t mask, uint16_t at)
 {
     Mm1Screen *s = scr();
@@ -402,8 +388,8 @@ void mm1_tandy_blit_sprite(void)
 }
 #endif /* GAME_LIFT */
 
-/* the data of all its frames mirrored in place at seg:base: each row's words reversed and the
-   nibbles (pixels) of their bytes swapped, and its mirrored flag before it toggled */
+/* mirror all of a sprite's frames in place: reverse each row's words, swap the nibbles, toggle
+   the mirrored flag */
 static void tandy_mirror(uint16_t seg, uint16_t base, uint16_t units, uint16_t rows)
 {
     SET8(seg, (uint16_t)(base - 1), (uint8_t)~M8(seg, (uint16_t)(base - 1)));
@@ -425,8 +411,7 @@ static void tandy_mirror(uint16_t seg, uint16_t base, uint16_t units, uint16_t r
     } while (--rows);
 }
 
-/* draw sprite queue entry q (see ega_sprite_draw) into the shown buffer.
-   (The time: the original's instructions on each path) */
+/* draw sprite queue entry q (see ega_sprite_draw) into the shown buffer */
 static VdrvSprite tandy_sprite_draw(const Mm1Sprite *q)
 {
     Mm1Screen *s = scr();
@@ -527,8 +512,8 @@ static uint16_t tandy_view_at(void)
     return (uint16_t)(((s->shown.fine_x >> 1) & 6) + vid_row(s->shown.fine_y));
 }
 
-/* show the frame: the shown buffer from the scroll's offset to B800, then swap the mask
-   buffers. Returns the shown buffer. */
+/* copy the shown buffer from the scroll's offset to B800 and swap the mask buffers; returns the
+   shown buffer */
 static uint16_t tandy_page_show(void)
 {
     Mm1Screen *s = scr();
@@ -596,8 +581,7 @@ void tandy_screen_tile(void)
 }
 #endif /* GAME_LIFT */
 
-/* an energy bar straight onto the screen at screen row line / 2 (even), column col: filled of
-   32 units */
+/* an energy bar straight onto the screen at row line / 2 (even), column col, filled of 32 units */
 static void tandy_screen_bar_put(uint16_t line, uint16_t col, uint8_t filled, uint8_t colour)
 {
     (void)colour;
@@ -709,8 +693,7 @@ static const uint16_t tandy_entries[VDRV_ENTRIES] = {
     0x2688, 0x26F8, 0x2737, 0x2799, 0x2836, 0x2880, 0x28A4, 0x28F3,
 };
 
-/* set up Tandy: mode 9, the palette, five buffers, the row offsets and the driver's table.
-   0 if there is no memory */
+/* set up Tandy: mode 9, palette, five buffers, row offsets, driver table. 0 if no memory */
 static int tandy_mode_init(void)
 {
     static const uint16_t paras[5] = { 0x1000, 0x888, 0x888, 0x888, 0x888 };

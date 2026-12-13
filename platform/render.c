@@ -1,19 +1,7 @@
-/* render.c - shows the emulated PC's screen, the same on the PC and Android.
- *
- * With OpenGL (2.1 on the PC, GLES 2 on Android): each frame the 320x200 picture (or the
- * 640x400 text screen) is uploaded as a texture and drawn through the Screen filter (Off is a
- * sharp bilinear scale: square-edged pixels, smoothed only where a pixel edge falls between
- * two screen pixels), then the colour look and brightness, at 4:3 (Default), stretched or in
- * whole multiples (Integer). The shaders and the colour looks come from Operation Carnage's
- * src/sys/render.cpp (the same author's port); the LCD3x, CRT Lottes and xBR-lv2 filter bodies
- * are in screen_filters.h with their licence notices.
- *
- * Without OpenGL (no driver, SDL_VIDEODRIVER=dummy, or [video] opengl = 0): SDL_Renderer, nearest
- * scaling, the colour look and brightness done on the pixels; no screen filters.
- *
- * The overlay (touch controls, settings menu) is rectangles in output pixels, drawn over the
- * picture in a batch (OpenGL) or with SDL_RenderFillRectF.
- */
+/* render.c - draws the emulated screen and the overlay, on the PC and Android.
+ * OpenGL (2.1, or GLES 2): the picture goes through the screen filter shader, then the colour look
+ * and brightness (from Operation Carnage's src/sys/render.cpp; filter bodies in screen_filters.h).
+ * Without OpenGL: SDL_Renderer, nearest scaling, colour look on the pixels, no filters. */
 #include "../engine/osfile.h"
 #include "platform.h"
 #include "font8x16.h"
@@ -299,7 +287,7 @@ static GLuint glr_texture(int w, int h)
     return t;
 }
 
-/* make the GL objects (again, after Android lost the context); 0 if the basic ones fail */
+/* (re)make the GL objects, also after Android loses the context; 0 if the basic ones fail */
 static int glr_setup(void)
 {
     for (int i = 0; i < FILTER_COUNT; i++) {
@@ -315,7 +303,7 @@ static int glr_setup(void)
     glr_gfx_w = 320; glr_gfx_h = 200;
     glr_olay_program = glr_link(glr_olay_vertex_src, glr_olay_fragment_src);
     glr_build(&glr_programs[FILTER_OFF], FILTER_OFF);
-    if (glr_dump_dir)                   /* checking: every filter, not just the one in use */
+    if (glr_dump_dir)                   /* build every filter, to dump them all */
         for (int i = 1; i < FILTER_COUNT; i++) glr_build(&glr_programs[i], i);
     return glr_olay_program && glr_programs[FILTER_OFF].id && glGetError() == GL_NO_ERROR;
 }
@@ -330,7 +318,7 @@ static void glr_picture(const uint8_t *rgb, int tw, int th, int text)
     glViewport(0, 0, w, h);
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
-    if (!text && (tw != glr_gfx_w || th != glr_gfx_h)) {      /* a widescreen or scaled picture, or back from one */
+    if (!text && (tw != glr_gfx_w || th != glr_gfx_h)) {      /* size changed (widescreen, upscale) */
         glDeleteTextures(1, &glr_tex_gfx);
         glr_tex_gfx = glr_texture(tw, th);
         glr_gfx_w = tw; glr_gfx_h = th;
@@ -457,7 +445,7 @@ static void sdl_picture(const uint8_t *rgb, int tw, int th, int text)
 {
     SDL_SetRenderDrawColor(scr_ren, 0, 0, 0, 255);
     SDL_RenderClear(scr_ren);
-    if (!text && (tw != sdl_gfx_w || th != sdl_gfx_h)) {      /* a widescreen or scaled picture, or back from one */
+    if (!text && (tw != sdl_gfx_w || th != sdl_gfx_h)) {      /* size changed (widescreen, upscale) */
         SDL_DestroyTexture(scr_tex_gfx);
         scr_tex_gfx = SDL_CreateTexture(scr_ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, tw, th);
         sdl_gfx_w = tw; sdl_gfx_h = th;
@@ -619,6 +607,7 @@ void scr_close(void)
     if (scr_ren) SDL_DestroyRenderer(scr_ren);
     if (scr_win) SDL_DestroyWindow(scr_win);
     free(glr_olay_pos); free(glr_olay_col);
+    glr_olay_pos = NULL; glr_olay_col = NULL; glr_olay_n = glr_olay_cap = 0;
     free(sdl_graded); sdl_graded = NULL; sdl_graded_cap = 0;
     scr_ctx = NULL; scr_ren = NULL; scr_win = NULL;
 }

@@ -1,15 +1,6 @@
-/* overlay_dyna.c - Mega Man (MM1): DYNA.BIN, Dynaman's stage. Door tiles start events that bring
- * enemies in: a carrier that drops a bomb bursting into four, rocks that roll down a slope, vents
- * that grow and throw three shots, cranes running round a track and dropping things at the
- * player, drips from the ceiling, flames, pistons, jets and walkers; tiles that come and go, a
- * gate and the boss, who jumps about and throws a bomb that the game blows up where it lands.
- * Source: decomp/mm1/overlays/DYNA.ASM.
- *
- * Plain C (overlay.h, docs/CONVERTING.md): each routine is a static function with parameters
- * and results. The game reaches the entries (the start, can break, touch, the enemies' frame,
- * and the events and no transition as the screen transition), the overlay its events' ends
- * through EVENT_END and the restarts through RESTART: they are in the table at the end, by their
- * offset. The @lift functions are the rig's (#if GAME_LIFT). */
+/* overlay_dyna.c - Mega Man (MM1): DYNA.BIN, Dynaman's stage: door events that bring enemies in,
+ * tiles that come and go, a gate and the boss, whose bomb the game blows up where it lands.
+ * Routines reached by offset are in the table at the end. Source: decomp/mm1/overlays/DYNA.ASM. */
 #include "overlay.h"
 
 /* the overlay's objects */
@@ -131,8 +122,7 @@ static const OvlDoors doors = { DOOR_TILES, DOOR_EVENTS, A_NO_TRANSITION, EVENT_
 static const Gate gate = { EVENT_STEP_AT, GATE_COL_AT, GATE_ROW_AT, 4, 2, 2, 4, 3, 8 };
 static OvlFlash *dyna_flash_vars(void) { return (OvlFlash *)&C8(FLASH_VARS); }
 
-/* end the event running now (its routine at EVENT_END, which may change the answer), and say
-   what ends the next */
+/* run the current event's end (EVENT_END, which may change the answer) and set the next one */
 static void dyna_event_end(Mm1Transition *t, uint16_t next)
 {
     ovl_run_end(EVENT_END, t);
@@ -153,8 +143,7 @@ static int dyna_breaks(uint16_t arm, uint16_t at)
     return 0;
 }
 
-/* the player touches a door tile: its event. With none, door tile 1 if the boss's bomb has
-   landed */
+/* run the touched door tile's event. With none, door tile 1 if the boss's bomb has landed */
 static Mm1Touched dyna_touched(uint8_t state, uint16_t door)
 {
     if (door == 0) {
@@ -195,8 +184,7 @@ static void dyna_place_item(int k, uint16_t frame, uint16_t x, uint16_t y)
     it->y = y;
 }
 
-/* the carrier with its bomb at x, y, flying at speed vx, facing face; after it is gone it comes
-   again `again` across from the player */
+/* the carrier with its bomb; once gone it returns `again` across from the player */
 static void dyna_carrier_comes(uint8_t face, uint16_t x, uint16_t y, int16_t vx, int16_t again)
 {
     Mm1Obj *c = ovl_obj(CARRIER), *b = ovl_obj(BOMB);
@@ -459,9 +447,7 @@ static void dyna_walkers_end(Mm1Transition *t)
 
 /* ---- the gates ---- */
 
-/* the first step of a gate's event (after the event before has ended): the gate's tiles start
-   at column col, and its sound (the answer as the touch gave it, or as the end left it;
-   play_sound's flags) */
+/* a gate event's first step, after the previous event ended: the gate at column col, a sound */
 static void dyna_gate_opens(uint16_t col)
 {
     GATE_ROW = GATE_AT_ROW;
@@ -504,10 +490,8 @@ static void dyna_boss_comes(void)
     bomb->frame = FR_BOSS_BOMB;
 }
 
-/* event: the boss's gate. Dynaman comes in, the gate opens and shuts behind the player
-   (overlay.h: ovl_gate_step); then past it the player is walked (the game waits): right to the
-   next tile boundary from the camera's x until it is at BOSS_ROOM_X, then down 8 a frame while
-   its y is below BOSS_ROOM_Y; then it is over (1) */
+/* event: the boss's gate. Dynaman comes in and the gate opens and shuts; then the player is
+   walked right to BOSS_ROOM_X and down 8 a frame to BOSS_ROOM_Y; then it is over (1) */
 static void dyna_boss_gate_event(Mm1Transition *t, const OvlCamera *cam)
 {
     if (EVENT_STEP == 0) {
@@ -538,8 +522,7 @@ static void dyna_boss_ends(Mm1Transition *t)
     REGS(flags_zc(bomb->flags == 0, 0));
 }
 
-/* "door tile" 1: the boss's bomb has landed. The answer: TOUCH_BLOWS_UP, the bomb (cx:dx,
-   which the game blows up; flags as the touch's search left them: found) */
+/* "door tile" 1: the boss's bomb has landed. Answers TOUCH_BLOWS_UP with the bomb in cx:dx */
 static void dyna_bomb_lands(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
@@ -565,8 +548,7 @@ static OvlHit dyna_hit(Mm1Obj *o, uint8_t kind)
 
 /* ---- the walkers ---- */
 
-/* the walkers: walk 4 a frame, turning back at walls and at walk_right, walk_left; one hit
-   destroys them */
+/* the walkers: walk 4 a frame, turning at walls and at walk_right, walk_left; one hit kills */
 static void dyna_walkers_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -591,8 +573,7 @@ static void dyna_walkers_frame(void)
 
 static const OvlCarrier carrier = { CARRIER, BOMB, FR_CARRIER, FR_BOMB };
 
-/* the carrier and its bomb (overlay.h: ovl_carrier); it comes again carrier_again across from
-   the player */
+/* the carrier and its bomb (ovl_carrier) */
 static void dyna_carrier_frame(void)
 {
     ovl_carrier(&drops, &carrier);
@@ -600,8 +581,7 @@ static void dyna_carrier_frame(void)
 
 /* ---- flames, cranes, pistons, drips ---- */
 
-/* the flames: wait (their count), then flare up and die down again (the frames at
-   FLAME_FRAMES, from the last back) */
+/* the flames: wait their count, then flare up and die down (FLAME_FRAMES, last to first) */
 static void dyna_flames_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -621,8 +601,7 @@ static void dyna_flames_frame(void)
     ovl_leave(s);
 }
 
-/* a crane over the player opens and drops a thing: its drop, if that is free, falls from
-   under it at x, y */
+/* a crane over the player drops its thing at x, y, if free */
 static void dyna_crane_drops(Mm1Obj *c, uint16_t x, uint16_t y)
 {
     c->anim = 3;
@@ -637,10 +616,8 @@ static void dyna_crane_drops(Mm1Obj *c, uint16_t x, uint16_t y)
     d->vy = 0;
 }
 
-/* the cranes: run round their track 8 a frame (up at CRANE_UP_X, right along CRANE_TOP_Y, down
-   elsewhere, and from CRANE_BACK_Y back to CRANE_BACK_X). Over the player (between
-   CRANE_DROP_LEFT and CRANE_DROP_RIGHT) they open and drop a thing, and shut again after 3
-   frames. They can't be hurt */
+/* the cranes: run round their track 8 a frame; over the player they drop a thing and shut
+   again after 3 frames. Invulnerable */
 static void dyna_cranes_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -664,8 +641,7 @@ static void dyna_cranes_frame(void)
     ovl_leave(s);
 }
 
-/* the pistons: at their top they wait (their count, then 0Ch), then go down 4 a frame to their
-   bottom and back up; their frames go round */
+/* the pistons: wait at the top (their count, then 0Ch), go down 4 a frame and back up */
 static void dyna_pistons_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -704,8 +680,8 @@ static void dyna_drip_grows(Mm1Obj *o)
     o->vy = 0;
 }
 
-/* the drips: grow on the ceiling (from drip_y) every other frame, then fall and splash (a
-   sound on screen), and after their time (drip_again) grow again. The cranes' drops only fall */
+/* the drips: grow on the ceiling every other frame, fall and splash, then regrow after
+   drip_again. The cranes' drops only fall */
 static void dyna_drips_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -749,13 +725,11 @@ static void dyna_vents_frame(void)
 }
 
 /* ---- rocks and jets ----
-   Their "what it is" for collide_with_player is whatever ah was, with C0h flipped: the
-   original's xor ah, C0h where a mov was meant. So it is what the code before left in ah
-   (overlay.h: OvlLeft), which decides how they hit (and the game keeps it: touch_kind) */
+   Original bug: their collide_with_player kind is "xor ah, C0h" where a mov was meant, so it
+   depends on what the code before left in ah (OvlLeft). Kept; the game stores it (touch_kind). */
 
-/* the rocks: fall and roll (the game's moves), back to the top (rock_top_x, rock_top_y) when
-   they are down past rock_bottom, with a sound when they first land on screen. ah: the pushed
-   flags' high byte, or the sound's */
+/* the rocks: fall and roll, back to the top once past rock_bottom, with a sound when they first
+   land on screen. ah: the pushed flags' high byte, or the sound's */
 static void dyna_rocks_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -785,8 +759,8 @@ static void dyna_rocks_frame(void)
     ovl_leave(s);
 }
 
-/* the jets: wait (their count), then fire (a sound) through their frames, a frame every other
-   frame, and wait 10h again. ah: queue_sprite's, the sound's, or the frame's high byte */
+/* the jets: wait their count, fire through their frames, wait 10h again. ah: queue_sprite's,
+   the sound's, or the frame's high byte */
 static void dyna_jets_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -819,8 +793,7 @@ static void dyna_jets_frame(void)
 
 static const OvlDynaman dynaman = { BOSS, BOSS_BOMB, FR_DYNAMAN, BOMB_LANDED_AT, 1, 0 };
 
-/* Dynaman (overlay.h: ovl_dynaman); his bomb landed, door tile 1 has the game blow it up.
-   Beaten: the frame is over, where he was */
+/* Dynaman (ovl_dynaman); door tile 1 has the game blow up his landed bomb */
 static OvlFrame dyna_boss_frame(void)
 {
     return ovl_dynaman(&drops, &dynaman);
@@ -832,8 +805,7 @@ static void dyna_items_frame(void)
     ovl_update_items(ITEMS, ITEMS_DROPPED, ITEMS_LAST, SCREEN_STATE);
 }
 
-/* the enemies' frame, with the screen state and the camera's tile. The boss's, last, says
-   whether it is over */
+/* the enemies' frame; the boss, last, says whether it is over */
 static OvlFrame dyna_stage_frame(uint8_t screen, uint16_t col, uint16_t row)
 {
     C8(SCREEN_STATE) = screen;
@@ -890,8 +862,7 @@ static OvlStart dyna_again_hazards(void)
     return (OvlStart){ 1, 0x44 };
 }
 
-/* after a death past the gate: the event running ends (its flags); the start is column 98h,
-   row 44h */
+/* after a death past the gate: end the current event; start at column 98h, row 44h */
 static OvlStart dyna_again_at_gate(void)
 {
     Mm1Transition none;
@@ -899,9 +870,7 @@ static OvlStart dyna_again_at_gate(void)
     return (OvlStart){ 0x98, 0x44 };
 }
 
-/* the stage starts afresh: gravity for the items, the bombs and pieces, the rocks (and
-   conveyors), the vents' shots, the drips and the boss; no tiles coming and going; the first
-   event */
+/* a fresh start: gravity (and conveyors) for the movers, flashing tiles off, the first event */
 static void dyna_setup(void)
 {
     for (Mm1Obj *o = ovl_obj(ITEMS); o <= ovl_obj(ITEMS_LAST); o++) o->phys |= PHYS_GRAVITY;
@@ -915,8 +884,7 @@ static void dyna_setup(void)
     dyna_again_at_start();
 }
 
-/* where the player starts: afresh (the first event's flags), or after a death (RESTART, after
-   or al, al) */
+/* where the player starts: afresh, or after a death (RESTART) */
 static OvlStart dyna_start(int afresh)
 {
     if (!afresh) {

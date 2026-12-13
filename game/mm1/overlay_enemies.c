@@ -1,12 +1,6 @@
-/* overlay_enemies.c - Mega Man (MM1): enemies the stage overlays share. Wily's stage (WILEY.BIN)
- * has copies of enemies from the others and the three bosses again, the same code with its own
- * addresses and frames; these take them.
- *
- * Plain C (overlay.h, docs/CONVERTING.md): objects are Mm1Objs, the game's routines are called
- * through the ovl_* helpers, and the bosses say when they are beaten (OvlFrame). What the
- * original leaves in the registers (which reaches the rig's checked entries) is left in REGS
- * lines, and in ah and bx (which reach the game: OvlLeft) by ovl_leaves_*, marked "(as the
- * original leaves it)". */
+/* overlay_enemies.c - Mega Man (MM1): enemies shared by several overlays. Wily's stage has copies
+ * of other stages' enemies and the three bosses, with its own addresses and frames.
+ * "(as the original leaves it)" marks ah/bx leftovers kept for OvlLeft. */
 #include "overlay.h"
 
 #define SND_BOMB        5               /* the carrier's bomb bursts */
@@ -34,8 +28,7 @@ static void rematch_burst(Mm1Obj *o, uint16_t pending, uint8_t tile)
     } else if (parity_even(o->timer)) o->frame -= FRAME_SIZE;
 }
 
-/* a boss beaten in his own stage: gone, and the enemies' frame is over, where he was (cf, ax,
-   bx) */
+/* a boss beaten in his own stage: gone, and the frame ends with his place (cf, ax, bx) */
 static OvlFrame boss_gone(Mm1Obj *o)
 {
     o->flags &= ~OBJ_ACTIVE;
@@ -61,12 +54,11 @@ static int boss_blast(Mm1Obj *o, uint8_t units)
     return e <= (int8_t)units;
 }
 
-/* the units a boss loses to a shot of the buster, of Sonic, of Volt and Dyna, and whether it
-   hurts him at all */
+/* the units a boss loses to the buster, Sonic, and Volt/Dyna, and whether each hurts at all */
 typedef struct { uint8_t units[3], hurts[3]; } BossDamage;
 
-/* boss o takes n shots of weapon arm: 1 if he is beaten. The original counts the weapon down
-   in ah to choose the units (al), and the shots in cx: they are left so */
+/* boss o takes n shots of weapon arm: 1 if beaten. ah, al and cx are left as the original
+   counts them */
 static int boss_shot(Mm1Obj *o, uint8_t n, uint8_t arm, const BossDamage *t)
 {
     int k = arm == W_BUSTER ? 0 : arm == W_SONIC ? 1 : 2;
@@ -218,9 +210,8 @@ static int carrier_bomb(const OvlDrops *d, const OvlCarrier *c)
     return 0;
 }
 
-/* the carrier flies: gone A0h past the player (the screen's half; Widescreen "Wide": and the
-   view's extension); the buster takes a unit a hit, Sonic and explosions destroy it, and let its
-   bomb fall */
+/* the carrier flies until A0h past the player (half a screen, plus the widescreen extension).
+   The buster takes a unit a hit; Sonic and explosions kill it and drop its bomb. */
 static void carrier_flies(const OvlDrops *d, const OvlCarrier *c, Mm1Obj *o)
 {
     REGS(si = c->carrier);                      /* (as the original has it) */
@@ -647,9 +638,8 @@ static int dynaman_moves(const OvlDrops *d, const OvlDynaman *b, Mm1Obj *o)
     return 1;
 }
 
-/* his bomb: when he is low enough and it is not about, it starts where he is; it falls, and
-   where it lands the game blows the door tile up; Volt and Dyna destroy it. The flags as the
-   original leaves them */
+/* his bomb: dropped when he is low enough; where it lands the game blows up the door tile. Volt
+   and Dyna destroy it. Flags as the original leaves them */
 static void dynaman_bomb(const OvlDrops *d, const OvlDynaman *b)
 {
     Mm1Obj *o = ovl_obj(b->boss), *bomb = ovl_obj(b->bomb);

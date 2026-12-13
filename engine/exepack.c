@@ -1,15 +1,10 @@
-/* exepack.c - LINK /EXEPACK unpacking in C, so no original instruction has to run at load.
+/* exepack.c - LINK /EXEPACK unpacking in C, so no original instruction runs at load.
  *
- * eng_image_load leaves the machine as DOS does: CS:IP at the EXEPACK stub that LINK put after the packed
- * image (decomp/mm1/EXEPACK.ASM, decomp/mm3/EXEPACK.ASM). eng_image_unpack does what that stub does, step
- * for step on the machine's memory and registers: copy the stub (and its relocation table) above
- * where the unpacked image ends, unpack downwards in place, add the load segment at each relocation,
- * set up DS, ES, SS:SP and the other registers as the stub leaves them, and go to the program's
- * entry point. Its time is the stub's: the instructions the stub would run are counted and charged,
- * so the game's screens come at the same frames. Both kinds of stub are handled: the older LINK's
- * (16 byte header, MM3.EXE) and the newer one's (18 byte header with a skip length, MM.EXE, whose
- * segment arithmetic wraps at 1 MB). `rig -c` uses it too, and RIG_UNPACK_CHECK=1 makes the rig
- * compare it with the stub run on the interpreter.
+ * Does what the stub does (decomp/mm1/EXEPACK.ASM, decomp/mm3/EXEPACK.ASM), step for step on the
+ * machine's memory and registers, and charges the instructions the stub would run so the game's
+ * screens come at the same frames. Handles the older stub (16-byte header, MM3.EXE) and the newer
+ * one (18-byte header with a skip length, MM.EXE, whose segment arithmetic wraps at 1 MB).
+ * RIG_UNPACK_CHECK=1 makes the rig compare it with the stub run on the interpreter.
  */
 #include "cpu.h"
 #include "clock.h"

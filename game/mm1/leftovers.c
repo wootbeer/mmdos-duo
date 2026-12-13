@@ -1,19 +1,13 @@
-/* leftovers.c - Mega Man (MM1): the registers the game's routines leave, from their plain
- * results: what queue_sprite, the scans, move_object_x and _y, play_sound and collide_with_player
- * leave. The rig's wrappers leave them (the verifier compares them), and so do the overlays'
- * helpers that call the game's routines (overlay.h): the *_regs, the rig's alone (GAME_LIFT).
- *
- * A few of these reach the game's memory through the overlays' own code, in both builds: what
- * the routines leave in ah and bx (the boss's place when the intro or Wily's stage ends,
- * overlay.h: OvlLeft), and queue_sprite's flags and ah (DYNA's rocks and jets collide with what
- * ah holds). So those are plain functions of the results (mm1_queue_ax ...), which the client
- * uses as they are and the *_regs set the registers from. */
+/* leftovers.c - Mega Man (MM1): the registers that queue_sprite, the scans, move_object_x/_y,
+ * play_sound and collide_with_player leave, computed from their plain results. The *_regs
+ * functions are the rig's. Some leftovers reach game memory in both builds (the boss's place at
+ * the end of the intro and Wily's stage, OvlLeft; DYNA's rocks and jets use ah), so those are
+ * plain functions (mm1_queue_ax ...). */
 #include "stage_play.h"
 
 #define sound_list(n)   V16(0x0246 + 2 * (n))      /* sound n: its speaker divisors */
 
-/* ---- the arithmetic flags (CF PF AF ZF SF OF) of a word cmp/sub or add, or a byte inc, as
-   the x86 sets them ---- */
+/* ---- x86 arithmetic flags of a word cmp, word add or byte inc ---- */
 #define ARITH_FLAGS     (F_CF | F_PF | F_AF | F_ZF | F_SF | F_OF)
 
 static uint16_t flag_if(uint16_t f, int on) { return on ? f : 0; }
@@ -237,10 +231,9 @@ static void box_regs(Mm1Box b, const Mm1Obj *o)
     ax = b.left; bx = b.right; cx = b.top; dx = b.bottom; di = o->frame;
 }
 
-/* the registers collide_with_player leaves for what touch t did: its arguments, es = data
-   segment, bx = code segment, si = the player; the player's box (and the sound) if his part got
-   that far; with shots, si past the last piece, the box of the last shot that touched (and its
-   sound), ah = the weapon. cl = the result. ds is the caller's */
+/* the registers collide_with_player leaves for touch t. es = data segment, bx = code segment,
+   si = the player, then the player's box and sound if his part got that far; with shots, si
+   past the last piece, the last touching shot's box and sound, ah = the weapon; cl = result */
 void mm1_collide_regs(const Mm1Touch *t)
 {
     al = t->damage; ah = t->kind;

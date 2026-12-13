@@ -1,18 +1,19 @@
-/* menu.c - the settings menu: F12, Back (Select) on a gamepad, or MENU on the touch controls.
- * The game waits while it is open (main.c stops at the end of the frame). Keyboard: Up/Down
- * pick, Left/Right change, Enter does or changes, Esc or F12 closes. Gamepad: d-pad or stick,
- * A, B or Back closes. Touch or mouse: tap a row; on a setting, the left half of its value goes
- * back, the right half on; tap outside the panel to close. Changes are saved to mmdos-duo.ini
- * when it closes (the save state slot is not a setting); the Controls page's bindings too ([keys]
- * and [pad], main.c). Drawn in the overlay over the paused
- * picture (render.c). */
+/* menu.c - the settings menu (F12, Back on a gamepad, or MENU on the touch controls), drawn in
+ * the overlay while the game waits. Changes are saved to mmdos-duo.ini when it closes. A tap on
+ * the left half of a value steps it back, on the right half forward. */
 #include "platform.h"
 #include "../engine/upscale.h"
 #include <stdio.h>
 #include <string.h>
 
-enum { DO_NONE, DO_RESUME, DO_RESET, DO_LIST, DO_QUIT, DO_STATE_SAVE, DO_STATE_LOAD, DO_RESTART, DO_PAGE_MAIN, DO_PAGE_VOLUMES, DO_PAGE_MUSIC, DO_PAGE_VOICES, DO_PAGE_VIDEO, DO_PAGE_STATES, DO_PAGE_CONTROLS, DO_BIND, DO_BIND_RESET, DO_PAGE_ABOUT, DO_OPEN_URL };
-enum { PAGE_MAIN, PAGE_VOLUMES, PAGE_MUSIC, PAGE_VOICES, PAGE_VIDEO, PAGE_STATES, PAGE_CONTROLS, PAGE_ABOUT };
+enum { PAGE_MAIN, PAGE_VOLUMES, PAGE_MUSIC, PAGE_VOICES, PAGE_VIDEO, PAGE_STATES, PAGE_CONTROLS, PAGE_ABOUT, PAGE_COUNT };
+/* DO_PAGE_* in the same order as PAGE_* */
+enum { DO_NONE, DO_RESUME, DO_RESET, DO_LIST, DO_QUIT, DO_STATE_SAVE, DO_STATE_LOAD, DO_RESTART, DO_BIND, DO_BIND_RESET, DO_OPEN_URL,
+       DO_PAGE_MAIN, DO_PAGE_VOLUMES, DO_PAGE_MUSIC, DO_PAGE_VOICES, DO_PAGE_VIDEO, DO_PAGE_STATES, DO_PAGE_CONTROLS, DO_PAGE_ABOUT };
+static const char *const smenu_titles[PAGE_COUNT] = {
+    "Settings", "Settings: sound volumes", "Settings: custom music", "Settings: enhanced sound",
+    "Settings: enhanced video", "Save states", "Settings: controls", "About",
+};
 
 #define ABOUT_URL "https://github.com/wootbeer"
 
@@ -24,17 +25,17 @@ typedef struct {
     int action;
     const char *suffix;
     int control;                        /* DO_BIND: which control (main.c, bind_*) */
-    int text;                           /* a line of text: not picked (the About page); 2 bright */
+    int text;                           /* a line of text, not pickable: 1 normal, 2 bright */
 } SmenuItem;
 
 static int smenu_shown, smenu_in_game, smenu_sel, smenu_changed, smenu_request, smenu_page;
-static SmenuItem smenu_items[32];
+static SmenuItem smenu_items[48];
 static int smenu_n;
 static const char *const smenu_onoff[] = { "Off", "On" };
 static const char *const smenu_aspect[] = { "4:3", "Square pixels" };
 static const char *const smenu_jingles[] = { "Play", "Mute under music" };
 static const char *const smenu_path[] = { "Original", "Enhanced" };
-/* Widescreen: Wide changes play (labelled so); where it falls back (boss rooms) it says so */
+/* the Wide label changes with the renderer and where Wide falls back (boss rooms) */
 static const char *smenu_wide[WIDE_COUNT] = { "Off", "Dimmed sides", "Wide (changes play)" };
 static const char *const smenu_hud[] = { "Default", "Edge" };
 static const char *const smenu_colors[] = { "The card's", "EGA" };
@@ -71,7 +72,7 @@ static void smenu_text(const char *line, int bright)
     smenu_add(line)->text = 1 + bright;
 }
 
-/* the first row that can be picked from i on, going dir */
+/* the first pickable row from i on, going dir */
 static int smenu_pickable(int i, int dir)
 {
     for (int k = 0; k < smenu_n; k++, i = (i + dir + smenu_n) % smenu_n)
@@ -83,13 +84,12 @@ static void smenu_build(void)
 {
     smenu_n = 0;
     if (smenu_page == PAGE_VOLUMES) {
-        /* the volume of each kind of sound (engine/games.c): 100% is the game's own */
+        /* per kind of sound (engine/games.c); 100% is the game's own level */
         for (int i = 0; i < ENG_KINDS; i++) smenu_number(eng_kind_names[i], &cfg_now.kind_volume[i], 0, 10, 11, "%");
         smenu_action("Back", DO_PAGE_MAIN);
         return;
     }
     if (smenu_page == PAGE_VOICES) {
-        /* the Enhanced sound path (engine/audio/sequencer.c, voices.c) */
         smenu_choice("Sound path", &cfg_now.enhanced, smenu_path, 2);
         smenu_number("Channels", &cfg_now.channels, 1, 1, ENG_MAX_CHANNELS, "");
         smenu_choice("Instruments", &cfg_now.instruments, smenu_onoff, 2);
@@ -100,7 +100,6 @@ static void smenu_build(void)
         return;
     }
     if (smenu_page == PAGE_VIDEO) {
-        /* the Enhanced picture (engine/scene.c): view only, the game plays the same */
         smenu_choice("Renderer", &cfg_now.renderer, smenu_path, 2);
         smenu_choice("Smooth scrolling", &cfg_now.smooth, smenu_onoff, 2);
         smenu_wide[WIDE_PLAY] = !cfg_now.renderer ? "Wide (needs Enhanced)"
@@ -120,7 +119,6 @@ static void smenu_build(void)
         return;
     }
     if (smenu_page == PAGE_MUSIC) {
-        /* custom music: the tracks the ini's [music] section maps (README, "Custom music") */
         smenu_choice("Custom music", &cfg_now.music, smenu_onoff, 2);
         smenu_number("Music volume", &cfg_now.music_volume, 0, 5, 21, "%");
         smenu_number("Under effects", &cfg_now.music_duck, 20, 10, 9, "%");
@@ -130,7 +128,6 @@ static void smenu_build(void)
         return;
     }
     if (smenu_page == PAGE_CONTROLS) {
-        /* the game's controls: an extra key and the gamepad buttons each (main.c, [keys] and [pad]) */
         for (int c = 0; c < BIND_COUNT; c++) {
             SmenuItem *it = smenu_add(bind_name(c));
             it->action = DO_BIND;
@@ -146,7 +143,6 @@ static void smenu_build(void)
         return;
     }
     if (smenu_page == PAGE_STATES) {
-        /* save states (main.c, engine/state.h): F5, F7, F6/F8, F3, Backspace */
         if (smenu_in_game) {
             smenu_action("Save state", DO_STATE_SAVE);
             smenu_action("Load state", DO_STATE_LOAD);
@@ -159,7 +155,7 @@ static void smenu_build(void)
         return;
     }
     if (smenu_page == PAGE_ABOUT) {
-        smenu_text("mmdos-duo", 1);
+        smenu_text("mmdos-duo " MMDOS_VERSION, 1);
         smenu_text("by wootbeer", 1);
         smenu_text("github.com/wootbeer", 0);
         smenu_text("", 0);
@@ -282,30 +278,24 @@ static void smenu_do(SmenuItem *it)
     case DO_OPEN_URL:
         if (SDL_OpenURL(ABOUT_URL) != 0) SDL_Log("cannot open %s: %s", ABOUT_URL, SDL_GetError());
         break;
-    case DO_PAGE_MAIN: case DO_PAGE_VOLUMES: case DO_PAGE_MUSIC: case DO_PAGE_VOICES: case DO_PAGE_VIDEO: case DO_PAGE_STATES:
-    case DO_PAGE_CONTROLS: case DO_PAGE_ABOUT: {
-        int from = smenu_page;
-        smenu_page = it->action == DO_PAGE_MAIN ? PAGE_MAIN : it->action == DO_PAGE_VOLUMES ? PAGE_VOLUMES :
-                     it->action == DO_PAGE_VOICES ? PAGE_VOICES : it->action == DO_PAGE_VIDEO ? PAGE_VIDEO :
-                     it->action == DO_PAGE_STATES ? PAGE_STATES : it->action == DO_PAGE_CONTROLS ? PAGE_CONTROLS :
-                     it->action == DO_PAGE_ABOUT ? PAGE_ABOUT : PAGE_MUSIC;
-        smenu_build();
-        smenu_sel = smenu_pickable(0, 1);
-        if (smenu_page == PAGE_MAIN)    /* back on the entry of the page left */
-            for (int i = 0; i < smenu_n; i++)
-                if (smenu_items[i].action == (from == PAGE_VOLUMES ? DO_PAGE_VOLUMES : from == PAGE_VOICES ? DO_PAGE_VOICES :
-                                              from == PAGE_VIDEO ? DO_PAGE_VIDEO : from == PAGE_STATES ? DO_PAGE_STATES :
-                                              from == PAGE_CONTROLS ? DO_PAGE_CONTROLS : from == PAGE_ABOUT ? DO_PAGE_ABOUT :
-                                              DO_PAGE_MUSIC)) smenu_sel = i;
-        break; }
-    default: break;
+    default:
+        if (it->action >= DO_PAGE_MAIN) {
+            int from = smenu_page;
+            smenu_page = it->action - DO_PAGE_MAIN;
+            smenu_build();
+            smenu_sel = smenu_pickable(0, 1);
+            if (smenu_page == PAGE_MAIN)    /* select the entry of the page left */
+                for (int i = 0; i < smenu_n; i++)
+                    if (smenu_items[i].action == DO_PAGE_MAIN + from) smenu_sel = i;
+        }
+        break;
     }
 }
 
 void smenu_input(int what)
 {
     if (!smenu_shown) return;
-    if (bind_waiting() >= 0) { bind_start(-1); return; }      /* not a key or button: stop waiting */
+    if (bind_waiting() >= 0) { bind_start(-1); return; }      /* any other input cancels binding */
     SmenuItem *it = &smenu_items[smenu_sel];
     switch (what) {
     case SMENU_UP: smenu_sel = smenu_pickable((smenu_sel + smenu_n - 1) % smenu_n, -1); break;
@@ -341,7 +331,7 @@ void smenu_tap(float x, float y)
 void smenu_draw(int w, int h)
 {
     if (!smenu_shown) return;
-    /* the font's pixels in whole numbers: 1 up to 450 rows, 2 up to 900, ... */
+    /* whole-number font scale: 1 up to 450 rows, 2 up to 900, ... */
     float s = (float)(h / 450 > 1 ? h / 450 : 1);
     const int cols = smenu_page == PAGE_CONTROLS ? 54 : 44;
     float row = 19 * s, cw = 8 * s;
@@ -356,7 +346,7 @@ void smenu_draw(int w, int h)
     olay_rect(0, 0, (float)w, (float)h, 0, 0, 0, 120);
     olay_rect(x, y, pw, ph, 16, 18, 34, 235);
     olay_rect(x, y, pw, 2 * s, 90, 110, 200, 255);
-    olay_text(x + 2 * cw, y + ty + row * 0.4f, smenu_page == PAGE_VOLUMES ? "Settings: sound volumes" : smenu_page == PAGE_MUSIC ? "Settings: custom music" : smenu_page == PAGE_VOICES ? "Settings: enhanced sound" : smenu_page == PAGE_VIDEO ? "Settings: enhanced video" : smenu_page == PAGE_STATES ? "Save states" : smenu_page == PAGE_CONTROLS ? "Settings: controls" : smenu_page == PAGE_ABOUT ? "About" : "Settings", s, 255, 255, 255, 255);
+    olay_text(x + 2 * cw, y + ty + row * 0.4f, smenu_titles[smenu_page], s, 255, 255, 255, 255);
     for (int i = 0; i < smenu_n; i++) {
         const SmenuItem *it = &smenu_items[i];
         float ry = y + (i + 2) * row;
@@ -364,7 +354,7 @@ void smenu_draw(int w, int h)
         if (sel) olay_rect(x + cw, ry, pw - 2 * cw, row, 60, 80, 170, 255);
         Uint8 c = sel ? 255 : 210;
         if (it->action == DO_BIND) {
-            /* the control in green while held, so each can be tried here */
+            /* green while held, so each control can be tried here */
             int held = bind_held(it->control);
             olay_text(x + 2 * cw, ry + ty, it->label, s, held ? 120 : c, 255, held ? 120 : c, 255);
             if (held) olay_text(x + 9 * cw, ry + ty, "held", s, 120, 255, 120, 255);
@@ -394,7 +384,6 @@ void smenu_draw(int w, int h)
     }
     float fy = y + (smenu_n + 2.5f) * row + ty;
     if (smenu_page == PAGE_CONTROLS) {
-        /* keys / buttons; the game's own key always works too */
         olay_text(x + 2 * cw, fy, bind_waiting() >= 0 ? "Esc cancels" : "Enter sets a key or button, Left clears the key", s, 150, 150, 170, 255);
         char p[80];
         snprintf(p, sizeof p, "Gamepad: %.60s", bind_pad_name());

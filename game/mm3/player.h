@@ -1,6 +1,5 @@
 /* player.h - Mega Man 3: the player's movement and weapons, and his shots (player_move.c,
- * player_weapons.c: MM3.EXE BA9B..CBE0), in plain C. Names are ours; the address is where the
- * original keeps the variable. */
+ * player_weapons.c: BA9B-CBE0). */
 #ifndef MM3_PLAYER_H
 #define MM3_PLAYER_H
 #include "object.h"
@@ -117,7 +116,6 @@ enum { ITEM_LIFE = 1, ITEM_TANK, ITEM_HEALTH_BIG, ITEM_HEALTH, ITEM_ENERGY_BIG, 
 /* ---- register code of other parts, called through call_asm (the video driver: DRV_*, mm3.h) ---- */
 #define ASM_BREAKS_BLOCK 0x80F0         /* ax = weapon: cf = it breaks the block at di */
 #define ASM_HIT_TILE    0x8121          /* after the player's frame */
-#define ASM_OBJ_SET_BOX 0x8143          /* si = object, di = frame */
 #define ASM_SPR_QUEUE   0xB6FB          /* si = object, di = frame, al = mode: cf = on the screen */
 /* draw an object as a sprite with animation frame anim (mode 0 front, 40h the top sprite):
    1 if it is on the screen. Register code: leaves si = the object and what it leaves */

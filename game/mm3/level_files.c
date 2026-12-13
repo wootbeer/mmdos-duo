@@ -1,17 +1,7 @@
 /* level_files.c - Mega Man 3: unpacking the level files (B13B-B6B6): the file buffer, LZW
  * (12-bit codes), and loading pictures, sprites, tiles, the map and the objects.
- *
- * Plain C (docs/CONVERTING.md): each routine's work is a function with parameters and a result;
- * the @lift function after it is the routine for register code. The stage flow reaches the
- * loaders (picture_load, sprites_load, tiles_load, map_load) through call_asm, so those wrappers
- * are checked and exact; the rest only this file calls. The loaders hand each decoded row, image
- * or tile to the video driver (register code): right before that call they set the registers
- * the original has there, so the driver gets, and leaves, what it does in the original.
- *
- * A level file is read whole into file_buf_seg (level_file_load, disk_errors.c). When it is
- * shorter than its contents say, the byte readers go to the fatal-error screen, which never
- * comes back (level_file_fatal). The file reader's routines are called inside CHARGED, as they
- * were through call_asm before: they charge their own time. */
+ * The loaders set the original's registers right before each call to the video driver.
+ * A file shorter than its contents say goes to the fatal-error screen (level_file_fatal). */
 #include "level_files.h"
 
 /* ---- the file buffer ---- */

@@ -1,7 +1,5 @@
-/* machine.h - the BIOS and DOS calls the games' plain code makes (machine.c). The calls go to
- * the machine as the original makes them (int 10h, int 21h through the vector table, with the
- * registers it sets), so the rig's verifier sees the same registers after them; plain code
- * passes and gets plain values. */
+/* machine.h - BIOS and DOS calls for the games' plain code (machine.c). Each call sets the same
+ * registers as the original, so the rig's verifier sees the same state after it. */
 #ifndef SHARED_MACHINE_H
 #define SHARED_MACHINE_H
 #include <stdint.h>

@@ -1,9 +1,5 @@
 /* robot_masters.c - Mega Man 3: the eight boss handlers. The boss is in object slot 0, its
- * shots in the slots after it. Each frame: draw it (blinking after a hit) and its energy bar,
- * then unless the enemies are held, move, attack and take the player's hits. When its energy
- * runs out the boss and its shots vanish and the stage goes to the boss-beaten state.
- *
- * Plain C (see enemy.h): a plain function per boss, and its routine for the object loop. */
+ * shots in the slots after it. */
 #include "enemy.h"
 
 #define BOSS_FRAMES     0x1107

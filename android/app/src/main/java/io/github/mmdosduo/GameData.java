@@ -15,17 +15,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/* The game data: what each game reads, where the app keeps it (its own files/mm1 and files/mm3,
- * where platform/main.c finds it) and the copy from a folder the player picked with the system's
- * folder picker (Storage Access Framework, no storage permission).
- *
- * The picked folder is scanned breadth first, up to MAX_DEPTH levels down, as descore's launcher
- * does: each game is the first folder found holding its EXE (MM.EXE, MM3.EXE). A folder named
- * "music" is copied too, to files/music: the tracks for custom music (OGG, MP3, FLAC, WAV, the
- * names kept as they are, since the [music] mapping names them) and music.ini, the mapping. Each
- * file is checked against the size the provider reports (an interrupted read can leave a short
- * file), and a game's folder is copied beside the old one and then put in its place, so a failed
- * copy leaves the old one. */
+/* The game data: copies each game's files from a folder the player picked (Storage Access
+ * Framework) to the app's files/mm1 and files/mm3, and a "music" folder to files/music.
+ * The scan is breadth first; each game is the first folder holding its EXE. Each file is checked
+ * against the size the provider reports, and a folder is copied beside the old one before
+ * replacing it, so a failed copy keeps the old one. Music file names keep their case, since the
+ * [music] mapping names them. */
 final class GameData {
     private static final String TAG = "mmdos-duo";
     /* how deep below the picked folder the scan goes, and how many entries at most */
@@ -67,7 +62,7 @@ final class GameData {
 
     private GameData(Context ctx, Uri tree) { this.ctx = ctx; this.tree = tree; }
 
-    /* copies what is in the folder; what was copied, said for the player */
+    /* copy what is in the folder; returns a message for the player, or null if no game was found */
     static String copy(Context ctx, Uri tree) throws Exception {
         return new GameData(ctx, tree).copyAll();
     }
@@ -93,8 +88,8 @@ final class GameData {
         return out;
     }
 
-    /* breadth first from the picked folder: the files of the first folder holding a file named
-     * file (file != null), or the files of the first folder named dir; null if none */
+    /* breadth first: the files of the first folder holding a file named file (if not null), or of
+     * the first folder named dir; null if none */
     private List<Doc> find(String rootId, String file, String dir) {
         List<String> level = new ArrayList<String>();
         level.add(rootId);
@@ -145,10 +140,10 @@ final class GameData {
         return "Copied " + msg + ".";
     }
 
-    /* the tracks, and music.ini (their [music] mapping: the app's own mmdos-duo.ini can't be edited) */
+    /* the tracks, and music.ini (their mapping, since the app's mmdos-duo.ini can't be edited) */
     private static final String[] MUSIC_TYPES = { ".OGG", ".OGA", ".MP3", ".FLAC", ".WAV", ".INI" };
 
-    /* the music folder's tracks to files/music (in place of what was there); the count, -1 if none */
+    /* copy the music folder to files/music; returns the count, -1 if there is none */
     private int copyMusic(String rootId) throws Exception {
         List<Doc> docs = find(rootId, null, "music");
         if (docs == null) return -1;
@@ -188,7 +183,7 @@ final class GameData {
         }
     }
 
-    static void deleteTree(File f) {
+    private static void deleteTree(File f) {
         File[] kids = f.listFiles();
         if (kids != null) for (File k : kids) deleteTree(k);
         f.delete();

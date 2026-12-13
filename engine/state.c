@@ -12,7 +12,7 @@
 #include <string.h>
 
 #define STATE_MAGIC "MMDUOST\x1A"
-#define STATE_VERSION 2              /* 2: Widescreen "Wide" (the view's extension) in the C state */
+#define STATE_VERSION 2
 
 /* ---------------- bytes ---------------- */
 typedef struct { uint8_t *p; size_t n, cap; int bad; } Buf;
@@ -106,7 +106,7 @@ static struct {
 static Input *ilog;
 static size_t nilog, capilog;
 static int stage_mark, restart_pending;
-void eng_rewind_tick(void);
+static void rewind_tick(void);
 static EngState *restart;
 
 struct EngState { uint8_t *p; size_t n; uint64_t frame; };
@@ -145,8 +145,8 @@ static void take(int point)
     if (stage_mark) { stage_mark = 0; restart_pending = 1; }
 }
 
-/* the game at a safe point (on its stack): the first one of each display frame is kept. Widescreen
-   "Wide" changes here (eng_set_view_extra), so the snapshot has the value the frame plays with */
+/* the game at a safe point: the first one of each display frame is kept. Widescreen "Wide" is
+   applied here, so the snapshot holds the value the frame plays with */
 static void safe_point(int point)
 {
     game_view_extra = eng_view_extra_want();
@@ -164,7 +164,7 @@ void eng_state_input(int kind, int a, int b, int c, int d)
     if (nilog == capilog) {
         size_t cap = capilog ? capilog * 2 : 1024;
         Input *q = (Input *)realloc(ilog, cap * sizeof *q);
-        if (!q) { snap.valid = 0; return; }   /* (no state can be taken until the next safe point) */
+        if (!q) { snap.valid = 0; return; }   /* no state until the next safe point */
         ilog = q; capilog = cap;
     }
     Input *e = &ilog[nilog++];
@@ -239,8 +239,6 @@ void eng_state_free(EngState *s)
     free(s);
 }
 
-uint64_t eng_state_frame(const EngState *s) { return s ? s->frame : 0; }
-
 int eng_state_apply(const EngState *s)
 {
     if (!s || !eng_game()) return 0;
@@ -271,8 +269,7 @@ int eng_state_apply(const EngState *s)
     const uint8_t *scene = rd_take(&r, nscene);
     if (r.bad || frame < sframe) return 0;
 
-    /* the run there is dropped (unwound: no code of it runs), then the machine and the C state at
-       the safe point, and a run from it */
+    /* drop the current run, restore the machine and C state at the safe point, run from there */
     if (!eng_run_from(point)) return 0;
     eng_files_close_all();
     Rd fr = { files_at, files_end, 0 };
@@ -332,7 +329,7 @@ void eng_state_between(void)
         restart = eng_state_capture();
         restart_pending = 0;
     }
-    eng_rewind_tick();
+    rewind_tick();
 }
 
 int eng_state_restart(void)
@@ -472,8 +469,7 @@ static struct {
     uint8_t *newest; size_t newest_n;
     uint64_t newest_frame, *frames;
     uint64_t last_push;
-    size_t bytes;
-} RW = { 6, 300 };
+} RW = { .every = 6, .keep = 300 };
 
 void eng_rewind_setup(int every, int keep)
 {
@@ -487,11 +483,8 @@ void eng_rewind_clear(void)
     for (int i = 0; i < RW.n; i++) free(RW.ent[i]);
     free(RW.ent); free(RW.len); free(RW.frames); free(RW.newest);
     RW.ent = NULL; RW.len = NULL; RW.frames = NULL; RW.newest = NULL;
-    RW.n = 0; RW.newest_n = 0; RW.bytes = 0; RW.last_push = 0;
+    RW.n = 0; RW.newest_n = 0; RW.last_push = 0;
 }
-
-int eng_rewind_count(void) { return RW.n + (RW.newest != NULL); }
-size_t eng_rewind_bytes(void) { return RW.bytes + RW.newest_n; }
 
 /* a's difference from b: a's length, then (a ^ b) packed */
 static uint8_t *delta(const uint8_t *a, size_t an, const uint8_t *b, size_t bn, size_t *out_n)
@@ -523,7 +516,6 @@ static void rewind_push(void)
         uint8_t *d = delta(RW.newest, RW.newest_n, s->p, s->n, &dn);
         if (!d) { eng_state_free(s); return; }
         if (RW.n == RW.keep) {          /* the oldest goes */
-            RW.bytes -= RW.len[0];
             free(RW.ent[0]);
             memmove(RW.ent, RW.ent + 1, (size_t)(RW.n - 1) * sizeof *RW.ent);
             memmove(RW.len, RW.len + 1, (size_t)(RW.n - 1) * sizeof *RW.len);
@@ -532,14 +524,13 @@ static void rewind_push(void)
         }
         RW.ent[RW.n] = d; RW.len[RW.n] = dn; RW.frames[RW.n] = RW.newest_frame;
         RW.n++;
-        RW.bytes += dn;
         free(RW.newest);
     }
     RW.newest = s->p; RW.newest_n = s->n; RW.newest_frame = s->frame;
     free(s);
 }
 
-void eng_rewind_tick(void)
+static void rewind_tick(void)
 {
     if (eng_replaying() || !eng_game() || !snap.valid) return;
     uint64_t f = eng_clock_frame();
@@ -561,7 +552,6 @@ int eng_rewind_back(void)
         if (!a || !unpack(r.p, (size_t)(r.end - r.p), a, an)) { free(a); return 0; }
         for (size_t i = 0; i < an && i < RW.newest_n; i++) a[i] ^= RW.newest[i];
         free(RW.newest);
-        RW.bytes -= RW.len[RW.n - 1];
         free(RW.ent[RW.n - 1]);
         RW.newest = a; RW.newest_n = an; RW.newest_frame = RW.frames[RW.n - 1];
         RW.n--;

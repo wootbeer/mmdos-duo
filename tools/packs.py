@@ -29,7 +29,7 @@ def png_read(path):
         if kind == b'IHDR':
             w, h, depth, ctype, _, _, inter = struct.unpack('>IIBBBBB', body)
             if depth != 8 or ctype not in (2, 6) or inter:
-                return png_size(w, h)
+                return w, h, None       # a kind this reader does not decode: the size only
         elif kind == b'IDAT':
             idat += body
         elif kind == b'IEND':
@@ -53,10 +53,6 @@ def png_read(path):
         rows.append([tuple(line[x * bpp:x * bpp + bpp]) + ((255,) if bpp == 3 else ()) for x in range(w)])
         prev = line
     return w, h, rows
-
-
-def png_size(w, h):
-    return w, h, None                   # read the size only (a kind this reader does not decode)
 
 
 def png_write(path, w, h, rows):

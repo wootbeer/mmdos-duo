@@ -1,24 +1,17 @@
-"""Write game/<game>/costs.txt, the time each converted routine charges when it runs as C (rig -c, the client).
+"""Write game/<game>/costs.txt: the time each converted routine charges when it runs as C (rig -c,
+the client).
 
   python3 tools/gen_costs.py mm1|mm3 [gamefiles dir] [-j N] [--keep DIR]
 
-The C costs no emulated time by itself, but where a game is paced by the CPU (MM3 in CGA, MM1's
-frames, loading) the original's time must pass all the same. This runs the original over every test
-script (tests/<game>_*.txt) with RIG_MEASURE, which charges each instruction to the innermost
-converted routine running and tells the busy-waits apart (the C waits with spend()/idle() itself).
-Then for each routine:
-  - its own instructions per call, before its first wait (charged when it starts) and after (when
-    it returns);
-  - plus, for each converted routine its C calls directly (a plain C call, which the rig does not
-    see, rather than call_asm and the like), that routine's cost times how often the original
-    called it per call. Which calls are direct comes from reading the C (tools/c_calls.py).
-Routines that do not return in the runs (the main loops) charge nothing: they keep their own
-spend()s. Routines marked timed (// @lift B1F3 near timed) charge nothing either: their C charges
-the original's instructions itself with spend(), loop by loop, where the time depends on the data. Only instruction counts are written, nothing from the game files.
-
-lifted.c takes the costs from costs.txt (tools/gen_lifted.py).
+Where a game is paced by the CPU (MM3 in CGA, MM1's frames, loading) the original's time must pass
+even though the C costs none. This runs the original over every test script with RIG_MEASURE, which
+charges each instruction to the innermost converted routine running. A routine's cost is its own
+instructions before its first wait (pre) and after it (post), plus the cost of the routines its C
+calls directly (tools/c_calls.py) times how often the original called them.
+Routines that never return (main loops) and routines marked timed (their C calls spend() itself)
+charge nothing. Only instruction counts are written, nothing from the game files.
 """
-import glob, os, re, subprocess, sys, tempfile
+import glob, os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

@@ -1,14 +1,8 @@
 /* platform_contact.c - Mega Man 3: an object (the player) against the moving platforms, the
- * object loop and the restart point's camera (ADA8-AFBE).
- *
- * Plain C, with @lift wrappers for register code (see player_move.c). move_x and move_y
- * (player_move.c) call the platform scans as plain code; the main loop calls the object loop
- * through its wrapper. */
+ * object loop and the restart point's camera (ADA8-AFBE). */
 #include "player.h"
 #include <stdio.h>
 #include <stdlib.h>
-
-#define RAND_NEXT       0x5F0A          /* register code: ax = the next random number */
 
 /* the next platform (OBJ_PLATFORMS) among the stage's objects, from object *i on; 0 if none */
 static Mm3Obj *next_platform(int *i)
@@ -40,10 +34,9 @@ static void platform_hurts(Mm3Obj *o, const Mm3Obj *d, Mm3Plat *r)
     CHARGED(player_damage, r->hurt = (uint8_t)player_hurt(o, d->damage));
 }
 
-/* the object o moving across (move_dx): stop at the side of a solid platform (move_dx up to it,
-   no x speed), take the damage of one it is inside, or ride along one it stands on (move_dx +=
-   its vx; not moving itself, first lined up on its pixel phase). The first platform that does
-   something ends the scan */
+/* the object o moving across (move_dx): stop at a solid platform's side, take the damage of
+   one it is inside, or ride one it stands on (move_dx += its vx; when not moving itself, first
+   lined up on its pixel phase). The first platform that does something ends the scan */
 Mm3Plat platforms_x(Mm3Obj *o)
 {
     Mm3Plat r = { 0 };
@@ -90,9 +83,9 @@ Mm3Plat platforms_x(Mm3Obj *o)
     return r;
 }
 
-/* the object o moving up or down (move_dy; across by move_dx): land on a platform (move_dy down
-   to it, state STATE_PLATFORM), bump the head on a solid one, take the damage of one it is inside,
-   or keep standing on one (move_dy = its vy). Each platform looked at clears STATE_PLATFORM first */
+/* the object o moving up or down (move_dy): land on a platform (STATE_PLATFORM), bump the
+   head on a solid one, take the damage of one it is inside, or keep standing on one (move_dy =
+   its vy). Each platform looked at clears STATE_PLATFORM first */
 Mm3Plat platforms_y(Mm3Obj *o)
 {
     Mm3Plat r = { 0 };

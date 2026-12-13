@@ -75,6 +75,7 @@ enum {
 #define drv_entry(i)    V16(DRIVER_TABLE + 2 * (i))
 
 #define rand_seed       V16(0x5987)
+#define RAND_NEXT       0x5F0A          /* register code: ax = the next random number */
 uint16_t sys_rand_step(void);           /* system.c: the next random number (rand_next) */
 
 void rand_next(void);

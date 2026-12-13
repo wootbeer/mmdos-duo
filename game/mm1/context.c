@@ -1,16 +1,7 @@
 /* context.c - Mega Man (MM1): which screen the game shows, for the engine's custom music
- * (engine/context.h). Read-only: it never writes the game's memory, and nothing in the game
- * calls it (the engine does: the routines the game enters, its game frames, its display
- * frames). Not part of the game's logic.
- *
- * The screens by the routines entered: the setup screen's drawing; a picture or sprites loaded
- * (which file: file_name_off, read at the next display frame: TITLE.STA's LOGO, WPNSCN, SKULL,
- * CREDITS; SELECT.FRM for the stage select, unless a boss was just beaten); load_stage; the
- * player's frame and death (back in the stage); the weapon menu; the driver's screen tiles while
- * the player is dead (the CONTINUE / STAGES sign: game over); the boss's energy bar (column
- * 0BF5h, drawn every game frame of a boss fight). And by the variables: stage_now, boss_state,
- * the player's energy. F9's pause calls nothing: a stage whose game frames stop for a third of
- * a second (not dying) is paused. */
+ * (engine/context.h). Read-only and called only by the engine; not part of the game's logic.
+ * It watches the routines the game enters and a few variables. F9's pause calls nothing, so a
+ * stage whose game frames stop for a third of a second (while not dying) counts as paused. */
 #include "menus.h"
 #include "overlay.h"
 #include "../../engine/context.h"
@@ -94,10 +85,9 @@ static void mm1_ctx_frame(EngContext *c)
     else if (m1ctx_played && m1ctx_disp - m1ctx_last_game_disp > CTX_STALL) c->screen = ENG_CTX_PAUSE;
 }
 
-/* the sound playing (game/shared/sound.c) */
 static int mm1_ctx_sound_now(void) { return sh_sound_now(&mm1_sound); }
 
-/* map x on the screen: from the camera as drawn (positional sound) */
+/* map x to screen x, for positional sound */
 static int mm1_ctx_screen_x(int map_x)
 {
     return (int16_t)(uint16_t)(map_x - scroll_x);
@@ -107,11 +97,9 @@ const EngContextHooks mm1_context_hooks = {
     mm1_ctx_reset, mm1_ctx_routine, mm1_ctx_game_frame, mm1_ctx_frame, mm1_ctx_sound_now, mm1_ctx_screen_x,
 };
 
-/* ---- the map and the camera's limits, for the Enhanced picture's wide sides (engine/scene.h).
-   Read-only like the rest: they read the map, the tile kinds and the counters. ---- */
+/* ---- the map and camera limits, for the Enhanced picture's wide sides (engine/scene.h) ---- */
 
-/* the tile an animated tile shows now (what vdrv_anim_tile draws when its time comes; between
-   its times the counters still give the frame it drew last) */
+/* the frame an animated tile shows now (as vdrv_anim_tile draws it) */
 static int m1v_anim(uint8_t tile)
 {
     const Mm1Screen *s = mm1_screen();
@@ -144,8 +132,7 @@ static int m1v_limits(int *x0, int *y0, int *x1, int *y1)
 
 const EngVideoOps mm1_video_ops = { m1v_map_tile, m1v_limits, mm1_view_extra };
 
-/* ---- what a snapshot holds besides the machine (save states, game/resume.h): the game's own
-   C statics, and this file's (so the screen seen is the same after a load) ---- */
+/* ---- C statics saved in snapshots besides the machine (game/resume.h) ---- */
 static const GameVar m1ctx_vars[] = {
     { &m1ctx_screen, sizeof m1ctx_screen }, { &m1ctx_pic, sizeof m1ctx_pic }, { &m1ctx_spr, sizeof m1ctx_spr },
     { &m1ctx_games, sizeof m1ctx_games }, { &m1ctx_boss_at, sizeof m1ctx_boss_at },

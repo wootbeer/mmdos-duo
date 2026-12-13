@@ -1,13 +1,10 @@
-/* files.h - Mega Man (MM1): the file loaders as plain C (asset_load.c: packed data, pictures,
- * sprite files; stage_files.c: a stage's files), for the screens and the main loop. DOS is
- * the machine's: the dos_* helpers call it as the original does (game/shared/machine.c).
+/* files.h - Mega Man (MM1): the file loaders as plain C (asset_load.c, stage_files.c).
  * Names are ours. */
 #ifndef MM1_FILES_H
 #define MM1_FILES_H
 #include "mm1.h"
 
-/* DOS (game/shared/machine.c): open the file named at seg:name for reading (its handle to
-   *handle); 1 if it opened. Read n bytes of the file to seg:to; 1 if read. Close it */
+/* DOS calls (game/shared/machine.c); open and read return 1 on success */
 static inline int mm1_dos_open(uint16_t seg, uint16_t name, uint16_t *handle) { return sh_dos_open(seg, name, handle); }
 static inline int mm1_dos_read(uint16_t handle, uint16_t seg, uint16_t to, uint16_t n) { return sh_dos_read(handle, seg, to, n); }
 static inline void mm1_dos_close(uint16_t handle) { sh_dos_close(handle); }

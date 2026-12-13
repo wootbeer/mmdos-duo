@@ -1,15 +1,6 @@
-/* overlay_volt.c - Mega Man (MM1): VOLT.BIN, Voltman's stage. Door tiles start events that bring
- * enemies in (sparks running to and fro or falling from spouts, things that swing round the
- * player, droppers, walkers, hoppers, a runner that throws four bolts), stretches of tiles that
- * come and go (the first one hurts), a gate and the boss, who jumps about behind a shield of four
- * bolts that he throws when he lands.
- * Source: decomp/mm1/overlays/VOLT.ASM.
- *
- * Plain C (overlay.h, docs/CONVERTING.md): each routine is a static function with parameters
- * and results. The game reaches the entries (the start, can break, touch, the enemies' frame,
- * and the events and no transition as the screen transition), the overlay its events' ends
- * through EVENT_END and the restarts through RESTART: they are in the table at the end, by their
- * offset. The @lift functions are the rig's (#if GAME_LIFT). */
+/* overlay_volt.c - Mega Man (MM1): VOLT.BIN, Voltman's stage: door events that bring enemies in,
+ * tiles that come and go (the first set hurts), a gate and the boss. Routines reached by offset
+ * are in the table at the end. Source: decomp/mm1/overlays/VOLT.ASM. */
 #include "overlay.h"
 
 /* the overlay's objects */
@@ -114,8 +105,7 @@ static const OvlDoors doors = { DOOR_TILES, DOOR_EVENTS, A_NO_TRANSITION, EVENT_
 static const Gate gate = { EVENT_STEP_AT, GATE_COL_AT, GATE_ROW_AT, 0x11, 6, 6, 0x11, 0x10, 8 };
 static OvlFlash *volt_flash_vars(void) { return (OvlFlash *)&C8(FLASH_VARS); }
 
-/* end the event running now (its routine at EVENT_END, which may change the answer), and say
-   what ends the next */
+/* run the current event's end (EVENT_END, which may change the answer) and set the next one */
 static void volt_event_end(Mm1Transition *t, uint16_t next)
 {
     ovl_run_end(EVENT_END, t);
@@ -184,8 +174,7 @@ static void volt_spark_spouts(Mm1Obj *o, uint16_t x, int16_t vx, uint16_t y)
     o->spout_y = y;
 }
 
-/* a swinger at x, y facing face: its speeds vx, vy swing by sx, sy a frame; destroyed, it comes
-   back `back` across */
+/* a swinger: speeds vx, vy swing by sx, sy a frame; when destroyed it returns `back` across */
 static void volt_swinger_comes(Mm1Obj *o, uint8_t face, uint16_t x, uint16_t y, int16_t vx, int16_t vy,
                                int16_t sx, int16_t sy, int16_t back)
 {
@@ -418,10 +407,9 @@ static void volt_low_dropper(Mm1Transition *t, int k, uint16_t x)
 static void volt_dropper_e_comes(Mm1Transition *t, const OvlCamera *cam) { (void)cam; volt_low_dropper(t, 0, 0xC10); }
 static void volt_dropper_f_comes(Mm1Transition *t, const OvlCamera *cam) { (void)cam; volt_low_dropper(t, 1, 0x9B0); }
 
-/* the end of the lower swingers' event: they and two droppers go, two map tiles are put back,
-   the block gets its energy back. The original puts the tiles through ds:si = the map with al,
-   ah (which the event that ends it may answer with), and pushes di but pops si: si is left at
-   di */
+/* the end of the lower swingers' event: they and two droppers go, two map tiles are restored,
+   the block gets its energy back. The original writes the tiles with al, ah (which the ending
+   event may answer with), and pushes di but pops si, so si is left at di. */
 static void volt_low_swingers_end(Mm1Transition *t)
 {
     for (Mm1Obj *o = ovl_obj(SWINGERS); o <= ovl_obj(SWINGERS_LAST); o++) o->flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
@@ -484,9 +472,7 @@ static void volt_lower_ends(Mm1Transition *t)
 
 /* ---- the gates ---- */
 
-/* the first step of a gate's event (after the event before has ended): the gate's tiles start
-   at column col, and its sound (the answer as the touch gave it, or as the end left it;
-   play_sound's flags) */
+/* a gate event's first step, after the previous event ended: the gate at column col, a sound */
 static void volt_gate_opens(uint16_t col)
 {
     GATE_ROW = GATE_AT_ROW;
@@ -531,10 +517,8 @@ static void volt_boss_comes(void)
     }
 }
 
-/* event: the boss's gate. Voltman comes in, the gate opens and shuts behind the player
-   (overlay.h: ovl_gate_step); then past it the camera moves (the game waits): right to the next
-   tile boundary from its x until it is at BOSS_ROOM_X, then up 8 a frame while its y is below
-   BOSS_ROOM_Y; then it is over (1) */
+/* event: the boss's gate. Voltman comes in and the gate opens and shuts; then the camera moves
+   right to BOSS_ROOM_X and up 8 a frame to BOSS_ROOM_Y; then it is over (1) */
 static void volt_boss_gate_event(Mm1Transition *t, const OvlCamera *cam)
 {
     if (EVENT_STEP == 0) {
@@ -591,8 +575,7 @@ static void volt_les_player(void)
 
 /* ---- the flier ---- */
 
-/* the flier is placed 140h right of the player at his height (Widescreen "Wide": and the view's
-   extension, so it comes in from beyond the wider view), if it is to keep coming */
+/* place the flier 140h (plus the widescreen extension) right of the player, if it keeps coming */
 static void volt_flier_again(Mm1Obj *o)
 {
     if (!(o->flags & OBJ_AGAIN)) return;
@@ -604,9 +587,8 @@ static void volt_flier_again(Mm1Obj *o)
     ovl_leaves_ax(o->y);                            /* (as the original leaves it) */
 }
 
-/* the flier's frame: it flies left 4 a frame, its height swinging (the speed by vx every other
-   frame, up to 7 either way), and comes again at the right when it is A0h behind the player (the
-   screen's half; Wide: and the view's extension) or destroyed. The buster takes a unit a hit, Sonic and explosions destroy it */
+/* the flier flies left 4 a frame, bobbing (up to 7 either way), and comes again at the right
+   when A0h (plus the widescreen extension) behind the player or destroyed */
 static void volt_flier_moves(Mm1Obj *o)
 {
     ovl_queue(o, o->frame, QUEUE_BACK);
@@ -651,8 +633,7 @@ static void volt_flier_frame(void)
 
 /* ---- the walkers ---- */
 
-/* hits on a tough enemy: explosions take two units, then as ovl_hit_sonic_kills_obj (the
-   buster a unit a hit, Sonic destroys it). 1 if it is beaten */
+/* hits on a tough enemy: explosions 2 units, else as ovl_hit_sonic_kills_obj. 1 if beaten */
 static int volt_tough_beaten(Mm1Obj *o, OvlHit h)
 {
     if (h.hits & HIT_BLAST) {
@@ -665,8 +646,7 @@ static int volt_tough_beaten(Mm1Obj *o, OvlHit h)
     return ovl_hit_sonic_kills_obj(o, h);
 }
 
-/* the walkers: walk at their speed, turning back at walls, humming every 16 frames on screen.
-   Explosions take two units, the buster one a hit, Sonic destroys them */
+/* the walkers: walk, turning at walls, humming every 16 frames on screen */
 static void volt_walkers_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -718,8 +698,7 @@ static void volt_bolts_fly(void)
     }
 }
 
-/* the runner throws its four bolts one after another from its place, their speed across from
-   how far above the player it is */
+/* the runner throws its four bolts, their speed across set by its height above the player */
 static void volt_runner_throws(Mm1Obj *o)
 {
     static const uint8_t wait[4] = { 1, 3, 5, 7 };
@@ -739,10 +718,8 @@ static void volt_runner_throws(Mm1Obj *o)
     }
 }
 
-/* the runner runs right 12 a frame from run_start to run_end, round and round; when the player
-   is just ahead of it and no bolts are out it stops, and throws them. Explosions take two units,
-   the buster one a hit, Sonic destroys it (and its bolts); destroyed, it runs on unseen, and
-   comes back at run_start */
+/* the runner loops right 12 a frame from run_start to run_end and stops to throw its bolts when
+   the player is just ahead. Destroyed, it runs on unseen and comes back at run_start */
 static void volt_runner_moves(Mm1Obj *o)
 {
     int throwing = 0;
@@ -822,9 +799,8 @@ static void volt_swingers_frame(void)
 
 /* ---- the sparks ---- */
 
-/* the sparks. Running ones go to and fro at their speed between spark_left and spark_right;
-   falling ones fall and, landed, start again from their spout. A sound when they turn or start
-   again on screen. They can't be hurt */
+/* the sparks: running ones go between spark_left and spark_right; falling ones restart from
+   their spout when they land. A sound on screen when they turn or restart. Invulnerable */
 static void volt_sparks_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -869,8 +845,7 @@ static void volt_sparks_frame(void)
 
 /* ---- the droppers, the boss, the items ---- */
 
-/* the droppers: fall 8 a frame down to their floor, then walk 4 a frame, turning at walls; one
-   hit destroys them */
+/* the droppers (ovl_droppers) */
 static void volt_droppers_frame(void)
 {
     ovl_droppers(&drops, DROPPERS, DROPPERS_LAST, FR_DROPPER_WALK);
@@ -890,8 +865,7 @@ static void volt_items_frame(void)
     ovl_update_items(ITEMS, ITEMS_DROPPED, ITEMS_LAST, SCREEN_STATE);
 }
 
-/* the enemies' frame, with the screen state and the camera's tile. The boss's, last, says
-   whether it is over */
+/* the enemies' frame; the boss, last, says whether it is over */
 static OvlFrame volt_stage_frame(uint8_t screen, uint16_t col, uint16_t row)
 {
     C8(SCREEN_STATE) = screen;
@@ -947,8 +921,7 @@ static OvlStart volt_again_lower(void)
     return (OvlStart){ 0xD7, 0x3B };
 }
 
-/* after a death past the gate: the event running ends (its flags); the start is column 3Bh,
-   row 2Ch */
+/* after a death past the gate: end the current event; start at column 3Bh, row 2Ch */
 static OvlStart volt_again_at_gate(void)
 {
     Mm1Transition none;
@@ -956,8 +929,8 @@ static OvlStart volt_again_at_gate(void)
     return (OvlStart){ 0x3B, 0x2C };
 }
 
-/* the stage starts afresh: gravity for the items, sparks, hoppers and boss, no tiles coming
-   and going, the first event, and its items placed */
+/* a fresh start: gravity for items, sparks, hoppers and boss, flashing tiles off, the first
+   event and its items */
 static void volt_setup(void)
 {
     static const struct { int k; uint16_t frame, x, y; } placed[] = {
@@ -980,8 +953,7 @@ static void volt_setup(void)
     }
 }
 
-/* where the player starts: afresh, with its items placed; or after a death (RESTART, after or
-   al, al) */
+/* where the player starts: afresh, or after a death (RESTART) */
 static OvlStart volt_start(int afresh)
 {
     if (!afresh) {

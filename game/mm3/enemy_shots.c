@@ -1,11 +1,7 @@
 /* enemy_shots.c - Mega Man 3: what the robots fire (A7BB-ADA7).
- *
- * Plain C (see enemy.h). The spawners put a shot in a slot s after the shooter o (its own
- * followers in the object list) with frames + the shooter's frames and speeds vx, vy (except
- * where said); 1 if the shot went out, 0 if the slot was busy or the player was not where the
- * shooter looks. The enemies call them as the original did, through the forms further down that
- * leave the registers (only those calls reach them: the spawners' wrappers are not run). The
- * movers are the shots' object handlers, run by the object loop (their wrappers are checked). */
+ * The spawners put a shot in slot s after the shooter o; 1 if it went out, 0 if the slot was
+ * busy or the player was not where the shooter looks. Only the enemies' register-leaving forms
+ * further down are reached; the movers are the shots' object handlers. */
 #include "enemy.h"
 
 /* the shots' handlers */

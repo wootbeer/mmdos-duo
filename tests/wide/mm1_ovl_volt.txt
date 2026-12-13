@@ -1,4 +1,4 @@
-# Widescreen "Wide" (docs/ENGINE.md, Phase 5): a copy of tests/mm1_ovl_volt.txt, run with renderer = enhanced,
+# Widescreen "Wide" (docs/ENGINE.md): a copy of tests/mm1_ovl_volt.txt, run with renderer = enhanced,
 # widescreen = 2 and --pokes (tools/wide.py). Play differs from the original's, so its traces are its own.
 # Voltman's stage (VOLT.BIN) through its events (overlay tests). The setup screen with the N, D
 # cheat (invincible), the intro taken as beaten (bosses_beaten 1213h = 40h), Voltman picked,

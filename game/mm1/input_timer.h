@@ -14,8 +14,8 @@
 #define joy_center_x    V8(0x114A)      /* joystick counts with the stick centred */
 #define joy_center_y    V8(0x114B)
 
-/* input_bits: each button sets a pair, the low bit while held and the high bit as
-   "pressed" for the game to clear when it has acted on it (as in Mega Man 3) */
+/* input_bits: each button sets a pair, the low bit while held and the high bit as "pressed",
+   which the game clears when it acts on it (as in Mega Man 3) */
 #define INPUT_RIGHT     0x01
 #define INPUT_LEFT      0x02
 #define INPUT_DOWN      0x04

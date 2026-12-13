@@ -1,8 +1,5 @@
-/* machine.h - the state of the machine the games run on, inside the engine: everything a snapshot
- * holds (engine/image.c), in one struct so a snapshot is one copy. Each part is kept by its module:
- * the memory and DOS's blocks by engine/image.c, the timer, interrupt controller and keyboard
- * queue by engine/clock.c, the video card by engine/display, BIOS and DOS by engine/dos.c. Not a
- * public header: the platform and the games use the modules' own. */
+/* machine.h - the emulated machine's state in one struct, so a snapshot is one copy. Each module
+ * keeps its own part. Private to the engine. */
 #ifndef ENG_MACHINE_H
 #define ENG_MACHINE_H
 #include <stdint.h>

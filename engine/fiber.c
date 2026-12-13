@@ -1,6 +1,5 @@
-/* fiber.c - the game's own stack (fiber.h): Windows fibers, or a second thread with a strict
- * hand-off. One stack serves every game run: a run (fn) ends by returning, and the stack waits
- * for the next. */
+/* fiber.c - the game's own stack (fiber.h). One stack serves every game run: a run ends by
+ * returning, and the stack waits for the next. */
 #include "fiber.h"
 #include <stddef.h>
 

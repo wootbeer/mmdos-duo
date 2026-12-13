@@ -1,8 +1,5 @@
-/* cpu.c - 8086 interpreter (with the 80186 additions) for the test rig.
- * Only what real-mode DOS games need: no protected mode, no FPU. Opcode 0F nn calls back
- * into C (the engine's BIOS and DOS, engine/dos.c). The registers, the memory bus, the ports
- * and the time are the engine's (engine/cpu.h, engine/clock.h): the rig hands this to the
- * engine as eng_interpreter; the client has none (it runs no original code). */
+/* cpu.c - the test rig's 8086 interpreter (with the 80186 additions), handed to the engine as
+ * eng_interpreter. Real mode only, no FPU. Opcode 0F nn calls the engine's BIOS and DOS (dos.c). */
 #include "../engine/cpu.h"
 #include "../engine/clock.h"
 #include <stdio.h>

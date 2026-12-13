@@ -1,8 +1,5 @@
-/* display.h - the video cards the games draw on (engine/display/display.c): device models of the
- * EGA (mode 0Dh: four planes, latches, sequencer, graphics controller, CRTC, attribute
- * controller), CGA (modes 4 and 5, interleaved banks at B800), the Tandy's mode 9 and the text
- * mode, with the video BIOS (int 10h). This is the Original picture, exact by construction; the
- * Enhanced one is rebuilt from the scene (engine/scene.h). */
+/* display.h - the video cards the games draw on (display.c): EGA mode 0Dh, CGA modes 4 and 5,
+ * Tandy mode 9 and text mode, with the video BIOS (int 10h). This makes the Original picture. */
 #ifndef ENG_DISPLAY_H
 #define ENG_DISPLAY_H
 #include <stdint.h>

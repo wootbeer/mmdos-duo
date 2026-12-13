@@ -1,8 +1,6 @@
 /* stage_play.h - Mega Man (MM1): names for the second half of the code segment (0FFA:3274 to the
- * end): stage loading, the sprite queue, tile collision, the player, the weapons, death, the
- * boss-defeated sequence and the setup screen text. Names are ours, addresses the original's.
- * Variables in the code segment are V8/V16; those in the data segment (0000) are DATA8/DATA16.
- * The game's data as C types (objects, frames, the sprite queue, the map, the camera): object.h. */
+ * end): stage loading, sprite queue, tile collision, player, weapons, death, boss defeat and
+ * setup text. Names are ours, addresses the original's. Data types are in object.h. */
 #ifndef MM1_STAGE_PLAY_H
 #define MM1_STAGE_PLAY_H
 #include "object.h"
@@ -11,11 +9,9 @@
 #include "../shared/sprites.h"
 #include "../shared/screen.h"
 
-/* memory through ds and es, and in the data segment, as lvalues */
+/* memory through ds, and in the data segment, as lvalues */
 #define D8(o)       (cpu.memory[LIN(ds, (uint16_t)(o))])
 #define D16(o)      (*(u16a *)&cpu.memory[LIN(ds, (uint16_t)(o))])
-#define E8(o)       (cpu.memory[LIN(es, (uint16_t)(o))])
-#define E16(o)      (*(u16a *)&cpu.memory[LIN(es, (uint16_t)(o))])
 #define DATA8(o)    (cpu.memory[LIN(SEG_DATA0, (uint16_t)(o))])
 #define DATA16(o)   (*(u16a *)&cpu.memory[LIN(SEG_DATA0, (uint16_t)(o))])
 
@@ -73,9 +69,7 @@
 #define prev_x          V16(0x0B2D)     /* the player's position before this frame's move */
 #define prev_y          V16(0x0B2F)
 
-/* sprite queue (in the code segment, Mm1SpriteQueue): two lists of 20-byte entries and one single slot */
-#define sprq_a_end      (mm1_sprq()->back_end)  /* list from SPRQ_A */
-#define sprq_b_end      (mm1_sprq()->front_end) /* list from SPRQ_B */
+/* sprite queue (Mm1SpriteQueue) */
 #define sprq_one_used   (mm1_sprq()->one_used)  /* the slot at SPRQ_ONE */
 
 /* the stage overlay's entry points (far, segment 2FB0 after each) */
@@ -85,8 +79,7 @@
 #define STAGE_SCROLL    0x13AE          /* screen transitions */
 #define STAGE_ENEMIES   0x13B2          /* runs the enemies and the boss; cf when the boss is beaten */
 
-/* objects (Mm1Obj, object.h): the register-era names of their fields' offsets, for the
-   overlays and the screens not converted yet */
+/* Mm1Obj field offsets, for code that addresses objects by offset */
 enum {
     O_X = 0x00, O_Y = 0x02, O_FRAME = 0x04, O_ENERGY = 0x06, O_PHYS = 0x08, O_FLAGS = 0x09,
     O_TIMER = 0x12, O_ANIM = 0x13, O_COUNT = 0x14, O_FACE = 0x15, O_STATE = 0x16, O_VX = 0x18, O_VY = 0x1A,
@@ -108,8 +101,8 @@ enum { F_LEFT = 0, F_RIGHT = 2, F_TOP = 4, F_BOTTOM = 6 };
 enum { SND_SHOT = 1, SND_LAND = 2, SND_HIT_ENEMY = 3, SND_HURT = 4, SND_ITEM = 5, SND_PAUSE = 6,
        SND_DEATH = 7, SND_EXPLODE = 9, SND_CURSOR = 10, SND_CHOSEN = 11, SND_WRONG = 12 };
 
-/* the player's frames (Mm1Frame, code segment); the firing frames follow those up to
-   FR_STAND_LAST and FR_LADDER_TOP, and each of the others has its own right after it */
+/* the player's frames (code segment). Firing frames follow FR_STAND_LAST and FR_LADDER_TOP;
+   each other frame has its firing frame right after it */
 enum {
     FR_STAND = 0x077D, FR_BLINK = 0x078F, FR_STAND_LAST = 0x07A1, FR_STAND_FIRE = 0x07B3,
     FR_CLIMB = 0x07C5, FR_CLIMB2 = 0x07D7, FR_LADDER_TOP = 0x07E9, FR_CLIMB_FIRE = 0x07FB,
@@ -169,15 +162,13 @@ uint16_t mm1_move_x_bx(const Mm1Move *m);
 uint8_t mm1_move_y_ah(const Mm1Move *m, uint8_t was);
 uint16_t mm1_move_y_bx(const Mm1Move *m);
 
-/* sprite_queue.c: how queueing a sprite went (the shared queue's, game/shared/sprites.h; MM1's
-   queue has no clip, so never SQ_CLIPPED) */
+/* sprite_queue.c: how queueing a sprite went (game/shared/sprites.h; never SQ_CLIPPED) */
 enum { QS_FULL = SQ_FULL, QS_RIGHT = SQ_RIGHT, QS_LEFT = SQ_LEFT, QS_BELOW = SQ_BELOW, QS_ABOVE = SQ_ABOVE,
        QS_QUEUED = SQ_QUEUED };    /* the list is full, it is off the screen that way, queued */
 typedef ShQueued Mm1Queued;
 void mm1_sprites_draw(void);
 Mm1Queued mm1_sprite_queue(uint16_t seg, const Mm1Obj *o, uint16_t frame, uint8_t mode);
-/* Widescreen "Wide": the view's extension each side for the tests of its edges, 0 the original
-   range (wide.c, game/shared/view.h) */
+/* widescreen: how far the view's edge tests extend, 0 for the original (wide.c) */
 int mm1_view_extra(void);
 #if GAME_LIFT
 void mm1_queue_regs(const Mm1Queued *r);
@@ -241,19 +232,16 @@ uint8_t mm1_collide_ah(const Mm1Touch *t);  /* what it leaves in ah and bx */
 uint16_t mm1_collide_bx(const Mm1Touch *t);
 Mm1Touch mm1_explosion_frame(void);
 
-/* the stage overlay's entries (STAGE_*), as the game calls them (overlay_common.c: the overlay
-   is register code, and these give it its registers and take its results) */
+/* the stage overlay's entries (STAGE_*), as the game calls them (overlay_common.c) */
 void mm1_stage_start(int afresh, uint16_t *col, uint16_t *row);     /* where the player starts */
-/* can the game's weapon break the block shot s hit (map index i at col, row; above: the row
-   above was looked at)? 1 if so */
+/* 1 if the weapon can break the block shot s hit (map index i at col, row) */
 int mm1_stage_can_break(const Mm1Obj *s, uint16_t col, uint16_t row, uint16_t i, uint8_t above);
-/* the overlay's doors and items at the player (door: a door tile he touched): what to do next
-   (SCREEN_*, or TOUCH_BLOWS_UP: the thing at the far pointer seg:off blows up), and the
-   transition to run */
+/* the overlay's doors and items at the player (door: the door tile touched). Returns the next
+   state (SCREEN_*, or TOUCH_BLOWS_UP: the thing at seg:off blows up) and the transition */
 typedef struct { uint8_t state; uint16_t transition, seg, off; } Mm1Touched;
 Mm1Touched mm1_stage_touch(uint8_t state, uint16_t door);
-/* a step of the screen transition: the screen state (SCREEN_*), the scroll (with
-   SCREEN_MOVES_PLAYER the player's move too) and a tile to draw (0: none) at map col, row */
+/* a step of a screen transition: the state (SCREEN_*), the scroll (also the player's move with
+   SCREEN_MOVES_PLAYER) and a tile to draw at col, row (0: none) */
 typedef struct { uint8_t state, tile; uint16_t right, down, col, row; } Mm1Transition;
 Mm1Transition mm1_stage_scroll(void);
 /* the enemies and the boss at the camera: 1 if the boss is beaten, at *x, *y */

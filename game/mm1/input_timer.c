@@ -1,14 +1,7 @@
-/* input_timer.c - Mega Man: keyboard, joystick, timer and PC speaker.
- * The keyboard and timer handlers are nearly those of Mega Man 3 (game/mm3/system.c): their work
- * on the keys and the speaker is shared (game/shared/keyboard.c, sound.c), the handlers keep their
- * own registers. The joystick is read differently, with one fixed 255-round loop.
- *
- * Plain C (docs/CONVERTING.md): the routines the screens call are plain functions (mm1_*) with
- * a wrapper each for register code (the main loop and the screens reach them by address). The
- * two interrupt handlers are reached through the interrupt vectors and stay exact routines.
- * DOS's vectors, the handlers, the ports: the machine's interface (GAME_MACHINE), registers in
- * both builds. The wrappers are the rig's (GAME_LIFT); the client calls the mm1_* functions. */
-#define GAME_MACHINE                    /* the machine's interface: registers in both builds */
+/* input_timer.c - Mega Man (MM1): keyboard, joystick, timer and PC speaker. The key and speaker
+ * work is shared with Mega Man 3 (game/shared/keyboard.c, sound.c). The joystick is read with
+ * one fixed 255-round loop. Machine interface: register code in both builds. */
+#define GAME_MACHINE
 #include "input_timer.h"
 #include "../shared/keyboard.h"
 
@@ -32,7 +25,7 @@ static void dos_vector_set(uint8_t n, uint16_t seg, uint16_t off)
 
 /* ---- the keyboard ---- */
 
-/* the keys (game/shared/keyboard.c): the same as Mega Man 3's, with the variables here */
+/* the keys (game/shared/keyboard.c) */
 static const ShKeys mm1_keys = { .input_loc = 0x1204, .scancode_loc = 0x1205, .slowdown_loc = 0x1206 };   /* input_bits, last_scancode, slowdown */
 
 // @lift 1668 iret entry
@@ -87,15 +80,13 @@ void keyboard_restore(void)
 
 /* ---- the joystick ---- */
 
-/* time the joystick one-shots: 255 rounds, each adding 1 to x while the x one-shot is still
-   running and 1 to y while y is (once one ends it is not counted again). The loop is timed by
-   the CPU, so the original's instructions are spent around each read of the port */
+/* Time the joystick one-shots: 255 rounds, counting x and y while each one-shot runs. The loop
+   is timed by the CPU, so the original's instructions are spent around each port read. */
 static Mm1Joy joystick_count(void)
 {
-    /* what goes to the port, and the first "read": al, the code segment's paragraph's low byte
-       (0FAh here). Its bit 0 is x's: clear, x is never counted, and the original's joystick
-       worked only where DOS loaded the game at a paragraph with both low bits set. The client
-       takes it as such a load (the rig keeps the original's, which its checks compare) */
+    /* Original bug: the first "read" is al, the low byte of the code segment (0FAh here). With
+       bit 0 clear, x is never counted, so the joystick only worked when DOS loaded the game at
+       a paragraph with both low bits set. The client acts as if it did; the rig keeps 0FAh. */
 #if GAME_LIFT
     uint8_t port = (uint8_t)game_dseg;
 #else
@@ -136,8 +127,7 @@ static int joystick_button(uint8_t port, uint8_t button, uint8_t pair)
     return 1;
 }
 
-/* the stick to input_bits (32 counts either side of the centre are dead), the buttons as keys.
-   (The time: the original's instructions, counted, here and in joystick_count) */
+/* the stick to input_bits (dead zone of 32 counts either side), the buttons as keys */
 Mm1Joy mm1_joystick_read(void)
 {
     Mm1Joy j = joystick_count();
@@ -171,7 +161,6 @@ void joystick_poll(void)
 }
 #endif /* GAME_LIFT */
 
-/* the stick is centred now: remember its counts */
 Mm1Joy mm1_joystick_center(void)
 {
     Mm1Joy j = joystick_count();
@@ -194,7 +183,7 @@ void joystick_center(void)
 
 /* ---- the timer and the speaker ---- */
 
-/* MM1's sound effects (game/shared/sound.c): started with interrupts on, no count of ticks */
+/* MM1's sound effects (game/shared/sound.c) */
 const ShSound mm1_sound = {
     .lists_loc = SOUND_LISTS, .last = SOUND_LAST, .on_loc = SOUND_ON, .ptr_loc = SOUND_PTR, .tick_div_loc = TICK_DIV,
 };

@@ -1,12 +1,7 @@
-/* tiles.h - moving through the stage map, the part both games do the same way (tiles.c): the map
- * index of a pixel, scanning a column or a row of tiles, friction, conveyors and gravity.
- *
- * Both maps are a byte a 16x16 tile, row after row, with a word table of where each row starts
- * and four tables by tile number. The games name and use the tables' bits differently (MM1's
- * flags/damage/attr, MM3's solid/harm/kind), so what the shared code reads is given by a
- * ShTileRules per game: where the tables are, which bit the scans remember, the friction table,
- * the speed limits (MM1 fixed at 8 and 15, MM3 variables the player's state changes) and the
- * conveyor's push (MM1 an eighth of bits 4-6, MM3 a sixteenth). */
+/* tiles.h - stage map movement both games share (tiles.c): map index of a pixel, tile scans,
+ * friction, conveyors and gravity. Maps are a byte per 16x16 tile. The games use the tile tables'
+ * bits differently (MM1 flags/damage/attr, MM3 solid/harm/kind), so ShTileRules says what to read.
+ * Speed limits: MM1 fixed at 8 and 15, MM3 variables. */
 #ifndef SHARED_TILES_H
 #define SHARED_TILES_H
 #include "shared.h"
@@ -44,11 +39,11 @@ static inline uint8_t sh_cell(const ShTileRules *r, uint16_t i) { return sh_byte
 ShScan sh_scan_down(const ShTileRules *r, uint16_t x, uint16_t top, uint16_t bottom);
 /* the tiles along the row of y, from the column of left to that of right */
 ShScan sh_scan_across(const ShTileRules *r, uint16_t y, uint16_t left, uint16_t right);
-/* friction on an x speed (*speed: the object's, updated) over ground of this kind; 1 if it
-   pushed with a move; *slowed = 1 if friction slowed it (slowed may be NULL) */
+/* applies friction to *speed over ground of this kind. Returns 1 if a move pushed; sets *slowed
+   (may be NULL) if friction slowed it */
 int sh_friction(const ShTileRules *r, int16_t *speed, uint8_t kind, uint8_t *slowed);
-/* a conveyor under it (kind) pushes this frame's move_dx */
+/* a conveyor (kind) pushes this frame's move_dx */
 void sh_conveyor(const ShTileRules *r, uint8_t kind);
-/* gravity on a y speed: the new speed (move_dy gets it too) */
+/* returns the new y speed after gravity (also stored in move_dy) */
 int16_t sh_gravity(const ShTileRules *r, int16_t vy, int8_t pull);
 #endif

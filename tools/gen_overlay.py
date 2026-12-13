@@ -14,18 +14,15 @@ at paragraph 2FB0 and calls far (see game/mm1/stage_files.c, load_stage). Their 
         objects, variables and tables
   ....  code to the end of the file
 
-Like tools/gen_asm.py (whose Gen class does the tracing and the text), the output is
-assembled and compared with the original, and anything NASM would encode differently is
-written as bytes. Code reached only through routine pointers kept in variables (the
-overlays run their stage events as little state machines: call word [cs:var] and
-mov word [cs:var], routine) or through tables (mov bx, [cs:si+table] ... jmp bx) is found
-by looking at how those variables and tables are used.
+Uses tools/gen_asm.py's Gen and checks the output the same way. The overlays run their stage
+events as small state machines (call word [cs:var], jmp bx through tables), so code reached only
+through such variables and tables is found from how they are used.
 """
 import hashlib, os, re, struct, sys, tempfile
 from types import SimpleNamespace
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import games
-from gen_asm import Gen, PREFIX, decode, assemble
+from gen_asm import Gen, PREFIX, assemble
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

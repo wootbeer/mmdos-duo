@@ -1,11 +1,6 @@
-/* video_cga_p1.c - the first routines of Mega Man 3's CGA driver (75C5-7889; its init is at
- * 7EFA, cga_setup.c). 320x200 in 4 colours, four pixels a byte. Pages are 336x224 buffers in
- * main memory (84 bytes a row), each with its background copy 4980h bytes further in the same
- * segment. The setup screen's Tandy choice uses this driver too.
- *
- * Plain C: a function per operation (mm3_video_cga, video_cga_p2.c), each followed by the
- * routine for register code. All are reached through the game's table, so the wrappers are
- * exact. */
+/* video_cga_p1.c - the first routines of Mega Man 3's CGA driver (75C5-7889; init at 7EFA,
+ * cga_setup.c). 320x200 in 4 colours. Pages are 336x224 buffers in main memory (84 bytes a row)
+ * with their background copy 4980h further. The setup screen's Tandy choice uses this driver. */
 #include "video.h"
 #include "../shared/cga.h"
 #include "../shared/vtap.h"

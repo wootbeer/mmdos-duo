@@ -1,5 +1,4 @@
-/* tandy.c - what MM1's Tandy driver (vdrv_tandy.c) and MM3's (video_tandy.c) do the same way
- * (tandy.h). */
+/* tandy.c - Tandy driver code shared by MM1 (vdrv_tandy.c) and MM3 (video_tandy.c). */
 #include "tandy.h"
 #include "screen.h"
 
@@ -38,7 +37,7 @@ void sh_tandy_view(const ShTandy *g, uint16_t seg, uint16_t map, ShTileFn *tile)
         for (int c = 0; c < VIEW_COLS; c++) tile(sh_byte(g->map, (uint16_t)(map + c)), seg, (uint16_t)(at + 8 * c));
 }
 
-/* (timed: the original's instructions, counted on each path; the copies are rep movsb) */
+/* time (if timed): the original's instructions on each path; the copies are rep movsb */
 void sh_tandy_scroll(const ShTandy *g, int16_t right, int16_t down, ShTileFn *tile)
 {
     ShScreen *s = sh_tandy_screen(g);

@@ -1,7 +1,5 @@
-/* clock.c - the virtual clock (clock.h): time, the timer (PIT) and interrupt controller (PIC), the
- * speaker's gate, the retrace, and the service that runs between two of the original's
- * instructions (the timer tick, a key, the interrupt, the display frame's end). Ported from the
- * test rig's PC line for line: the pacing is the reference's. */
+/* clock.c - the virtual clock: time, the timer (PIT), the interrupt controller (PIC), the speaker
+ * gate and the retrace. The pacing matches the reference's. */
 #include "clock.h"
 #include "machine.h"
 #include <string.h>
@@ -91,7 +89,7 @@ uint8_t eng_speaker_in(void) { return M.port61; }
 void eng_speaker_out(uint8_t v) { M.port61 = v; speaker_changed(); }
 
 /* ---------------- the retrace ---------------- */
-/* vertical retrace: 60 Hz frames, retrace in the last 1.3 ms */
+/* 60 Hz frames, the vertical retrace in the last 1.3 ms */
 #define FRAME_US (1e6 / 60.0)
 #define RETRACE_US 1300.0
 
@@ -100,17 +98,15 @@ static int in_retrace(void) { double t = now_us(); double f = t - (uint64_t)(t /
 uint8_t eng_retrace_status(void)
 {
     double t = now_us(), f = t - (uint64_t)(t / FRAME_US) * FRAME_US;
-    int line = (int)(f / FRAME_US * 262);
     int disp = ((int)(f * 10) % 635) > 510;     /* rough horizontal blanking */
-    return (in_retrace() ? 8 : 0) | (in_retrace() || disp ? 1 : 0) | (line & 0);
+    return (in_retrace() ? 8 : 0) | (in_retrace() || disp ? 1 : 0);
 }
 
 /* ---------------- running ---------------- */
 static double picture_due;
 static int picture_armed;
 
-/* power on: the clock starts again at 0, so a second game run in the same process paces like
-   the first (left running, every instruction was past the frame's end: a frame per instruction) */
+/* power on. The clock restarts at 0 so a second game in the same process paces like the first. */
 void eng_clock_reset(void)
 {
     eng_icount = 0;
@@ -121,10 +117,8 @@ void eng_clock_reset(void)
     M.pit0_next = pit_period_us(0);
 }
 
-/* the picture: a stop at the end of the retrace, once asked for (eng_clock_picture_arm). The
-   EGA takes the start address at the retrace's start and the pixel panning as it is set, so
-   the games set the panning in the retrace (MM1 at its start): the picture is the one of the
-   retrace's end. Only a stop: nothing of the machine changes */
+/* The picture is taken at the end of the retrace, once armed (eng_clock_picture_arm): the games
+   set the EGA panning during the retrace. It only stops the run; the machine is unchanged. */
 static void (*on_picture)(void);
 void eng_clock_on_picture(void (*fn)(void)) { on_picture = fn; }
 void eng_clock_picture_arm(void)
@@ -141,7 +135,7 @@ void eng_clock_service(void)
         M.port60 = M.kq[0]; memmove(M.kq, M.kq + 1, --M.kq_n); irq(1);
     }
     check_irqs();
-    /* a frame ends: the host shows it and gives the next frame's input, wherever the game is */
+    /* a display frame ends: the host shows it and gives the next input */
     if (t >= M.next_frame_us) {
         M.next_frame_us += FRAME_US;
         M.frame_no++;
@@ -156,17 +150,6 @@ void eng_clock_service(void)
 int (*eng_clock_step_hook)(void);
 void (*eng_clock_probe)(void);
 
-void eng_clock_run_us(double us)
-{
-    double end = now_us() + us;
-    while (now_us() < end && !M.exited) {
-        if (cpu.halted) { eng_icount += 8; eng_clock_service(); continue; }
-        if (eng_clock_step_hook && eng_clock_step_hook()) { eng_clock_service(); continue; }
-        eng_step();
-        eng_clock_service();
-    }
-}
-
 int eng_clock_run_frame(void)
 {
     uint64_t f0 = M.frame_no;
@@ -180,8 +163,7 @@ int eng_clock_run_frame(void)
     return !M.exited;
 }
 
-/* the clock's state in a line (the client's --timing): display frames, instructions, timer
-   interrupts taken, the timer's divisor and its mask */
+/* the clock's state in one line (--timing) */
 void eng_clock_report(char *out, int n)
 {
     snprintf(out, n, "frame %llu icount %llu irqs %llu pit0 %u mask %02X",

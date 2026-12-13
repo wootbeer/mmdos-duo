@@ -1,5 +1,5 @@
-/* machine.c - the BIOS and DOS calls the games' plain code makes (machine.h): register code by
- * nature (GAME_MACHINE), the same instructions as the original's */
+/* machine.c - BIOS and DOS calls for the games' plain code (machine.h). Register code
+ * (GAME_MACHINE) that does what the original does. */
 #define GAME_MACHINE
 #include "../x86.h"
 #include "machine.h"

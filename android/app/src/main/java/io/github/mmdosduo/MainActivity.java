@@ -12,21 +12,13 @@ import android.view.ViewGroup;
 
 import org.libsdl.app.SDLActivity;
 
-/* SDL runs platform/main.c's main() in libmain.so.
- *
- * LauncherActivity (the app's start) has the game data and starts us with the game to play
- * (EXTRA_GAME: "mm1" or "mm3", main.c's argument for starting it at once). "Game data..." on the
- * game list opens the launcher again (pickGameFolder, called from C); when we come back, main.c
- * looks for the games again (nativeGameFolderStatus) and starts the one Play was pressed for
- * (nativeRequestGame).
- *
- * The touch controls (TouchControlsView, platform/android_touch.c) lie over SDL's surface. Touch
- * controls on Auto: they start hidden when a gamepad is connected (a handheld's built-in one
- * included), go when one is used and come back when the screen is touched. Gamepads themselves
- * are SDL's (main.c): Select/Back opens the settings. */
+/* The game: SDL runs platform/main.c's main() from libmain.so. LauncherActivity starts it with
+ * the game to play (EXTRA_GAME). "Game data..." on the game list reopens the launcher
+ * (pickGameFolder, called from C). TouchControlsView lies over SDL's surface; a gamepad in use
+ * hides it when Touch controls is on Auto. */
 public class MainActivity extends SDLActivity implements InputManager.InputDeviceListener {
     static final String EXTRA_GAME = "game";
-    /* the game runs (this activity is there): the launcher brings it back rather than starting it */
+    /* the game runs: the launcher brings it back rather than starting it again */
     static volatile boolean running;
 
     private TouchControlsView touch;
@@ -37,14 +29,13 @@ public class MainActivity extends SDLActivity implements InputManager.InputDevic
         return new String[] { "SDL2", "main" };
     }
 
-    /* the game to start at once, from the launcher */
     @Override
     protected String[] getArguments() {
         String game = getIntent() != null ? getIntent().getStringExtra(EXTRA_GAME) : null;
         return game != null ? new String[] { game } : new String[0];
     }
 
-    public static native void nativeGameFolderStatus(int busy, String message);
+    public static native void nativeGameFolderStatus(String message);
     public static native void nativeRequestGame(String game);
 
     @Override
@@ -85,16 +76,21 @@ public class MainActivity extends SDLActivity implements InputManager.InputDevic
         });
     }
 
+    /* back from the launcher: main.c looks for the games again */
+    private void launcherClosed() {
+        launcherOpen = false;
+        String status = LauncherActivity.lastStatus;
+        LauncherActivity.lastStatus = null;
+        nativeGameFolderStatus(status != null ? status : "");
+    }
+
     /* Play in the launcher while we run */
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         String game = intent.getStringExtra(EXTRA_GAME);
         if (game != null && !mBrokenLibraries) {
-            launcherOpen = false;
-            String status = LauncherActivity.lastStatus;
-            LauncherActivity.lastStatus = null;
-            nativeGameFolderStatus(0, status != null ? status : "");
+            launcherClosed();
             nativeRequestGame(game);
         }
     }
@@ -102,16 +98,10 @@ public class MainActivity extends SDLActivity implements InputManager.InputDevic
     @Override
     protected void onResume() {
         super.onResume();
-        if (launcherOpen && !mBrokenLibraries) {    /* back from the launcher (Back there): look again */
-            launcherOpen = false;
-            String status = LauncherActivity.lastStatus;
-            LauncherActivity.lastStatus = null;
-            nativeGameFolderStatus(0, status != null ? status : "");
-        }
+        if (launcherOpen && !mBrokenLibraries) launcherClosed();     /* Back in the launcher */
     }
 
-    // SDL hides the system bars when its window goes full screen; again whenever we get focus back,
-    // and on the overlay too (the window takes the flags of all its views together).
+    // Hide the system bars again on focus, on the overlay too (the window combines its views' flags).
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);

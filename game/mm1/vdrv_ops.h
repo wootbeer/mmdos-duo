@@ -1,5 +1,5 @@
-/* vdrv_ops.h - Mega Man (MM1): a video driver's operations as plain C (vdrv.h has the rest of
- * the drivers), for the game's calls through the table (DRV, mm1.h) */
+/* vdrv_ops.h - Mega Man (MM1): a video driver's operations as plain C, called through DRV (mm1.h).
+ * vdrv.h has the rest of the driver interface. */
 #ifndef MM1_VDRV_OPS_H
 #define MM1_VDRV_OPS_H
 #include "object.h"

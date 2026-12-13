@@ -1,12 +1,7 @@
 /* player_move.c - Mega Man 3: sound effects, the map under an object, and the player's
  * movement: running, ice and conveyors, gravity, ladders, sliding, getting hurt, scrolling.
- *
- * Plain C (docs/CONVERTING.md): the work of each routine is a function with parameters and a
- * result, and these call each other directly. The @lift function after each one is the routine
- * for register code: it takes the original's registers, calls the plain function and leaves the
- * registers and flags the original leaves. The ones register code reaches (call_asm, the video
- * drivers) are checked by the verifier and exact; the others only this file calls, so they are
- * never run, and they keep to what their comment says. */
+ * Each @lift function wraps the plain one for register code. Only those register code reaches
+ * are checked; the others are never run. */
 #include "player.h"
 
 /* ---- sound ---- */
@@ -43,10 +38,8 @@ void sound_play(void)
 
 #define FRICTION_TABLE  0x109D          /* the friction of a kind of tile (kind bits 4-6), 8 words */
 
-/* what moving through the map is in MM3 (the shared code, game/shared/tiles.c): the map and its
-   tables in their own segment, the rest in the data segment; the restart tiles remembered; the
-   speed limits are variables (the player's state narrows them); a conveyor pushes a sixteenth
-   of its speed bits */
+/* MM3's map for the shared movement code (game/shared/tiles.c): the map in its own segment,
+   restart tiles remembered, speed limits in variables, a conveyor pushes 1/16 of its speed bits */
 static const ShTileRules mm3_tile_rules = {
     .cells_loc = { MAP_PARA, offsetof(Mm3Map, cell) },
     .solid_loc = { MAP_PARA, offsetof(Mm3Map, solid) },
@@ -124,10 +117,9 @@ void scan_row(void)
 static void clamp_flags(int16_t v, int16_t lo, int16_t hi) { flags_cmp16((uint16_t)(v < lo ? lo : v), (uint16_t)hi); }
 #endif
 
-/* the object's x speed carries on from frame to frame. This frame's move (move_dx) adds to it,
-   within the limits. Without one, or against it, it falls toward 0 by the friction of the tile
-   kind under it (one more against a move), but not on a conveyor. o->vx gets the new speed,
-   and move_dx too where it changes. Returns 1 if it pushed against a move */
+/* the x speed: this frame's move (move_dx) adds to it within the limits. Without a move, or
+   against it, friction of the tile under it slows it (not on a conveyor). Sets o->vx, and
+   move_dx where it changes. Returns 1 if it pushed against a move */
 static int obj_friction(Mm3Obj *o, uint8_t kind)
 {
     int16_t v = o->vx;
@@ -253,9 +245,8 @@ void gravity(void)
 }
 #endif /* GAME_LIFT */
 
-/* move the object up or down by step (across is its move across, for the box): gravity (by pull) and
-   moving platforms first, as its phys bits say, not on a ladder. Then land on a floor (and
-   ladder tops) or bump the head on a ceiling, and its state says so */
+/* move the object up or down by step (across: its move across, for the box): gravity (by pull)
+   and platforms first, as its phys bits say, not on a ladder; then land or bump the head */
 Mm3Move obj_move_y(Mm3Obj *o, int16_t across, int16_t step, int8_t pull)
 {
     Mm3Move r = { 0 };

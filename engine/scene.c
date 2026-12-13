@@ -1,18 +1,13 @@
-/* scene.c - the scene the games' drivers report (vtap.h), and the Enhanced picture rebuilt from
- * it (scene.h).
+/* scene.c - the scene the games' drivers report (vtap.h), and the Enhanced picture rebuilt from it.
  *
- * Each page is a grid of tiles (the tile last drawn in each cell, and the tile whose mask the
- * page's mask copy holds there), with the sprites, bars and late tiles drawn on it since, in
- * order. A page copy a tile over (the scroll) moves the grid; cells the copy cannot describe
- * (the wrapped edge, a page that had sprites on it) become unknown until a tile is drawn there.
- * Anything drawn that the scene cannot describe makes the page's cells unknown. When a page is
- * shown its state is kept as the frame on the screen; the picture is rebuilt from that, and is
- * refused while any cell it needs is unknown or the shown page was drawn on after it was shown.
+ * Each page is a grid of tiles (and of mask tiles), with the sprites, bars and late tiles drawn on
+ * it since, in order. A page copy moves the grid; cells it cannot describe become unknown until a
+ * tile is drawn there, as does anything drawn that the scene cannot describe. A shown page is kept
+ * as the frame on the screen; the picture is refused while a cell it needs is unknown.
  *
- * At 1:1 the picture is the Original path's (the self-check, eng_scene_check); the view options
- * (EngSceneView) draw the same scene with the camera and sprites at whole pixels, the map past
- * the page at the sides (from the game's map, EngVideoOps), and the sprites the queue left out
- * there (VT_CULLED). */
+ * At 1:1 the picture equals the Original one (eng_scene_check). The view options draw the same
+ * scene with smooth scrolling, the map past the page at the sides (EngVideoOps) and the sprites
+ * the game culled there (VT_CULLED). */
 #include "osfile.h"
 #include "scene.h"
 #include "upscale.h"
@@ -134,7 +129,7 @@ static Spr *spr_find(uint32_t key, int make)
     return NULL;
 }
 
-static int hold;                        /* VT_HOLD: a screen over a stage that waits (not in S: save states keep their size) */
+static int hold;                        /* VT_HOLD; kept out of S so save states keep their size */
 
 int eng_scene_holding(void) { return hold; }
 int eng_scene_lines(void) { return S.lines > 0 && S.lines <= SC_H ? S.lines : SC_H; }
@@ -152,8 +147,8 @@ void eng_scene_reset(const EngVideoOps *ops)
 }
 
 /* ---------------- save states ----------------
-   The scene struct as it is, its pointers left out (the video ops are the game's, the scaled
-   images are made again), then each sprite image: its slot and pixels; the latch */
+   S and L as they are (pointers are restored or rebuilt on load), then each sprite image's slot
+   and pixels */
 uint8_t *eng_scene_save(size_t *n)
 {
     size_t size = sizeof S + sizeof L + 4;
@@ -212,8 +207,6 @@ int eng_scene_load(const uint8_t *p, size_t n)
     for (int i = 0; i < SC_SPRS; i++) if (!S.spr[i].pix && S.spr[i].key) memset(&S.spr[i], 0, sizeof S.spr[i]);
     return 1;
 }
-
-int eng_scene_card(void) { return S.card; }
 
 /* a page offset to its cell; 0 if not at a tile's top left in the grid */
 static int cell_of(uint32_t at, int *col, int *row)
@@ -514,31 +507,30 @@ static int hud_x(const EngSceneView *v, int x)
     return x < SC_W / 2 ? x - v->wide : x + v->wide;
 }
 
-/* HUD Edge: the bars moved out to the edge go on last, over the sides' dimming and masking
-   (they are the HUD, not the stage), and the stage at their own place is kept: a picture kept
-   for a screen over a waiting stage (main.c) has the game's own picture pasted in its middle,
-   bars and all, and eng_scene_hud_home puts that stage back over them, so they stay at the edge */
-typedef struct { int x, y, units, colour, home, edge; } EdgeBar;  /* x in the picture, y the bar's foot; home: x where the game has it; edge: moved there (else drawn as ever, only kept note of) */
+/* Every bar is noted. With HUD Edge the moved bars are drawn last, over the sides' dimming. The
+   stage at each bar's own place is kept, so eng_scene_hud_home can put it back over the game's
+   bars in a pasted picture. */
+typedef struct {
+    int x, y, units, colour;            /* x in the picture, y the bar's foot */
+    int home, edge;                     /* x where the game has it; 1 if moved to the edge */
+} EdgeBar;
 static EdgeBar edge_bars[8];
 static int n_edge_bars;
 static int under_ow;                    /* the width of the picture they were drawn on */
-/* and the stage where the game has them (they are not drawn there), for the same pictures */
-static struct { int x, y, w, h, gx, gy, bx, by, edge; } home_r[8];   /* the rectangle kept; bx, by: the bar's own */
-#define HOME_MX 16                      /* kept around the bar, game pixels: the game's picture may */
-#define HOME_MY 4                       /* be put a little off (eng_scene_hud_home's off_x, off_y) */
+/* the stage kept at each bar's own place: the rectangle, the bar's game position, its output corner */
+static struct { int x, y, w, h, gx, gy, bx, by, edge; } home_r[8];
+#define HOME_MX 16                      /* margin kept around the bar, game pixels, since the pasted */
+#define HOME_MY 4                       /* picture may be a little off (off_x, off_y) */
 static int n_home, home_n, home_wide;
 static uint8_t *home_px;
 static size_t home_cap;
 
-/* where the game's own picture falls in the last scene picture, in its output pixels: the scene's
-   camera (smooth scrolling, a picture between two frames) is not always the game's */
+/* where the game's own picture falls in the last scene picture, in output pixels */
 static int shift_x, shift_y;
 void eng_scene_shift(int *x, int *y) { *x = shift_x; *y = shift_y; }
 
 static int edge_bar(const EngSceneView *v, int sx, int sy, int units, int colour)
 {
-    /* every bar is noted (a screen over the stage puts the game's own back there: main.c);
-       with HUD Edge the ones moved out are drawn last, here */
     if (n_edge_bars == 8) return 0;
     int edge = v->hud_edge && v->wide > 0;
     int home = !edge ? sx : sx < -v->wide + SC_W / 2 ? sx + v->wide : sx - v->wide;   /* hud_x undone */
@@ -646,7 +638,6 @@ void eng_scene_hud_home(uint8_t *rgb, int ow, const uint8_t *orig, int off_x, in
     }
 }
 
-
 /* the scene into scr_idx: the page's pixel (ox, oy) at the screen's top left, and wide pixels
    each side */
 static void draw(const Shown *sh, const EngSceneView *v)
@@ -657,7 +648,7 @@ static void draw(const Shown *sh, const EngSceneView *v)
     int ox = smooth ? sh->camx - sh->sx : sh->ox + S.pan, oy = sh->oy;
     int x0 = -wide, x1 = SC_W + wide;           /* screen pixels drawn */
     shift_x = sh->ox + S.pan - ox; shift_y = 0;
-    int pw = S.cols * 16, ph = S.rows * 16;
+    int pw = S.cols * 16;
     memset(scr_idx, 0, sizeof scr_idx);
     memset(scr_side, 0, sizeof scr_side);
     /* the tiles: the page's grid, the map beyond it */
@@ -697,7 +688,6 @@ static void draw(const Shown *sh, const EngSceneView *v)
             put_sprite(s, o->flags, sx, sy, 0, s->h, wide, x0, x1);
         }
     }
-    (void)ph;
     /* the sides: dimmed; outside the camera's limits: masked */
     for (int y = 0; y < S.lines; y++)
         for (int x = x0; x < x1; x++) {
@@ -710,15 +700,12 @@ static void draw(const Shown *sh, const EngSceneView *v)
         }
 }
 
-
 /* ---- the sharper layers, the packs, the high-refresh interpolation ----
  *
- * The same scene drawn at n output pixels a pixel (EngSceneView.scale), straight to RGB: the
- * view's tiles as one image (with a margin) scaled with the tiles' filter, each sprite image and
- * each late tile scaled on its own with its layer's filter (upscale.h), replacement images from
- * a pack in place of any of them (packs.h), and the camera and sprites between the frame shown
- * before and this one (EngSceneView.behind, eng_scene_latch). At n = 1 with nothing between
- * frames it gives exactly what draw() does (eng_scene_force_hd makes the self-check use it). */
+ * The same scene drawn at n output pixels a pixel, straight to RGB: the view's tiles as one image
+ * scaled with the tiles' filter, each sprite and late tile scaled on its own, pack images in
+ * their place, and the camera and sprites between the previous frame and this one. At n = 1
+ * with no interpolation it gives exactly what draw() does (eng_scene_force_hd tests that). */
 
 int eng_scene_force_hd;
 
@@ -1029,7 +1016,7 @@ static int hd_picture(uint8_t *rgb, const EngSceneView *v)
 
 int eng_scene_picture(uint8_t *rgb, const EngSceneView *v)
 {
-    EngSceneView one = { 0, 0, 100, -1, 1, 0, 0, 0 };
+    EngSceneView one = { .dim = 100, .look = -1, .scale = 1 };
     if (!v) v = &one;
     if (!eng_scene_ready()) return 0;
     EngSceneView vv = *v;
@@ -1079,8 +1066,8 @@ int eng_scene_check(const uint8_t *orig, long frame, const char *dump)
     static uint8_t mine[SC_W * SC_H * 3];
     S.st.frames++;
     if (!eng_scene_picture(mine, NULL)) { S.st.fallback++; return 0; }
-    /* the lines the game shows (MM1: 192; the device model shows the memory after the page
-       below them, which the original's CRTC setting hides) */
+    /* only the lines the game shows (MM1: 192; below them the device model shows memory the
+       original's CRTC hides) */
     size_t n = (size_t)SC_W * 3 * (size_t)S.lines;
     if (!memcmp(mine, orig, n)) { S.st.enhanced++; return 1; }
     S.st.mismatched++;

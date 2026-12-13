@@ -1,5 +1,4 @@
-/* image.c - the games' memory (image.h): the machine's state (machine.h), power on, the EXE
- * loader, DOS's memory blocks, snapshots. Ported from the test rig's PC. */
+/* image.c - the games' memory: power on, the EXE loader, DOS memory blocks, snapshots. */
 #include "osfile.h"
 #include "image.h"
 #include "machine.h"
@@ -117,12 +116,14 @@ int eng_image_load(const char *path)
     uint16_t ss = buf[14] | buf[15] << 8, sp = buf[16] | buf[17] << 8, ip = buf[20] | buf[21] << 8, cs = buf[22] | buf[23] << 8;
     uint16_t relo = buf[24] | buf[25] << 8;
     size_t size = (pages - 1) * 512 + (lastp ? lastp : 512) - hdrp * 16;
+    if (!pages || hdrp * 16u > n || size > n - hdrp * 16u || relo + nrel * 4u > n) return 2;   /* truncated */
     uint16_t paras = (size + 15) / 16 + 0x10;
     uint16_t want = paras + (maxal > minal ? maxal : minal);
     mem_init(0x0800);
     uint16_t largest;
     if (!eng_mem_alloc(want, &M.psp_seg, &largest)) { if (!eng_mem_alloc(largest, &M.psp_seg, &largest)) return 3; }
     uint16_t load = M.psp_seg + 0x10;
+    if (load * 16u + size > sizeof M.mem - 0x10000) return 3;
     eng_load_seg = load;
     memcpy(mem + load * 16, buf + hdrp * 16, size);
     for (int i = 0; i < nrel; i++) {
@@ -148,7 +149,6 @@ void eng_image_picture(uint8_t *rgb) { eng_display_render(rgb); }
 
 /* ---------------- snapshots ---------------- */
 void *eng_image_snap_new(void) { return malloc(sizeof(EngMachine)); }
-void eng_image_snap_free(void *snap) { free(snap); }
 void eng_image_snap_take(void *m)
 {
     M.cpu = cpu; M.icount = eng_icount;

@@ -1,10 +1,5 @@
-/* machine.c - Mega Man (MM1): the program's entry (5254) and its way out to DOS: the machine's
- * interface (GAME_MACHINE), register code in both builds.
- *
- * The machine enters mm1_main at the program's start (an entry: the client's table has it). It
- * puts the game's keyboard handler in and sets ds, runs the program (main_loop.c: mm1_run,
- * plain), then sets text mode, shows why it stopped, gives the keyboard back and ends with
- * int 21h function 4Ch, after which the host unwinds (longjmp). */
+/* machine.c - Mega Man (MM1): the program's entry (5254) and exit to DOS. Register code in both
+ * builds (GAME_MACHINE). The host unwinds with longjmp after the final int 21h/4Ch. */
 #define GAME_MACHINE
 #include "menus.h"
 #include "input_timer.h"
@@ -16,7 +11,7 @@
    driver, M the driver's memory, or a load error (O, R, V) with two characters after it */
 void mm1_main(void)
 {
-    if (!game_resume.point) {                       /* (a run taken up again has its registers) */
+    if (!game_resume.point) {                       /* a resumed run already has its registers */
         VIA(call_asm(A_KEYBOARD_INSTALL), keyboard_install, mm1_keyboard_install());
         ax = SEG_DATA0; ds = ax;
     }
@@ -29,5 +24,5 @@ void mm1_main(void)
     }
     VIA(call_asm(A_KEYBOARD_RESTORE), keyboard_restore, mm1_keyboard_restore());
     ax = 0x4C00;
-    dos_int(0x21);                                  /* back to DOS: does not come back */
+    dos_int(0x21);                                  /* does not return */
 }

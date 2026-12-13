@@ -1,10 +1,6 @@
 /* video_cga_p2.c - the second half of Mega Man 3's CGA driver (7A6D-7E8D): sprites, showing the
- * page, animated tiles, drawing straight on the screen, and freeing the memory; and the driver
- * (mm3_video_cga). The init at 7EFA (cga_setup.c) puts these in the driver table at 5E19-5E2D.
- *
- * Pages are 336x224 buffers in main memory (84 bytes a row) with their background copy at
- * +4980h; the screen at B800 is 320x200, 80 bytes a row, even rows at 0 and odd rows at 2000h.
- * Sprites are a mask byte and a pixel byte for each 4 pixels. */
+ * page, animated tiles, drawing on the screen, freeing memory; and mm3_video_cga. The screen at
+ * B800 has even rows at 0, odd at 2000h. Sprites are a mask and a pixel byte per 4 pixels. */
 #include "video.h"
 #include "../shared/cga.h"
 #include "../shared/vtap.h"

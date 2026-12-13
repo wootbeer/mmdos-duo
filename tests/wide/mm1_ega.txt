@@ -1,4 +1,4 @@
-# Widescreen "Wide" (docs/ENGINE.md, Phase 5): a copy of tests/mm1_ega.txt, run with renderer = enhanced,
+# Widescreen "Wide" (docs/ENGINE.md): a copy of tests/mm1_ega.txt, run with renderer = enhanced,
 # widescreen = 2 and --pokes (tools/wide.py). Play differs from the original's, so its traces are its own.
 # Mega Man in EGA mode: setup (joystick off), title, first stage: walk right, jump, fire
 30 tap right

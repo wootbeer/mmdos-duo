@@ -1,17 +1,8 @@
-/* shared.h - code the two games share (game/shared/): where MM1 and MM3 do exactly the same
- * thing, one function does it for both, with what differs between them as parameters (a
- * per-game rules struct: table addresses, flag bits, limits, list sizes). Each game keeps its
- * own @lift wrappers and plain functions, which call these, so the verifier still checks every
- * call of both games against their originals (docs/ENGINE.md, "Phase 6: shared code").
- *
- * The games keep their data in different segments: MM1 its variables in its code segment
- * (game_dseg) and the map and the screen state in far segment 0000 (the load segment); MM3 all
- * in one segment (game_dseg) but the map, which has a segment of its own. So a place in a
- * game's memory is a ShAddr: a paragraph relative to game_dseg and an offset.
- *
- * Names here start with sh_ / Sh (one binary holds both games). Not read by tools/c_calls.py:
- * nothing here calls a game's converted routines (only through function pointers the games
- * pass, which their own C names). */
+/* shared.h - code MM1 and MM3 share (game/shared/, docs/ENGINE.md "What the two games share"). What
+ * differs is passed in a per-game struct; each game keeps its own @lift wrappers, so the verifier
+ * still checks both. A place in memory is a ShAddr (paragraph relative to game_dseg, offset)
+ * because the games keep their data in different segments. Names start with sh_ / Sh.
+ */
 #ifndef SHARED_H
 #define SHARED_H
 #include <stddef.h>
@@ -23,7 +14,7 @@
 /* a place in the game's memory: segment game_dseg + para, offset off */
 typedef struct { int16_t para; uint16_t off; } ShAddr;
 static inline uint16_t sh_seg(ShAddr a) { return (uint16_t)(game_dseg + a.para); }
-/* the byte at a + i (the offset wraps at 64K, as the 8086's does) */
+/* the byte at a + i (the offset wraps at 64K, as on the 8086) */
 static inline uint8_t *sh_at(ShAddr a, uint16_t i) { return &cpu.memory[LIN(sh_seg(a), (uint16_t)(a.off + i))]; }
 static inline uint8_t sh_byte(ShAddr a, uint16_t i) { return *sh_at(a, i); }
 static inline u16a *sh_word(ShAddr a, uint16_t i) { return (u16a *)sh_at(a, i); }
@@ -75,9 +66,8 @@ typedef struct GAME_VIEW ShScreenMap {
 GAME_VIEW_END
 static inline ShScreenMap *sh_screen_map(ShScreen *s) { return (ShScreenMap *)(s + 1); }
 
-/* a driver's tile draw, tile at seg:at in a page: the games' own plain function of the routine,
-   which the shared drivers' code draws through (so tools/c_calls.py, which reads only the games'
-   files, still sees each game's calls) */
+/* a game's tile draw function, which the shared drivers call (so tools/c_calls.py, which reads
+   only the games' files, still sees each game's calls) */
 typedef void ShTileFn(uint8_t tile, uint16_t seg, uint16_t at);
 
 /* what drawing a sprite queue entry did (both games' drivers), for the wrappers */
@@ -121,11 +111,9 @@ GAME_VIEW_END
 _Static_assert(sizeof(ShFrameSprite) == 0x0A, "ShFrameSprite");
 _Static_assert(sizeof(ShSpriteImage) == 5, "ShSpriteImage");
 _Static_assert(sizeof(ShSprite) == 0x14, "ShSprite");
-/* God mode (the client's settings; game/shared/keyboard.c): the player takes no damage, as with
-   the setup screens' N, D cheat, and not even from spikes. But a pit still kills: its deadly row
-   is tiles he falls through, not ones he lands on, so each frame god_pit_frame is told whether he
-   is falling through deadly tiles, and after a few frames of it god_spared() lets the death
-   through (else he falls on through the map, below the stage). Never in the rig */
+/* God mode (client setting, keyboard.c): the player takes no damage, not even from spikes. A pit
+   still kills: god_pit_frame is told each frame whether he falls through deadly tiles, and after a
+   few frames god_spared() lets the death through, else he falls below the stage. Off in the rig */
 #if GAME_LIFT
 #define GOD_MODE 0
 #define god_pit_frame(falling_deadly) ((void)(falling_deadly))

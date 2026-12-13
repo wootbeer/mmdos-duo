@@ -1,11 +1,6 @@
-/* sprite_list.c - Mega Man 3: the lists of sprites drawn each frame (Mm3SpriteLists at 0276,
- * video.h), and the end of a frame.
- *
- * Plain C: sprite_queue, sprite_flush and frame_finish, each followed by the routine for
- * register code (exact: spr_queue's callers keep all its arithmetic flags). Their work is the
- * same as Mega Man 1's (with MM3's list sizes and clip): game/shared/sprites.c, screen.c. The
- * sprites are drawn through the driver table (5E19) and the page shown through 5E1D, as the
- * original. */
+/* sprite_list.c - Mega Man 3: the lists of sprites drawn each frame (Mm3SpriteLists at 0276)
+ * and the end of a frame. The work is shared with Mega Man 1 (game/shared/sprites.c, screen.c);
+ * spr_queue's callers keep all its arithmetic flags. */
 #include "level_objects.h"
 #include "video.h"
 #include "../shared/sprites.h"
@@ -158,9 +153,8 @@ static uint16_t frame_show_page(void)
 #endif
 }
 
-/* the end of a frame: draw the listed sprites, step the animation counters (a frame count, and
-   four counters of 2..0 each carrying into the next), show the draw page through the driver
-   (5E1D, which returns in bx the page to draw on next) and make the next view the current one */
+/* the end of a frame: draw the sprites, step the animation counters, show the draw page
+   (5E1D, which returns the next page in bx) and make the next view current */
 void frame_finish(void)
 {
     sh_frame_end((ShScreen *)mm3_screen(), sprite_flush, frame_show_page);

@@ -1,15 +1,8 @@
-/* vdrv_cga.c - Mega Man's CGA video driver.
- *
- * Mode 4 (320x200, 4 colours). The game draws into two buffers it allocates (buf_seg(0) shown,
- * buf_seg(1) back), 84 bytes (336 pixels) a row, and copies the shown one to B800 each frame.
- * Each buffer has its tile masks 4440h bytes after the picture. Tiles are in the data segment
- * at 190h (64 bytes each) with their masks at 4190h. Only planes 0 and 1 of the pictures and
- * sprites are used. Sprites: a word of mask (2 bits a pixel) and a word of pixels per 8 pixels,
- * stored as mask high, pixels high, mask low, pixels low.
- *
- * Plain C: a function per operation (mm1_vdrv_cga at the end), then the routine for register
- * code. All the routines are reached through the game's table, so the wrappers are exact; this
- * driver leaves more of what came in (dx, ah) than the EGA one, and the wrappers keep it. */
+/* vdrv_cga.c - Mega Man (MM1): the CGA video driver. Mode 4 (320x200, 4 colours).
+ * Draws into two allocated buffers (buf_seg(0) shown, (1) back), 84 bytes (336 pixels) a row,
+ * each with its tile masks 4440h bytes after; the shown one is copied to B800 each frame. Tiles
+ * at data 190h (64 bytes each), masks at 4190h. Only planes 0 and 1 are used. Sprites, per 8
+ * pixels: mask high, pixels high, mask low, pixels low (2 bits a pixel). */
 #include "vdrv.h"
 #include "../shared/cga.h"
 #include "../shared/vtap.h"
@@ -74,9 +67,8 @@ void cga_load_row(void)
 }
 #endif /* GAME_LIFT */
 
-/* a sprite just loaded at seg:load_ptr to the CGA format, in place: 5 bytes per 8 pixels become
-   4 (inverted mask pairs, then planes 0 and 1 as pairs, high bytes first). load_ptr past it.
-   (The time: the original's instructions, 90 a unit and 12) */
+/* convert the sprite just loaded at seg:load_ptr in place: 5 bytes per 8 pixels become 4
+   (inverted mask pairs, then planes 0 and 1 as pairs, high bytes first). Time: 90 a unit + 12 */
 static void cga_sprite_prep(uint16_t seg)
 {
     uint16_t n = load_units;
@@ -176,8 +168,7 @@ void cga_load_mask(void)
 
 /* ---- tiles ---- */
 
-/* draw tile at at in the buffer buf, and unless masking is off its mask into the buffer's
-   masks. (The time: the original's instructions, 8 or 4 a row and 11) */
+/* draw tile at `at` in buffer buf, and its mask unless masking is off. Time: 8 or 4 a row + 11 */
 static void cga_tile_draw(uint16_t buf, uint8_t tile, uint16_t at)
 {
     sh_cga_tile(&mm1_cga, tile, buf, at);
@@ -248,9 +239,8 @@ void cga_map_tile(void)
 
 /* ---- scrolling ---- */
 
-/* scroll the view right and down by so many pixels (see ega_scroll_by): copy the shown buffer
-   one tile over into the back one (and its masks), and draw the new edge. (The time: the
-   original's instructions, counted on each path; the copies are rep movsb) */
+/* scroll the view (see ega_scroll_by): copy the shown buffer and masks one tile over into the
+   back one and draw the new edge. Time counted per path; the copies are rep movsb */
 static void cga_scroll_by(int16_t right, int16_t down)
 {
     sh_cga_scroll(&mm1_cga, right, down, cga_tile_at);
@@ -285,8 +275,7 @@ void mm1_cga_scroll(void)
 
 /* ---- energy bars ---- */
 
-/* an energy bar at x (8 pixels a unit) in the shown buffer: filled of 32 units (colour 3: the
-   colour is not used) */
+/* an energy bar at x in the shown buffer, filled of 32 units (always colour 3) */
 static void cga_bar_draw(uint16_t x, uint8_t filled, uint8_t colour)
 {
     (void)colour;
@@ -309,9 +298,8 @@ void cga_bar(void)
 
 /* ---- sprites ---- */
 
-/* blit the sprite being drawn (spr: cols bytes by rows) from seg:src (mask byte, pixel byte) to
-   buffer buf at at. Masked, the buffer's tile masks keep the sprite behind tiles.
-   (The time: the original's instructions, 13 or 9 a byte, 4 a row and 13 or 12) */
+/* blit the current sprite from seg:src to buffer buf at `at`; masked, it goes behind tiles.
+   Time: 13 or 9 a byte, 4 a row, + 13 or 12 */
 static void cga_sprite_blit(uint16_t seg, uint16_t src, uint16_t buf, uint16_t at)
 {
     Mm1Screen *s = scr();
@@ -365,8 +353,7 @@ void cga_blit_sprite(void)
 }
 #endif /* GAME_LIFT */
 
-/* draw sprite queue entry q (see ega_sprite_draw) into the shown buffer.
-   (The time: the original's instructions on each path) */
+/* draw sprite queue entry q (see ega_sprite_draw) into the shown buffer */
 static VdrvSprite cga_sprite_draw(const Mm1Sprite *q)
 {
     Mm1Screen *s = scr();
@@ -481,9 +468,8 @@ static uint16_t cga_view_at(void)
     return (uint16_t)(((s->shown.fine_x >> 2) & 3) + vid_row(s->shown.fine_y));
 }
 
-/* show the frame: the shown buffer from the scroll's offset to B800. Returns the shown buffer.
-   (The time: the original's instructions, charged row by row after each copy, so a frame that
-   ends during the copy shows what the original's would) */
+/* copy the shown buffer from the scroll's offset to B800; returns the shown buffer. Time is
+   charged row by row, so a frame captured mid-copy matches the original */
 static uint16_t cga_page_show(void)
 {
     spend(12);
@@ -675,8 +661,7 @@ static const uint16_t cga_entries[VDRV_ENTRIES] = {
     0x2E4D, 0x2E99, 0x2ED8, 0x2F1D, 0x2F74, 0x2FB0, 0x2FD4, 0x300B,
 };
 
-/* set up CGA: mode 4, two buffers, the row offsets, the mirror table (pixel pairs) and the
-   driver's table. 0 if there is no memory */
+/* set up CGA: mode 4, two buffers, row offsets, mirror table, driver table. 0 if no memory */
 static int cga_mode_init(void)
 {
     Mm1Screen *s = scr();

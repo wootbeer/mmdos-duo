@@ -1,11 +1,11 @@
-/* keyboard.c - the keyboard interrupt's work: MM1's keyboard_isr (input_timer.c) and MM3's
- * kb_isr (system.c). */
+/* keyboard.c - the keyboard interrupt's work for MM1's keyboard_isr (input_timer.c) and MM3's
+ * kb_isr (system.c), plus the client's god mode. */
 #include "keyboard.h"
 
 #if !GAME_LIFT
 int game_god_mode;                      /* shared.h: set by the client */
 
-/* God mode and pits (shared.h): the frames in a row the player has fallen through deadly tiles */
+/* frames in a row the player has fallen through deadly tiles (god mode, shared.h) */
 #define GOD_PIT_FRAMES 3
 static int god_pit_frames;
 
@@ -31,7 +31,7 @@ enum {
     SC_CTRL = 0x1D, SC_J = 0x24, SC_ALT = 0x38, SC_SPACE = 0x39, SC_F1 = 0x3B, SC_F2 = 0x3C,
     SC_UP = 0x48, SC_LEFT = 0x4B, SC_RIGHT = 0x4D, SC_DOWN = 0x50, SC_DEL = 0x53,
 };
-/* input_bits (the same in both): a pair for each button, the low bit held, the high pressed */
+/* input_bits: two bits a button, the low one held, the high one pressed */
 enum { IN_RIGHT = 0x01, IN_LEFT = 0x02, IN_DOWN = 0x04, IN_UP = 0x08, IN_JUMP = 0x50, IN_FIRE = 0xA0 };
 
 int sh_key(const ShKeys *k, uint8_t code)

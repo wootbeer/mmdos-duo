@@ -1,14 +1,6 @@
-/* weapons.c - Mega Man (MM1): firing and moving the shots of the four weapons (the buster and
- * the three bosses' weapons), blocks that shots break, explosions, items, and what touches the
- * player. The shots and the explosion's pieces are objects in the code segment (object.h).
- *
- * Plain C (docs/CONVERTING.md): the work of each routine is a function with parameters and a
- * result, and the @lift function after it is the routine for register code. check_fire,
- * update_shots and update_explosion (the main loop) and collide_with_player (the overlays) are
- * reached by register code, so their wrappers are exact: they set the registers the original
- * leaves from how the work went (the results of the routines it calls: mm1_queue_regs and the
- * like), step by step where the original's last steps are a loop: the rig's (GAME_LIFT). The
- * stage overlay (can a weapon break a block: overlay_common.c) is register code. */
+/* weapons.c - Mega Man (MM1): firing and moving the four weapons' shots, breakable blocks,
+ * explosions, items, and what touches the player. Wrappers called from register code
+ * (check_fire, update_shots, update_explosion, collide_with_player) leave exact registers. */
 #include "stage_play.h"
 
 /* the shots' frames */
@@ -31,8 +23,7 @@ enum {
 
 /* ---- the video driver ---- */
 
-/* the driver draws map tile t (map index i, of kind k) at column col, row row. The original
-   keeps cx, dx, di, si, ds, es around it */
+/* the driver draws map tile t (map index i, kind k) at col, row; cx, dx, di, si, ds, es kept */
 static void vid_map_tile(uint8_t t, uint8_t k, uint16_t col, uint16_t row, uint16_t i)
 {
 #if GAME_LIFT
@@ -76,9 +67,8 @@ void start_explosion(void)
 
 /* ---- blocks ---- */
 
-/* shot s at pixel (x, y): a breakable block there breaks if the weapon can break it (the
-   overlay says; not while an explosion is on), with the blocks above and below it in the same
-   column, a step of breaking each; the shot ends at it. The result: how it went, and where */
+/* shot s at pixel (x, y): a breakable block there (and those above and below it) takes a step
+   of breaking if the overlay allows it and no explosion is on; the shot ends there */
 Mm1BlockHit mm1_shot_hits_block(Mm1Obj *s, uint16_t x, uint16_t y)
 {
     Mm1Tiles *t = mm1_tiles();
@@ -154,9 +144,9 @@ static void shot_put(Mm1Obj *s, Mm1ShotStart st)
     s->x = st.x;
 }
 
-/* fire the weapon in use from the player into free shot slot k: the buster into any, the
-   others into the first only (Sonic: 3 units, bouncing; Volt: a shield, let go by firing
-   again; Dyna: a bomb, 4 units, set off by firing again while it is out). The result says how */
+/* fire the current weapon into free shot slot k (others than the buster only use the first).
+   Sonic: 3 units, bounces. Volt: a shield, released by firing again. Dyna: a bomb, 4 units,
+   set off by firing again. */
 Mm1Fire mm1_weapon_fire(int k)
 {
     Mm1Obj *p = mm1_player(), *s = mm1_shot(0);
@@ -312,9 +302,8 @@ void check_fire(void)
 
 /* ---- the shots ---- */
 
-/* off the screen, far from the player: more than 140h across or C8h up or down. The original
-   compares with the limits (from 0) in ax and bx: lo, hi get the last ones compared. Widescreen
-   "Wide": the view's extension further across */
+/* far from the player: more than 140h (plus the widescreen extension) across or C8h up or down.
+   lo, hi get the last limits compared (the original's ax, bx) */
 static int far_from_player(const Mm1Obj *s, uint16_t *lo, uint16_t *hi)
 {
     const Mm1Obj *p = mm1_player();
@@ -374,8 +363,7 @@ static ShotFrame buster_frame(Mm1Obj *s)
     return t;
 }
 
-/* a Sonic shot: bounces off walls, floors and ceilings, four times (up, after the first wall);
-   gone off the screen far from the player, or at a block */
+/* a Sonic shot bounces four times (up after the first wall); gone far off screen or at a block */
 static ShotFrame sonic_frame(Mm1Obj *s)
 {
     ShotFrame t = { 0 };
@@ -438,8 +426,7 @@ static ShotFrame volt_frame(Mm1Obj *s)
     return t;
 }
 
-/* a Dyna bomb: falls and bounces along (a bit lower each time); at the end of its fuse it
-   blows up the blocks in front of it, or just blows up */
+/* a Dyna bomb bounces along, lower each time; at the end of its fuse it blows up */
 static ShotFrame dyna_frame(Mm1Obj *s)
 {
     ShotFrame t = { 0 };
@@ -551,9 +538,8 @@ void update_shots(void)
 
 /* ---- items, and what touches the player ---- */
 
-/* the player picks up item n (collide_with_player's kind byte): 1 a life, 2 an energy tank (8
-   at most), 3/4 big/small energy, 5/6 big/small weapon energy for the weapon in use (20h at
-   most). Not reached by the tests (no item is picked up) */
+/* the player picks up item n: 1 a life, 2 an energy tank (8 at most), 3/4 big/small energy,
+   5/6 big/small weapon energy (20h at most). Not reached by the tests */
 void mm1_item_take(uint8_t n)
 {
     uint8_t *e = NULL, add = 0;
@@ -642,10 +628,9 @@ static int shot_touch(int k)
     return TOUCH_HURT;
 }
 
-/* an enemy (or an item) with box b against the player and his shots. damage: what touching
-   it costs; kind: TOUCH_ITEM bits an item's kind, TOUCH_SHOTS shots can hit it, TOUCH_THROUGH
-   a Volt shot goes through it. The result: 1 = the item is taken; else the shots that hit it
-   (80h: a piece of an explosion) */
+/* an enemy or item with box b against the player and his shots. kind: an item's kind,
+   TOUCH_SHOTS, TOUCH_THROUGH. Result: 1 = item taken; else the shots that hit (80h: an
+   explosion piece) */
 Mm1Touch mm1_collide(uint8_t damage, uint8_t kind, Mm1Box b)
 {
     Mm1Touch t = { 0 };
@@ -681,8 +666,8 @@ void collide_with_player(void)
 
 /* ---- the explosion ---- */
 
-/* the explosion: move and draw its five pieces (each from its own time), they hurt what they
-   touch in a box around the middle one, and count it down. The result: what touched the player */
+/* the explosion: move and draw its five pieces, hurt what is in a box around the middle one,
+   count down. Returns what touched the player */
 Mm1Touch mm1_explosion_frame(void)
 {
     Mm1Touch t = { 0 };

@@ -1,14 +1,8 @@
-/* vdrv_ega.c - Mega Man's EGA (and VGA) video driver.
- *
- * Mode 0Dh with 336-pixel (42-byte) rows. Two pages in video memory, at 190h and 23B0h, and
- * the one shown moves (shown.mem, back.mem) as the screen scrolls. Tiles are kept in video
- * memory past the pages (A000:67F0, 32 bytes a plane each) and drawn with latched copies (write
- * mode 1); their masks are in the data segment at the same offset, and the data segment also
- * holds a copy of the page's masks at the page's offsets, so sprites can go behind tiles.
- * Sprites are 5 bytes per 8 pixels (mask, then the 4 planes), with a copy shifted 4 pixels.
- *
- * Plain C: a function per operation (mm1_vdrv_ega at the end), then the routine for register
- * code. All the routines are reached through the game's table, so the wrappers are exact. */
+/* vdrv_ega.c - Mega Man (MM1): the EGA (and VGA) video driver. Mode 0Dh, 42-byte rows.
+ * Two pages in video memory (190h, 23B0h) that move as the screen scrolls. Tiles live in video
+ * memory at A000:67F0 and are drawn with latched copies (write mode 1); their masks, and a copy
+ * of the page's masks, are in the data segment so sprites can go behind tiles. Sprites: 5 bytes
+ * per 8 pixels (mask, 4 planes), plus a copy shifted 4 pixels. */
 #include "vdrv.h"
 #include "../shared/ega.h"
 #include "../shared/vtap.h"
@@ -104,10 +98,8 @@ void ega_load_row(void)
 }
 #endif /* GAME_LIFT */
 
-/* a sprite just loaded at seg:load_ptr (rows of units: mask and 4 planes, 5 bytes each): add
-   the copy shifted 4 pixels right after it (a unit wider a row, and its byte for the mirrored
-   flag before it); load_ptr past it. (The time: the original's instructions, 12 a byte and some
-   a row) */
+/* add the copy shifted 4 pixels after the sprite just loaded at seg:load_ptr (a unit wider a
+   row, with its mirrored flag byte before it). Time: 12 a byte plus some a row */
 static void ega_sprite_prep(uint16_t seg)
 {
     uint16_t rows = load_rows_w, cols = load_cols_w;
@@ -196,8 +188,7 @@ void ega_load_mask(void)
 
 /* ---- tiles ---- */
 
-/* draw tile at seg:at, seg = A000 (write mode 1: latched copies from the tile in video memory),
-   and unless masking is off its mask into the data segment's copy of the page's masks */
+/* draw tile at A000:at with latched copies, and its mask unless masking is off */
 static void ega_tile_draw(uint8_t tile, uint16_t seg, uint16_t at)
 {
     sh_ega_tile(&mm1_ega, tile, seg, at);
@@ -269,9 +260,8 @@ void ega_map_tile(void)
 
 /* ---- scrolling ---- */
 
-/* scroll the view right and down by so many pixels. On crossing a tile, the page shown is
-   copied one tile over into the back page (and the mask copy with it) and the new edge's tiles
-   drawn. (The time: the original's instructions, counted on each path; the copies are rep movsb) */
+/* scroll the view by pixels. On crossing a tile, copy the shown page (and masks) one tile over
+   into the back page and draw the new edge. Time counted per path; the copies are rep movsb */
 static void ega_scroll_by(int16_t right, int16_t down)
 {
     sh_ega_scroll(&mm1_ega, right, down, ega_tile_draw);
@@ -302,8 +292,8 @@ void mm1_ega_scroll(void)
 
 /* ---- energy bars ---- */
 
-/* an energy bar at x byte x on the page shown: filled of its 32 units in colour, each unit a
-   coloured line over a black one. The bit masks of its two bytes: left, right */
+/* an energy bar at byte x on the shown page, filled of 32 units, each a coloured line over a
+   black one. left, right: the bit masks of its two bytes */
 static void ega_bar_draw(uint16_t x, uint8_t filled, uint8_t colour)
 {
     sh_ega_bar(&mm1_ega, x, filled, colour);
@@ -326,10 +316,8 @@ void ega_bar(void)
 
 /* ---- sprites ---- */
 
-/* blit the sprite being drawn (spr: cols by rows) from seg:src to page offset at in the page
-   shown, each column a mask byte and 4 planes. Masked (the usual), the mask is ANDed with the
-   page's tile masks, so the sprite goes behind the tiles that have one. (The time: the
-   original's instructions, 25 or 24 a byte, 4 a row and 25) */
+/* blit the current sprite from seg:src to the shown page at `at`. Masked, its mask is ANDed with
+   the tile masks so it goes behind tiles. Time: 25 or 24 a byte, 4 a row, + 25 */
 static void ega_sprite_blit(uint16_t seg, uint16_t src, uint16_t at)
 {
     sh_ega_blit(&mm1_ega, seg, src, at);
@@ -360,9 +348,8 @@ void mm1_ega_blit_sprite(void)
 }
 #endif /* GAME_LIFT */
 
-/* draw sprite queue entry q: picks the copy shifted 4 pixels if needed, clips it to the screen's
-   left and right, mirrors the data in place if it faces the wrong way, and blits it.
-   (The time: the original's instructions on each path) */
+/* draw sprite queue entry q: pick the shifted copy if needed, clip left and right, mirror the
+   data in place if it faces the wrong way, blit */
 static VdrvSprite ega_sprite_draw(const Mm1Sprite *q)
 {
     return sh_ega_sprite(&mm1_ega, (const ShSprite *)q, ega_sprite_blit);
@@ -497,8 +484,7 @@ void ega_screen_tile(void)
 }
 #endif /* GAME_LIFT */
 
-/* an energy bar straight onto the screen page at screen row line / 2, column col: filled of
-   32 units in colour */
+/* an energy bar straight onto the screen at row line / 2, column col, filled of 32 units */
 static void ega_screen_bar_put(uint16_t line, uint16_t col, uint8_t filled, uint8_t colour)
 {
     if (VTAP_ON) vtap_foreign(ega_other_page());
@@ -602,8 +588,8 @@ static const uint16_t ega_entries[VDRV_ENTRIES] = {
     0x1E3A, 0x1E97, 0x1EE7, 0x1F3F, 0x1FC8, 0x2012, 0x2078, 0x2079,
 };
 
-/* set up EGA: mode 0Dh, the palette, 42-byte rows, the vertical display end (BFh, 7Fh on a
-   VGA), the row offsets, the mirror table and the driver's table */
+/* set up EGA: mode 0Dh, palette, 42-byte rows, vertical display end (BFh, 7Fh on a VGA), row
+   offsets, mirror table, driver table */
 static int ega_mode_init(void)
 {
     Mm1Screen *s = scr();

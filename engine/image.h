@@ -1,7 +1,5 @@
-/* image.h - the games' memory (engine/image.c): the 1 MB address space with the program loaded
- * where DOS would load it (the same segments as the reference), DOS's memory blocks, the EXE
- * loader and its EXEPACK unpacking (engine/exepack.c), snapshots of the whole machine, and what
- * is shown (the 320x200 picture of the graphics modes, the 80x25 text cells). */
+/* image.h - the games' memory (image.c): the 1 MB address space with the program at the same
+ * segments as the reference, DOS memory blocks, the EXE loader, machine snapshots and the screen. */
 #ifndef ENG_IMAGE_H
 #define ENG_IMAGE_H
 #include <stdint.h>
@@ -10,8 +8,8 @@
 void eng_image_init(const char *dir);
 /* the DOS EXE at path into memory as DOS loads it, CS:IP at its entry; 0 done */
 int eng_image_load(const char *path);
-/* an EXEPACKed program (CS:IP at LINK's stub): unpack it in C as the stub would, registers, time
-   and all, and stand at the program's entry. 1 done, 0 not packed, -1 corrupt (exepack.c) */
+/* unpack an EXEPACKed program in C as LINK's stub would, registers and time included, and stop
+   at the program's entry. 1 done, 0 not packed, -1 corrupt (exepack.c) */
 int eng_image_unpack(void);
 extern uint16_t eng_load_seg;           /* where the program was loaded */
 
@@ -24,9 +22,8 @@ uint8_t *eng_image_mem(void);           /* the 1 MB address space (LIN(seg, off)
 void *eng_image_snap_new(void);         /* a snapshot of the whole machine */
 void eng_image_snap_take(void *snap);
 void eng_image_snap_put(const void *snap);
-void eng_image_snap_free(void *snap);
-/* the machine now against a snapshot: prints up to max differences (registers, flags in
-   flag_mask, memory but the dead stack, video card, timer, keyboard, DOS), returns how many */
+/* print up to max differences between the machine and a snapshot (flags in flag_mask only, the
+   dead stack skipped); returns how many */
 int eng_image_snap_diff(const void *ref, uint16_t flag_mask, int max);
 
 int eng_image_text_mode(void);          /* 1: the screen is in a text mode */

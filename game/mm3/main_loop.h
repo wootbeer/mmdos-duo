@@ -1,7 +1,5 @@
-/* main_loop.h - Mega Man 3: the main loop, the screens that wait for keys (setup, title
- * pictures, stage select, weapon menu, pause, quit question, the ending) and the stage flow
- * (dying, a boss beaten, the start of a stage, the setup screen's drawing): main_loop.c,
- * menus.c, stage_flow.c. Names are ours; the address is where the original keeps it. */
+/* main_loop.h - Mega Man 3: the main loop (main_loop.c), the screens that wait for keys
+ * (menus.c) and the stage flow (stage_flow.c). */
 #ifndef MM3_MAIN_LOOP_H
 #define MM3_MAIN_LOOP_H
 #include "player.h"
@@ -165,11 +163,8 @@ static inline uint8_t stage_bit(uint16_t s) { return (uint8_t)(1 << (s >> 1)); }
 #define MSG_PAUSE       0x2233
 
 /* ---- the game's routines the main loop, the menus and the stage flow call. The rig calls
-   them through call_asm, as the original's main loop reaches them (there the verifier checks
-   each on its own: objects_run, frame_end, player_update, fire_button, shots_update,
-   player_dying, boss_beaten from the main loop; joy_poll, sound_play, setup_draw, stage_start,
-   the loaders, level_begin, text_type_out from the menus and the stage flow: some only from
-   here); the client calls their plain functions, charged the same (VIA, CHARGED) ---- */
+   them through call_asm, where the verifier checks them; the client calls their plain
+   functions, charged the same (VIA, CHARGED) ---- */
 #define KB_INSTALL      0x5FBA
 #define KB_RESTORE      0x5FE0
 #define JOY_POLL        0x6046
@@ -182,7 +177,6 @@ static inline uint8_t stage_bit(uint16_t s) { return (uint8_t)(1 << (s >> 1)); }
 #define LOAD_SPRITES    0xB391
 #define LOAD_TILES      0xB4FC
 #define LOAD_MAP        0xB625
-#define DRAW_OBJECT     0xB6FB
 #define FRAME_END       0xB839
 #define LEVEL_BEGIN     0xB8A5
 #define TYPE_OUT        0xB9CA

@@ -1,5 +1,5 @@
-/* dos.c - the BIOS and DOS services in C (dos.h): timer and keyboard interrupts, the keyboard
- * BIOS, the clock, DOS's files, memory blocks, vectors and exit. Ported from the test rig's PC. */
+/* dos.c - the BIOS and DOS services in C: timer and keyboard interrupts, the keyboard BIOS, the
+ * time, DOS files, memory blocks, vectors and exit. */
 #include "dos.h"
 #include "machine.h"
 #include "clock.h"
@@ -33,21 +33,15 @@ void eng_bios_init(void)
 int eng_dos_exited(void) { return M.exited; }
 
 /* the caller's flags, on the stack under the stub's return address */
-static uint16_t stack_flags_addr(void) { return cpu.r[SP] + 4; }
-static void set_cf(int on)
+static void set_flag(uint16_t flag, int on)
 {
-    uint32_t a = LIN(cpu.s[SS], stack_flags_addr());
+    uint32_t a = LIN(cpu.s[SS], cpu.r[SP] + 4);
     uint16_t f = rw(a);
-    if (on) f |= F_CF; else f &= ~F_CF;
+    if (on) f |= flag; else f &= ~flag;
     M.mem[a] = f; M.mem[a + 1] = f >> 8;
 }
-static void set_zf(int on)
-{
-    uint32_t a = LIN(cpu.s[SS], stack_flags_addr());
-    uint16_t f = rw(a);
-    if (on) f |= F_ZF; else f &= ~F_ZF;
-    M.mem[a] = f; M.mem[a + 1] = f >> 8;
-}
+static void set_cf(int on) { set_flag(F_CF, on); }
+static void set_zf(int on) { set_flag(F_ZF, on); }
 
 static void bios_keyboard(void)
 {
@@ -158,9 +152,8 @@ void eng_bios_call(int n)
     }
 }
 
-/* the BIOS "ROM": every vector points at F000:n*4, which holds 0F n (call the C service n) and
-   CF (iret). Run one of those two instructions as the interpreter would (one instruction of time
-   each), so BIOS and DOS calls need no interpreter. 0 if CS:IP is not there. */
+/* the BIOS ROM stub at F000:n*4 is 0F n (call C service n) and CF (iret). Each costs one
+   instruction of time, so BIOS and DOS calls need no interpreter. */
 int eng_rom_step(void)
 {
     if (cpu.s[CS] != 0xF000 || cpu.ip >= 0x400) return 0;

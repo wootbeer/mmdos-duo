@@ -4,16 +4,15 @@
 #include <stdint.h>
 #include "../game/resume.h"
 
-/* replace the run with one from safe point `point` (0: the EXE's entry), the machine as it is
-   now; the next eng_frame starts it. 1 done */
+/* restart the run from safe point `point` (0: the EXE's entry) on the machine as it is now; the
+   next eng_frame starts it. 1 done */
 int eng_run_from(int point);
-/* a load's run to its frame: no sound, no scene, no music, nothing written to the logs */
+/* a state load's replay to its frame: no sound, scene, music or logging */
 void eng_replay(int on);
 int eng_replaying(void);
-/* the engine's own state a snapshot holds (the state trace's count, the screen seen, the keys
-   held) */
+/* the engine's own state for snapshots */
 extern const GameVar eng_vars[];
-/* the EXE of the game running: its size and FNV-1a hash */
+/* the running game's EXE: size and FNV-1a hash */
 uint32_t eng_exe_size(void);
 uint64_t eng_exe_hash(void);
 #endif

@@ -8,6 +8,7 @@ file(GLOB ENGINE_SRC ${ROOT}/engine/*.c ${ROOT}/engine/display/*.c ${ROOT}/engin
 # the touch controls: descore's touch module (GPLv3, see ../../README.md), drawn by TouchControlsView.java
 add_library(main SHARED ${ROOT}/platform/main.c ${ROOT}/platform/render.c ${ROOT}/platform/gl_api.c ${ROOT}/platform/sound.c ${ROOT}/platform/menu.c
             ${ROOT}/platform/android_touch.c ${CMAKE_CURRENT_SOURCE_DIR}/descore/descore_touch.c ${ENGINE_SRC} ${GAME_SRC})
-target_compile_definitions(main PRIVATE DESCORE_TOUCH_NO_GL)
+file(STRINGS ${ROOT}/VERSION MMDOS_VERSION LIMIT_COUNT 1)
+target_compile_definitions(main PRIVATE DESCORE_TOUCH_NO_GL MMDOS_VERSION="${MMDOS_VERSION}")
 target_compile_options(main PRIVATE -O2 -w)
 target_link_libraries(main SDL2 SDL2main GLESv2 m)

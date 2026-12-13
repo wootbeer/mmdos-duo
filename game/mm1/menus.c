@@ -1,10 +1,5 @@
-/* menus.c - Mega Man (MM1): the setup screen (text mode, before the game), the stage select,
- * and the wait for Space that several screens share. They wait for keys, so they are checked
- * by running them (rig -c) and comparing the screens with the original's; what they call the
- * rig calls through its address, for the verifier to check (see menus.h).
- *
- * Plain C (docs/CONVERTING.md): mm1_setup_run and mm1_stage_choose do the work, with results;
- * the @lift functions (nocheck) leave them in the registers as the original does. */
+/* menus.c - Mega Man (MM1): the setup screen, the stage select, and the shared wait for Space.
+ * They wait for keys, so they are tested by running them (rig -c, see menus.h). */
 #include "menus.h"
 #include "input_timer.h"
 
@@ -111,8 +106,7 @@ static int load_stage_call(void)
 
 /* ---- the screens ---- */
 
-/* time passes as if the original's delay loop ran this many instructions (it is timed by the
-   CPU); interrupts are taken meanwhile, in small steps so that none is skipped */
+/* spend the time of the original's CPU-timed delay loop, in small steps so no interrupt is skipped */
 void mm1_cpu_delay(uint32_t instructions)
 {
     while (instructions) {
@@ -122,8 +116,7 @@ void mm1_cpu_delay(uint32_t instructions)
     }
 }
 
-/* wait for Space, or the first joystick button when the joystick is on. The joystick is read
-   all the time (its reading is timed); the keyboard is left to its interrupt */
+/* wait for Space, or joystick button 1 when the joystick is on (polled; its read is timed) */
 int mm1_wait_for_space(void)
 {
     int buttons = -1;
@@ -155,10 +148,9 @@ static void setup_draw(void)
 #endif
 }
 
-/* the setup screen (80-column text): up/down choose a line, left/right its choice, Enter on
-   the last line starts the game. Returns the vid_flags chosen (and sets them, and sound_on,
-   joystick_on), or -1 on Esc. N then D before starting makes the player invincible: N sets
-   bit 1 of sound_on and D flips bits 0-1, so sound_on is 1 at the end */
+/* The setup screen: up/down pick a line, left/right its choice, Enter on the last line starts.
+   Returns the vid_flags chosen (also setting sound_on, joystick_on), or -1 on Esc.
+   Cheat: N then D makes the player invincible (N sets bit 1 of sound_on, D flips bits 0-1). */
 #if !GAME_LIFT
 static uint8_t let_pass[128];                       /* the client: keys acted on when pressed, their release to let pass */
 #endif
@@ -177,10 +169,9 @@ int mm1_setup_run(void)
         uint16_t choice = setup_choice_ptr(line);
         int redraw = 0;
 #if !GAME_LIFT
-        /* the client: the arrows (and A or B changing a choice) act when pressed, as a menu
-           should, not when let go as the original does: their release is then let pass.
-           Enter, and A or B on the last line, still act when let go (the next screen waits for
-           that release) */
+        /* the client: arrows (and A or B on a choice) act on press, not on release as in the
+           original; the release is then ignored. Enter, and A or B on the last line, still act
+           on release, which the next screen waits for. */
         {
             uint8_t sc = last_scancode;
             int last = line == SETUP_LINES - 1;
@@ -193,8 +184,7 @@ int mm1_setup_run(void)
                 last_scancode = 0;
             }
         }
-        /* the client: a gamepad's A or B (J or Space) steps the line's choice round, and on the
-           last line starts the game, as Enter does */
+        /* the client: A or B (J or Space) cycles the choice, or starts the game on the last line */
         if (last_scancode == KEY_J_UP || last_scancode == KEY_SPACE_UP) {
             if (line == SETUP_LINES - 1) last_scancode = KEY_ENTER_UP;
             else {
@@ -275,15 +265,13 @@ static void queue_select_pieces(int first, int last)
     for (int i = first; i < last; i++) queue_placed((uint16_t)(SELECT_PIECES + i * sizeof(Mm1Placed)));
 }
 
-/* the stage select: before the intro stage is beaten it is the intro stage, after the three
-   robot masters it is Wily's; else the screen with the three, left/right (or the joystick)
-   move the cursor, Enter (or the button) picks a boss not yet beaten, and his picture is
-   shown for a moment. Then the stage is loaded (load_stage). 1 on F10 or a load error.
-   With the joystick the original's choice is where the stick is (let go: the middle again); the
-   client moves the cursor a step each time the stick is pushed, and it stays (the stick is the
-   keyboard's and the gamepad's here), takes Enter as well as the button, and the button only
-   once let go since the screen came (the press that left the title is often still down: the
-   original then picked the middle boss at once). The rig keeps the original */
+/* The stage select, then load_stage. The intro comes first and Wily's stage after the three
+   bosses; otherwise left/right move the cursor and Enter picks a boss not yet beaten. 1 on F10
+   or a load error.
+   With the joystick, the original's cursor follows the stick (back to the middle when let go),
+   and the button press left over from the title often picked the middle boss at once. The
+   client steps the cursor once per push, accepts Enter too, and ignores the button until it is
+   released. The rig keeps the original. */
 int mm1_stage_choose(void)
 {
 #if !GAME_LIFT

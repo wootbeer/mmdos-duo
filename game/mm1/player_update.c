@@ -1,16 +1,11 @@
-/* player_update.c - Mega Man (MM1): the player's frame: screen transitions, the controls
- * (walking, jumping, ladders, swimming), moving him through the map, damage from tiles,
- * scrolling, drawing him and his energy bars, and doors and items.
- *
- * Plain C (docs/CONVERTING.md): mm1_player_frame does the work; update_player (the main loop
- * calls it) is its exact wrapper. The video driver and the stage overlay are still register
- * code: the small vid_* and stage_* helpers call them with their inputs in the registers. */
+/* player_update.c - Mega Man (MM1): the player's frame: screen transitions, controls, moving
+ * through the map, tile damage, scrolling, drawing him and his energy bars, doors and items. */
 #include "stage_play.h"
 
 #define walk_frame(i)   V16(0x0B23 + 2 * (i))      /* five steps of his walk */
 
-/* what the controls work on: the input (in water without jump and fire), the pull of the
-   tile he is in (below 1: water), the state they change */
+/* the controls' input (no jump or fire held bits in water), the tile's pull (below 1: water),
+   and the state they change */
 typedef struct { uint8_t input; int8_t pull; uint16_t state; } PlayerCtl;
 
 /* ---- the video driver and the overlay ---- */
@@ -38,10 +33,8 @@ static void vid_draw_bar(uint16_t column, uint8_t units, uint8_t colour)
 }
 
 #if GAME_LIFT
-/* The registers the original has when it calls the driver and the overlay, beyond their
-   inputs: a driver keeps some of them (the CGA and Tandy ones more than the EGA one), and
-   they go on to the next register code and to update_player's return. These set them (the
-   rig's: the verifier compares them). */
+/* The rig's registers at calls to the driver and the overlay, beyond their inputs: drivers keep
+   some (CGA and Tandy more than EGA), so they reach update_player's return. */
 
 /* after the moves: ax = the input (al) and the pull (ah), dx = the worst damage met (dh) and
    the floor or ceiling bits (dl), di = his frame, or with the camera held the end of the
@@ -63,9 +56,8 @@ static void drawn_regs(const Mm1Queued *q, uint16_t frame, const Mm1Obj *p)
 }
 #endif
 
-/* a screen transition (the overlay's routine at STAGE_SCROLL) takes the camera from the
-   player: it says how far to scroll, and the overlay's results go to the driver as they are
-   (the scroll, and a row of tiles to draw). 1 if it goes on */
+/* a screen transition (STAGE_SCROLL) drives the camera; its scroll and tile go to the driver
+   as they are. 1 if it goes on */
 static int stage_screen_change(void)
 {
     Mm1Transition t = mm1_stage_scroll();
@@ -108,10 +100,9 @@ static void climb(Mm1Obj *p, uint8_t input, int16_t step)
     if (++p->count & 4) p->frame = FR_CLIMB2;
 }
 
-/* the controls: ladders (getting on and off at the top over 4 frames, climbing), swimming,
-   jumping (higher with jump held; the rise is longer in water... by the pull), walking,
-   standing. Ladders and swimming are not reached by the tests (no ladder or water is near
-   enough to a stage's start) */
+/* the controls: ladders (getting on and off at the top over 4 frames), swimming, jumping
+   (higher with jump held, longer in water by the pull), walking, standing. Ladders and
+   swimming are not reached by the tests. */
 static void player_controls(Mm1Obj *p, PlayerCtl *c)
 {
     uint8_t in = c->input, *rise = (uint8_t *)&c->state;   /* the state's low byte */
@@ -237,9 +228,8 @@ static uint16_t player_draw_frame(const Mm1Obj *p)
     return frame;
 }
 
-/* the controls and the moves: knocked back while hurt; then through the map, landing, the
-   damage of the tiles touched, and the scroll (keeping him in the middle 40h lines when the
-   stage scrolls up and down: standing on a passage down, that starts a scroll down) */
+/* the controls and moves: knockback while hurt, then the map, landing, tile damage, and the
+   scroll (keeping him in the middle 40h lines; standing on a passage down starts a scroll down) */
 static void player_move(Mm1Obj *p)
 {
     PlayerCtl c = { input_bits, (int8_t)((mm1_tiles()->attr[mm1_tile_at(p->x, p->y)] & ATTR_PULL) - 7), p->state };
@@ -297,9 +287,8 @@ static void player_move(Mm1Obj *p)
     vid_scroll(sx, sy);
 }
 
-/* the player's frame: a screen transition, or a scroll down to him, or the controls and the
-   moves; then draw him and his energy bars, and (no transition running) the overlay's doors
-   and items. The result says how it ended (PLAYER_*) */
+/* the player's frame: a transition, a scroll down, or the controls and moves; then draw him and
+   his bars, and (no transition) the overlay's doors and items. Returns PLAYER_* */
 int mm1_player_frame(void)
 {
     Mm1Obj *p = mm1_player();

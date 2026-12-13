@@ -1,13 +1,6 @@
-/* cga.h - what both games' CGA drivers do the same way (cga.c): pages in main memory, 84 bytes
- * (336 pixels, 2 bits a pixel) a row, each with its tile masks a page after it; tiles 64 bytes
- * (4 a row) with their masks 4000h after them; energy bars of lit and dark rows; tiles and bars
- * drawn straight on the screen (B800, 80 bytes a row, the odd rows in the bank at 2000h).
- *
- * What differs is in a ShCga per game: where the tiles are (MM1 its data segment at 190h, MM3 a
- * block of their own), the row table, a page's size (MM1 208 rows, MM3 224), the rows in view and
- * the original's instruction counts. Showing the page (MM1 copies it to the screen, MM3 by rows),
- * the sprites (MM3 draws pictures straight on the screen through them) and the loaders' formats
- * stay per game. */
+/* cga.h - CGA driver code both games share (cga.c). Pages live in main memory, 84 bytes a row,
+ * each followed by its tile masks; tiles are 64 bytes with masks 4000h after them. What differs
+ * per game (tile location, row table, page size, rows in view, instruction counts) is in ShCga. */
 #ifndef SHARED_CGA_H
 #define SHARED_CGA_H
 #include "shared.h"
@@ -33,17 +26,14 @@ static inline uint16_t sh_cga_row(const ShCga *g, uint16_t line) { return V16((u
 
 /* tile at seg:at (a page), and with masking on its mask into the page's masks */
 void sh_cga_tile(const ShCga *g, uint8_t tile, uint16_t seg, uint16_t at);
-/* every tile of the view, from map byte map, onto the page seg (through tile: the game's, which
-   calls sh_cga_tile) */
+/* draws every tile of the view, from map byte map, onto page seg through the game's tile function */
 void sh_cga_view(const ShCga *g, uint16_t seg, uint16_t map, ShTileFn *tile);
-/* the next view moved right and down by so many pixels: the drawn page copied into the next one
-   (a tile over when the camera crossed one; the masks too) and the new edges drawn */
+/* scrolls the next view: copies the drawn page (and masks) into it, then draws the new edges */
 void sh_cga_scroll(const ShCga *g, int16_t right, int16_t down, ShTileFn *tile);
 
 /* where an energy bar at column col starts on the drawn page (it keeps still on the screen) */
 uint16_t sh_cga_bar_at(const ShCga *g, uint16_t col);
-/* an energy bar at column col of the drawn page: units of 32, from the bottom a lit row and a
-   dark one each (colour 3) */
+/* energy bar at column col of the drawn page: units of 32, each a lit and a dark row (colour 3) */
 void sh_cga_bar(const ShCga *g, uint16_t col, uint8_t units);
 
 /* where screen row line / 2 (even), tile column col is on the screen */

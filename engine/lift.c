@@ -1,14 +1,9 @@
-/* lift.c - runs the converted C routines in place of the original code (engine/lift.h).
+/* lift.c - runs the converted C routines in place of the original code.
  *
- * The games are all C (game/), but they keep the original's calling convention and its control
- * flow (call_asm, call_far, dos_int, interrupt vectors): when the machine reaches the start of a
- * routine that has a C version (the generated tables, game/<game>/lifted.c), the C runs instead
- * and the routine's return is done for it, with the original's time charged (pre and post, from
- * the cost tables). Interrupts that come due while C runs are taken through spend() and idle(),
- * as the original would take them between two instructions.
- *
- * The test rig links the same dispatch and adds its checker (rig/verify.c): -v runs each call of
- * the original, then the C from the same state, and compares the two machines.
+ * The C keeps the original's calling convention and control flow (call_asm, call_far, dos_int,
+ * interrupt vectors). When the machine reaches a routine with a C version (game/<game>/lifted.c),
+ * the C runs, its return is done for it and the original's time is charged. Interrupts due while
+ * C runs are taken in spend() and idle(). The rig adds its checker (rig/verify.c).
  */
 #include "../game/x86.h"
 #include "lift.h"
@@ -63,9 +58,8 @@ const char *lift_overlay_now(void) { return overlay; }
 
 static void poll_interrupts(void);
 
-/* the original's time for a routine that runs as C (-c only: the verifier compares state, and
-   its runs keep the timing they always had). Charged in steps, taking interrupts as they come
-   due, as spend() does: a long routine sees every timer tick */
+/* the original's time for a routine run as C (mode 1 only). Charged in steps, taking interrupts
+   as they come due, so a long routine sees every timer tick */
 static void charge(int n)
 {
     if (verifying) lift_vcharged += n;
@@ -78,8 +72,7 @@ static void charge(int n)
     }
 }
 
-/* the engine's view of the game (engine/context.h): told of each converted routine as it is
-   entered, by call_asm or CHARGED; it only reads. NULL in the rig */
+/* the context hook (context.h), told of each converted routine entered; NULL in the rig */
 void (*lift_enter_hook)(const Lifted *l);
 
 uint16_t lift_enter_arg;
@@ -118,7 +111,6 @@ uint16_t lift_code(void) { return code_seg; }
 
 void jmp_far(uint16_t seg, uint16_t off) { cpu.s[CS] = seg; cpu.ip = off; jumped = 1; }
 
-/* at each step of the machine (eng_clock_step_hook): a converted routine's start runs as C */
 int lift_hook(void)
 {
     if (lift_checker && lift_checker->probe && lift_checker->probe()) return 0;
@@ -148,18 +140,23 @@ static void service(void)
     if (eng_dos_exited() && exit_to) longjmp(*exit_to, 2);
 }
 
-/* take any interrupt that is due now and run its handler to the end, as the original would
-   between two instructions. C code gets here through spend() and idle(). */
+/* run the machine until it returns to the sentinel with the stack at s0 */
+static void run_to_sentinel(uint16_t s0)
+{
+    while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
+        if (!lift_hook()) eng_step();
+        service();
+    }
+}
+
+/* take any interrupt due now and run its handler to the end */
 static void poll_interrupts(void)
 {
     if (verifying || busy) return;
     uint16_t s0 = sp, ip0 = cpu.ip, cs0 = cpu.s[CS];
     cpu.s[CS] = code_seg; cpu.ip = SENTINEL;
     service();
-    while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
-        if (!lift_hook()) eng_step();
-        service();
-    }
+    run_to_sentinel(s0);
     cpu.ip = ip0; cpu.s[CS] = cs0;
 }
 
@@ -185,10 +182,7 @@ void call_asm(uint16_t off)
     push16(SENTINEL);
     cpu.ip = off;
     cpu.s[CS] = code_seg;
-    while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
-        if (!lift_hook()) eng_step();
-        service();
-    }
+    run_to_sentinel(s0);
     cpu.ip = ip0;
 }
 
@@ -198,10 +192,7 @@ void call_far(uint16_t seg, uint16_t off, int pushf)
     if (pushf) push16(cpu.flags);
     push16(code_seg); push16(SENTINEL);
     cpu.ip = off; cpu.s[CS] = seg;
-    while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
-        if (!lift_hook()) eng_step();
-        service();
-    }
+    run_to_sentinel(s0);
     cpu.ip = ip0; cpu.s[CS] = cs0;
 }
 
@@ -211,10 +202,7 @@ void dos_int(int n)
     push16(f); push16(code_seg); push16(SENTINEL);
     cpu.flags &= ~(F_IF | F_TF);
     cpu.ip = M16(0, n * 4); cpu.s[CS] = M16(0, n * 4 + 2);
-    while (!(cpu.s[CS] == code_seg && cpu.ip == SENTINEL && sp == s0)) {
-        if (!lift_hook()) eng_step();
-        service();
-    }
+    run_to_sentinel(s0);
     cpu.ip = ip0; cpu.s[CS] = cs0;
 }
 

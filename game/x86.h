@@ -1,15 +1,7 @@
-/* x86.h - the machine as the converted C code sees it.
- *
- * The games were written in assembly with registers for arguments and results and all
- * state at fixed addresses. While the conversion is in progress the C code keeps that
- * interface: lowercase register names (ax, bx, al, ...), the flags the callers test
- * (cf, zf), and the game's memory at the original addresses (V8/V16 for the data
- * segment, M8/M16 for anything else). Converted functions call each other as plain C;
- * calls into code not yet converted go through call_asm() (test rig only).
- *
- * `cpu` is the engine's (engine/cpu.h): registers as a scratch struct for the calling
- * convention, the memory bus, the ports. The test rig adds its 8086 interpreter; the client has
- * none, so there call_asm() must land on C.
+/* x86.h - the machine as the converted C code sees it: register names (ax, al, ...), the flags
+ * callers test (cf, zf), and the game's memory at the original addresses (V8/V16 for the data
+ * segment, M8/M16 for anything else). `cpu` is the engine's (engine/cpu.h). Only the rig has an
+ * 8086 interpreter, so in the client call_asm() must land on C.
  */
 #ifndef X86_H
 #define X86_H
@@ -19,20 +11,16 @@
 #include "../engine/clock.h"
 #include "../engine/ports.h"
 
-/* One source, two builds. The rig's (GAME_LIFT, rig/Makefile) has the @lift wrappers, the calls
-   through registers (call_asm, call_far, the tables) and the register leftovers the original
-   leaves, all of which its verifier checks call by call against the original. The client's has
-   none of that: plain functions call plain functions (CHARGED with the callee's time), and the
-   register names below do not exist there (a use is a compile error), but in the files of the
-   machine's interface (GAME_MACHINE: interrupt handlers, the program's entry, DOS and BIOS calls)
-   and the files not yet plain (no GAME_PLAIN). */
+/* One source, two builds. The rig (GAME_LIFT) has the @lift wrappers, register calls and the
+   register leftovers its verifier checks. In the client, plain functions call each other directly
+   and the register names do not exist, except in GAME_MACHINE files (interrupt handlers, entry,
+   DOS and BIOS calls) and files not yet plain (no GAME_PLAIN). */
 #if defined(GAME_LIFT) || defined(GAME_MACHINE) || !defined(GAME_PLAIN)
 #define GAME_REGS 1
 #else
 #define GAME_REGS 0
 #endif
-/* register work only the rig's build does: the leftovers the original leaves, which the verifier
-   compares and nothing in the client reads */
+/* register work only the rig does: leftovers the verifier compares and the client never reads */
 #if GAME_LIFT
 #define REGS(...) do { __VA_ARGS__; } while (0)
 #else
@@ -64,7 +52,7 @@ static inline int get_cf(void) { return cpu.flags & F_CF ? 1 : 0; }
 static inline void set_cf(int on) { if (on) cpu.flags |= F_CF; else cpu.flags &= ~F_CF; }
 static inline void set_zf(int on) { if (on) cpu.flags |= F_ZF; else cpu.flags &= ~F_ZF; }
 #endif
-/* the interrupt flag (cli, sti): the machine's state, which plain code keeps as the original */
+/* the interrupt flag (cli, sti), which plain code keeps as the original does */
 static inline void set_if(int on) { if (on) cpu.flags |= F_IF; else cpu.flags &= ~F_IF; }
 
 /* memory at seg:off; video memory goes through the EGA */
@@ -73,7 +61,7 @@ static inline uint16_t M16(uint16_t s, uint16_t o) { return rb(LIN(s, o)) | rb(L
 static inline void SET8(uint16_t s, uint16_t o, uint8_t v) { wb(LIN(s, o), v); }
 static inline void SET16(uint16_t s, uint16_t o, uint16_t v) { wb(LIN(s, o), v); wb(LIN(s, (uint16_t)(o + 1)), v >> 8); }
 
-/* the game's own variables: a byte or word in its data segment, as an lvalue */
+/* a byte or word in the game's data segment, as an lvalue */
 extern uint16_t game_dseg;              /* paragraph of the data segment */
 #ifdef _MSC_VER
 typedef uint16_t u16a;                  /* MSVC: no strict aliasing, unaligned access is fine on x86/x64/ARM64 */
@@ -94,16 +82,14 @@ typedef int8_t __attribute__((may_alias)) s8a;
 #define VS8(off) (*(s8a *)&cpu.memory[LIN(game_dseg, (off))])
 #define VS16(off) (*(s16a *)&cpu.memory[LIN(game_dseg, (off))])
 
-/* Plain C views of the game's data: a struct laid out byte for byte as the game keeps it, put
-   over the emulated memory (the host is little-endian, as the register macros above assume).
-   Declare it between GAME_VIEW_BEGIN and GAME_VIEW_END with GAME_VIEW after `struct`, check
-   its size with a static assert, and get a pointer to it from the data segment offset (VPTR):
+/* Plain C views of the game's data: a packed struct laid over the emulated memory (the host is
+   little-endian). Declare it like this and check its size:
        GAME_VIEW_BEGIN
        typedef struct GAME_VIEW { uint16_t x, y; int8_t vx; } Thing;
        GAME_VIEW_END
        _Static_assert(sizeof(Thing) == 5, "Thing");
        static inline Thing *thing_at(uint16_t off) { return (Thing *)VPTR(off); }
-   Packed (no padding, any alignment) and may_alias (it is the same bytes as the uint8_t memory). */
+*/
 #ifdef _MSC_VER
 #define GAME_VIEW
 #define GAME_VIEW_BEGIN __pragma(pack(push, 1))
@@ -125,56 +111,49 @@ void dos_int(int n);                    /* int n through the vector table (BIOS,
 static inline void push16(uint16_t v) { sp -= 2; SET16(ss, sp, v); }
 static inline uint16_t pop16(void) { uint16_t v = M16(ss, sp); sp += 2; return v; }
 
-/* run the routine at off in the code segment through the machine: the converted C at that address
-   (the original's, in the rig, under -v or with no C) */
+/* runs the routine at off in the code segment: its converted C, or in the rig the original under
+   -v or when there is no C */
 void call_asm(uint16_t off);
 /* call a far routine, as "pushf; call far" when pushf is set (chaining to an old interrupt handler) */
 void call_far(uint16_t seg, uint16_t off, int pushf);
 /* leave by jumping to seg:off (a far jmp to an old interrupt handler); the routine's own return is skipped */
 void jmp_far(uint16_t seg, uint16_t off);
 #endif
-/* a plain C call standing in for call_asm() of a converted routine, with the same time: the
-   routine's charge is made as the rig makes it when call_asm reaches the routine (its pre before,
-   its post after, interrupts taken as they come due), so -c runs exactly as before. W is the
-   routine's @lift function (its wrapper), call the plain C:  CHARGED(platform_push_x, platforms_x(o));
-   tools/c_calls.py does not count what is inside as a direct call (the callee charges itself).
-   The charge is the routine's record (lr_<wrapper>, game/<game>/lifted.c), so the wrapper itself
-   need not be built (the client builds none but the entries). */
+/* A plain C call in place of call_asm() of a converted routine, charged the same time as the rig
+   charges it (pre before, post after). w is the routine's @lift wrapper, call the plain C:
+       CHARGED(platform_push_x, platforms_x(o));
+   The charge uses the routine's record (lr_<wrapper>, game/<game>/lifted.c), so the wrapper need
+   not be built. tools/c_calls.py does not count the call inside as a direct call. */
 struct Lifted;
 void lift_charge(const struct Lifted *l, int after);
 #define CHARGED(w, call) do { extern const struct Lifted *const lr_##w; lift_charge(lr_##w, 0); call; lift_charge(lr_##w, 1); } while (0)
-/* the same with a label before the call: a run taken up again from a safe point inside the call
-   (game/resume.h) jumps to it, the charge before already made */
+/* the same with a label before the call, for resuming from a safe point inside it (game/resume.h) */
 #define CHARGED_AT(label, w, call) do { extern const struct Lifted *const lr_##w; lift_charge(lr_##w, 0); label: call; lift_charge(lr_##w, 1); } while (0)
-/* a call the rig makes through the machine (call_asm at the routine's address and the registers
-   around it: the verifier checks the routine there) and the client as plain C, charged the same:
+/* a call the rig makes through the machine (so the verifier checks it) and the client as plain C,
+   charged the same:
        VIA(call_asm(JOY_POLL), joy_poll, sys_joy_input());
-   The rig's side must take and leave nothing in registers that the code around reads */
+   The rig's side must not pass or return anything in registers the code around reads */
 #if GAME_LIFT
 #define VIA(rig, w, call) rig
 #else
 #define VIA(rig, w, call) CHARGED(w, call)
 #endif
-/* the function the rig calls (leaving the original's registers too) or the client (plain):
+/* picks the rig's function (which also leaves the original's registers) or the client's plain one:
        m = VIA_REGS(obj_move_x_regs, obj_move_x)(o, step); */
 #if GAME_LIFT
 #define VIA_REGS(rig, plain) rig
 #else
 #define VIA_REGS(rig, plain) plain
 #endif
-/* the same by a routine's record (lift_at: a routine found by its address, as through a table) */
+/* CHARGED by a routine's record (lift_at), for routines found by address, e.g. through a table */
 #define CHARGED_BY(l, call) do { const struct Lifted *l_ = (l); lift_charge(l_, 0); call; lift_charge(l_, 1); } while (0)
-/* with what the engine's view of the game (engine/context.h) reads of the call: the register
-   the original passes it in (a frame, a column), lift_enter_arg */
+/* also sets lift_enter_arg: the register argument (a frame, a column) engine/context.h reads */
 extern uint16_t lift_enter_arg;
-#define CHARGED_ARG(w, arg, call) do { lift_enter_arg = (arg); CHARGED(w, call); } while (0)
 #define CHARGED_BY_ARG(l, arg, call) do { lift_enter_arg = (arg); CHARGED_BY(l, call); } while (0)
-/* time passes as if n instructions ran (only matters where the hardware is timed by the CPU).
-   An interrupt that comes due meanwhile is taken, as it would be between the original's
-   instructions (unless interrupts are off). */
+/* time passes as if n instructions ran; interrupts that come due are taken (unless disabled) */
 void spend(int n);
-/* wait for the next interrupt, as the original's busy-waits on a variable an interrupt changes
-   (a key, a timer tick): use it in every such loop, e.g. while (!key) idle(); */
+/* waits for the next interrupt. Use it in every busy-wait on a variable an interrupt changes,
+   e.g. while (!key) idle(); */
 void idle(void);
 
 #include "lift.h"

@@ -1,12 +1,7 @@
-/* system.c - Mega Man 3: random numbers, keyboard, joystick, timer and PC speaker
- * (5F0A-618F).
- *
- * The keyboard and timer handlers are reached through the interrupt vectors, so they stay
- * exact routines (registers kept, the original's order of port accesses, chaining to the
- * old handler); the work they do on the game's variables is in plain functions, the same as
- * Mega Man 1's (game/shared/keyboard.c, sound.c). The joystick
- * read is timed (the one-shots on port 201h are measured by counting loop rounds), so its
- * spend() calls stay where the original's instructions were. */
+/* system.c - Mega Man 3: random numbers, keyboard, joystick, timer and PC speaker (5F0A-618F).
+ * The interrupt handlers stay exact routines (port order, chaining); their work is shared with
+ * Mega Man 1 (game/shared/keyboard.c, sound.c). The joystick read is timed by loop rounds, so
+ * its spend() calls stay where the original's instructions were. */
 #define GAME_MACHINE                    /* the machine's interface: registers in both builds */
 #include "main_loop.h"
 #include "../shared/keyboard.h"
@@ -45,9 +40,8 @@ void rand_next(void)
 /* the keys (game/shared/keyboard.c): the same as Mega Man 1's, with the variables here */
 static const ShKeys mm3_keys = { .input_loc = 0x538E, .scancode_loc = 0x538F, .slowdown_loc = 0x5390 };   /* input_bits, last_scancode, slowdown */
 
-/* a byte from the keyboard (a key pressed, or let go with bit 7): last_scancode, the held and
-   pressed input_bits, F1/F2 the slowdown. 1 for Ctrl, Alt and Del, which go on to the BIOS
-   (so Ctrl+Alt+Del still works) */
+/* a scancode into last_scancode, input_bits and the F1/F2 slowdown. 1 for Ctrl, Alt and Del,
+   which go on to the BIOS so Ctrl+Alt+Del still works */
 static int sys_key(uint8_t code)
 {
     return sh_key(&mm3_keys, code);
@@ -157,9 +151,8 @@ static void sys_button(uint8_t port, uint8_t line, uint8_t bits)
     else if (!(input_bits & bits)) input_bits |= bits;
 }
 
-/* the stick and its buttons to input_bits, as the keyboard handler does for keys: the
-   arrows outside the dead zone, the buttons held and pressed. Returns the stick and the
-   buttons' byte */
+/* the stick and its buttons into input_bits, as the keyboard handler does for keys. Returns
+   the buttons' byte */
 static SysStick sys_joy_input(void)
 {
     SysStick s = sys_stick();

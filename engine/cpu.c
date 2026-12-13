@@ -1,5 +1,5 @@
-/* cpu.c - the 8086's registers and memory bus, and how an interrupt is entered (cpu.h): what the
- * converted C and the engine's machine need of the CPU. The interpreter is the rig's (rig/cpu.c). */
+/* cpu.c - the 8086's registers, the memory bus and interrupt entry. The interpreter is the rig's
+ * (rig/cpu.c). */
 #include "cpu.h"
 #include "display/display.h"
 

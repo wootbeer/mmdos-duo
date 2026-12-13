@@ -1,15 +1,11 @@
-/* fiber.h - the game's own stack (engine/fiber.c), so that the engine can run the game one display
- * frame at a time (eng_frame, engine.h) without changing the game's code: the converted C keeps
- * its loops and waits, and at the end of each display frame (deep inside them) it hands control
- * back to the platform, which comes back for the next frame. The two take turns: only one of
- * them ever runs, so they share the engine's state with no locking.
- *
- * Backends: Windows fibers (CreateFiber/SwitchToFiber); elsewhere (Linux, macOS, Android) a second thread with a strict hand-off (a mutex and a condition
- * variable), which costs two thread switches a frame. */
+/* fiber.h - the game's own stack (fiber.c), so the game's C keeps its loops and still hands control
+ * back to the platform at the end of each display frame. Only one side runs at a time, so they
+ * share state without locking. Windows uses fibers; elsewhere a second thread with a strict
+ * hand-off (mutex and condition variable). */
 #ifndef ENG_FIBER_H
 #define ENG_FIBER_H
 
-/* the platform's side: run fn on the game's stack from the next resume (the last one must have
+/* the platform's side: run fn on the game's stack from the next resume (the previous fn must have
    finished); 0 if the stack could not be made */
 int eng_fiber_start(void (*fn)(void));
 /* run the game's stack until it yields or its fn returns */

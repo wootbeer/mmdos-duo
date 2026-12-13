@@ -1,10 +1,6 @@
-/* upscale.h - indexed images made bigger for the Enhanced picture's sharper layers
- * (engine/scene.c, docs/ENGINE.md "Phase 2: video").
- *
- * The scene scales each layer on its own, on colour numbers (0-15, VT_CLEAR for a sprite's
- * clear pixels, which counts as a colour of its own), so a filter never blends across a layer's
- * edge and the picture keeps the card's colours: the background (the tiles of the view as one
- * image), each sprite image, each late tile. */
+/* upscale.h - scaling of indexed images for the Enhanced picture's sharper layers. Each layer is
+ * scaled on its own, on colour numbers (VT_CLEAR is a colour too), so a filter never blends
+ * across a layer's edge and the picture keeps the card's colours. */
 #ifndef ENG_UPSCALE_H
 #define ENG_UPSCALE_H
 #include <stdint.h>
@@ -16,7 +12,6 @@ enum {
 };
 #define ENG_UPSCALE_MAX 4
 
-/* src: w x h colour numbers, a row every sw bytes; out: (w * n) x (h * n), a row every w * n
-   bytes. n 1 to 4 */
+/* src: w x h, a row every sw bytes; out: (w * n) x (h * n), packed. n is 1 to 4 */
 void eng_upscale(const uint8_t *src, int w, int h, int sw, int n, int filter, uint8_t *out);
 #endif

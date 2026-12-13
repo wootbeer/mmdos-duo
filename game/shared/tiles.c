@@ -1,22 +1,19 @@
-/* tiles.c - moving through the stage map: what MM1 (tile_collision.c) and MM3 (player_move.c)
- * do the same way, with their differences in a ShTileRules (tiles.h). */
+/* tiles.c - stage map movement shared by MM1 (tile_collision.c) and MM3 (player_move.c). */
 #include "tiles.h"
 
 static int16_t clamp(int16_t v, int16_t lo, int16_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-/* the limits of a speed: -fixed..fixed, or the two words at limits */
+/* speed limits: -fixed..fixed, or the two words at limits */
 static int16_t lim_lo(int16_t fixed, ShAddr limits) { return fixed ? (int16_t)-fixed : *sh_sword(limits, 0); }
 static int16_t lim_hi(int16_t fixed, ShAddr limits) { return fixed ? fixed : *sh_sword(limits, 2); }
 static int16_t clamp_dx(const ShTileRules *r, int16_t v) { return clamp(v, lim_lo(r->dx_limit, r->dx_limits), lim_hi(r->dx_limit, r->dx_limits)); }
 
-/* the map index of the tile at pixel (x, y) */
 uint16_t sh_map_index(const ShTileRules *r, uint16_t x, uint16_t y)
 {
     return (uint16_t)((x >> 4) + *sh_word(r->row_start_loc, (uint16_t)(2 * (y >> 4))));
 }
 
-/* n tiles from map index i, step apart: their solid bits, the worst damage, the last tile.
-   The last one with mark_bit goes to mark_loc */
+/* scans n tiles from map index i, step apart. The last one with mark_bit goes to mark_loc */
 static ShScan scan_tiles(const ShTileRules *r, uint16_t i, uint16_t n, uint16_t step)
 {
     ShScan s = { 0, 0, 0, 0 };
@@ -45,10 +42,9 @@ ShScan sh_scan_across(const ShTileRules *r, uint16_t y, uint16_t left, uint16_t 
     return scan_tiles(r, sh_map_index(r, left, y), (uint16_t)(cols + 1), 1);
 }
 
-/* The speed carries on from frame to frame. This frame's move (move_dx) adds to it, within the
-   limits. Without one, or against it, it falls toward 0 by the friction of the ground (one more
-   against a move; on some ground only on some frames), but not on a conveyor. move_dx gets the
-   new speed where it changes */
+/* A move in the same direction adds to the speed, within the limits. Otherwise friction slows it
+   toward 0 (one more against a move; on some ground only on some frames), except on a conveyor.
+   move_dx gets the new speed where it changes. */
 int sh_friction(const ShTileRules *r, int16_t *speed, uint8_t kind, uint8_t *slowed)
 {
     s16a *move_dx = sh_sword(r->move_dx_loc, 0);
@@ -82,7 +78,6 @@ void sh_conveyor(const ShTileRules *r, uint8_t kind)
     *move_dx = clamp_dx(r, (int16_t)((push >> r->conv_shift) + *move_dx));
 }
 
-/* the speed grows by pull and this frame's move_dy, within the limits */
 int16_t sh_gravity(const ShTileRules *r, int16_t vy, int8_t pull)
 {
     s16a *move_dy = sh_sword(r->move_dy_loc, 0);

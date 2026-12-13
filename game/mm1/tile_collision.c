@@ -1,17 +1,12 @@
-/* tile_collision.c - Mega Man (MM1): moving an object through the stage map. The map is one byte
- * per 16x16 tile; the tile tables in the data segment say what each tile is (object.h).
- *
- * Plain C (docs/CONVERTING.md): the work of each routine is a function with parameters and a
- * result, and the @lift function after it is the routine for register code. The stage overlays'
- * register code calls move_object_x and move_object_y (with the object in their own segment), so
- * those two wrappers are exact; the others only plain C calls, and they keep to their comment. */
+/* tile_collision.c - Mega Man (MM1): moving an object through the stage map (one byte per 16x16
+ * tile; the tile tables are in object.h). The move_object_x/_y wrappers are exact, since the
+ * overlays call them; the others are only called from plain C. */
 #include "stage_play.h"
 
 #define FRICTION_TABLE  0x0B13          /* the friction of a kind of ground (attr bits 4-6), 8 words */
 
-/* what moving through the map is in MM1 (the shared code, game/shared/tiles.c): the map and
-   its tables and the screen state in segment 0000, the rest in the code segment; door tiles
-   remembered; speeds within 8 and 15; a conveyor pushes an eighth of its speed bits */
+/* MM1's map movement for game/shared/tiles.c: map, tables and screen state in segment 0000;
+   door tiles remembered; speeds within 8 and 15; a conveyor pushes an eighth of its speed bits */
 static const ShTileRules mm1_tile_rules = {
     .cells_loc = { PARA_DATA0, MAP_AT },
     .solid_loc = { PARA_DATA0, TILES_AT + offsetof(Mm1Tiles, flags) },
@@ -46,11 +41,9 @@ void tile_under(void)
 }
 #endif /* GAME_LIFT */
 
-/* the object's x speed carries on from frame to frame. This frame's move (move_dx) adds to it,
-   up to 8. Without one, or against it, it falls toward 0 by the friction of the ground under it
-   (one more against a move; on some ground only on some frames), but not on a conveyor. o->vx
-   gets the new speed, and move_dx too where it changes. Returns 1 if it pushed with a move;
-   *slowed = 1 if friction slowed it */
+/* The x speed carries over between frames; move_dx adds to it, up to 8. Without a move, or
+   against it, friction slows it toward 0 (not on a conveyor). Returns 1 if it pushed with a
+   move; *slowed = 1 if friction slowed it */
 static int mm1_obj_friction(Mm1Obj *o, uint8_t attr, uint8_t *slowed)
 {
     int16_t v = o->vx;
@@ -122,8 +115,8 @@ void scan_tiles_along_row(void)
 }
 #endif /* GAME_LIFT */
 
-/* move the object (in segment seg: its frame is there too) sideways by step: friction and
-   conveyors first, as its phys bits say, not on a ladder. Then stop at a wall, at the tile's edge */
+/* move the object sideways by step: friction and conveyors first (per phys, not on a ladder),
+   then stop at a wall's edge */
 Mm1Move mm1_obj_move_x(uint16_t seg, Mm1Obj *o, int16_t step)
 {
     Mm1Move r = { 0 };
@@ -167,8 +160,7 @@ void move_object_x(void)
 }
 #endif /* GAME_LIFT */
 
-/* gravity: the object's y speed grows by pull and this frame's move_dy, at most 15 either
-   way; move_dy gets it too */
+/* gravity: the y speed grows by pull and move_dy, at most 15 either way; move_dy gets it too */
 static void mm1_obj_gravity(Mm1Obj *o, int8_t pull)
 {
     o->vy = sh_gravity(TILE_RULES, o->vy, pull);
@@ -188,10 +180,9 @@ void apply_gravity(void)
 }
 #endif /* GAME_LIFT */
 
-/* move the object (in segment seg) up or down by step, across being its move across (for the
-   box): gravity first (by pull), as its phys bits say, not on a ladder. Then land on a floor
-   (in a jump only on a ladder top; on a ladder only on a floor that is no ladder) or bump the
-   head on a ceiling, and its state says so */
+/* move the object up or down by step (across: its move across, for the box). Gravity first
+   (per phys, not on a ladder), then land on a floor (in a jump also on a ladder top; on a
+   ladder only on a non-ladder floor) or bump a ceiling, updating its state */
 Mm1Move mm1_obj_move_y(uint16_t seg, Mm1Obj *o, int16_t across, int16_t step, int8_t pull)
 {
     Mm1Move r = { 0 };

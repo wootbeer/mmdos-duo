@@ -1,15 +1,8 @@
-/* enemy.h - Mega Man 3: what the enemies, the bosses, the boss doors and the enemies' shots share
- * (enemies.c, enemy_walkers.c, robot_masters.c, boss_door.c, enemy_shots.c).
- *
- * Plain C (docs/CONVERTING.md). An enemy is an object handler: the object loop runs it through
- * call_asm with si = the object, so each handler's wrapper is checked and leaves every register
- * as the original. The original keeps cx and di and leaves the others as the routines it called
- * last left them, so the handlers' plain functions make their calls through the steps below:
- * each one does what the original's call did and also leaves the registers and flags that call
- * leaves (and the registers the original set for it), because any of them can reach the return.
- * A step's name says how the original called the routine: through call_asm (CHARGED here, the
- * routine charges its own time) or as C (a direct call, which the time table counts). The
- * wrappers then save cx and di and set the flags of the handler's own last test. */
+/* enemy.h - Mega Man 3: what the enemies, bosses, boss doors and enemy shots share.
+ * A handler's wrapper must leave every register as the original, which keeps cx and di and
+ * leaves the rest as its last call did. So the handlers call through the steps below, which
+ * also leave that call's registers and flags. CHARGED steps went through call_asm in the
+ * original (the routine charges its own time); the others were direct calls. */
 #ifndef MM3_ENEMY_H
 #define MM3_ENEMY_H
 #include "player.h"
@@ -18,7 +11,6 @@
 #define ENEMIES_HELD    (STATUS_AUTO | STATUS_DYING)    /* in player_status: nothing moves */
 static inline int enemies_held(void) { return (player_status & ENEMIES_HELD) != 0; }
 #define boss_obj()      stage_obj(0)    /* the boss, in slot 0; its shots in the slots after it */
-#define RAND_NEXT       0x5F0A          /* register code: ax = the next random number */
 #define STATE_ENEMY_AIR STATE_FALL      /* Mm3Obj.state of an enemy: jumping or falling */
 #define view_x          V16(0x5950)     /* the left of the view, in map pixels */
 #define door_state      V8(0x53BB)      /* DOOR_*: the boss room */
@@ -36,8 +28,7 @@ static inline int faces_left(const Mm3Obj *o) { return (o->facing & 0x80) != 0; 
 static inline int16_t ahead(const Mm3Obj *o, int16_t v) { return faces_left(o) ? (int16_t)-v : v; }
 /* the object at slot bytes after o (its shots follow it in the object list) */
 static inline Mm3Obj *obj_after(const Mm3Obj *o, uint16_t slot) { return obj_at((uint16_t)(obj_off(o) + slot)); }
-/* move the object and its box by d across / down (flags of the original's last add, to the
-   right / bottom edge) */
+/* move the object and its box by d (flags of the original's last add, to right / bottom) */
 static inline void obj_step_x(Mm3Obj *o, int16_t d)
 {
     o->left += d; o->x += d;
@@ -55,8 +46,8 @@ static inline int enemy_blinks(Mm3Obj *o)
     return --o->timer & 1;
 }
 
-/* how a handler's frame ended, for the flags its wrapper leaves: as its last step left them
-   (ENDED_BY_STEP), or as its own last test leaves them */
+/* how a handler's frame ended, for its wrapper's flags: as its last step left them
+   (ENDED_BY_STEP), or as its own last test */
 #define ENDED_BY_STEP   0
 #define ENDED(cf, zf)   (0x10 | ((cf) ? 2 : 0) | ((zf) ? 1 : 0))
 #define ENDED_TEST(v)   ENDED(0, (v) == 0)                  /* and, or, test */
@@ -78,8 +69,8 @@ static inline void enemy_end(int ended)
 #define SHOT_FLAGS      (OBJ_ACTIVE | OBJ_PRESENT)     /* a shot in flight */
 
 /* ---- the steps: the original's calls, leaving its registers (see above) ---- */
-/* queue the object's sprite with frame anim (spr_queue as C: draw_charged is obj_draw, player.h):
-   how it went (the rig leaves spr_queue's registers too) */
+/* queue the object's sprite with frame anim (spr_queue as a direct call; obj_draw is the
+   charged one, player.h) */
 #if GAME_LIFT
 void spr_queue_leave(ShQueued q, uint8_t mode);     /* sprite_list.c */
 #endif
@@ -190,8 +181,8 @@ static inline uint16_t enemy_random(void)
 #endif
 }
 
-/* ---- enemy_shots.c: the spawners, plain, and as the enemies call them (leaving the
-   registers: bx = the slot, cx and dx the speeds, di the frame, ax as the routine leaves it) ---- */
+/* ---- enemy_shots.c: the spawners, plain and as the enemies call them (leaving bx = the slot,
+   cx and dx the speeds, di the frame, ax as the routine leaves it) ---- */
 int shot_put(Mm3Obj *o, Mm3Obj *s, int16_t vx, int16_t vy, uint16_t frames);
 int shot_put_if_free(Mm3Obj *o, Mm3Obj *s, int16_t vx, int16_t vy, uint16_t frames);
 int shot_ahead(Mm3Obj *o, Mm3Obj *s, int16_t vx, int16_t vy, uint16_t frames);

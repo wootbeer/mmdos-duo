@@ -1,5 +1,4 @@
-/* cga.c - what MM1's CGA driver (vdrv_cga.c) and MM3's (video_cga_p1.c, video_cga_p2.c) do the
- * same way (cga.h). */
+/* cga.c - CGA driver code shared by MM1 (vdrv_cga.c) and MM3 (video_cga_p1.c, video_cga_p2.c). */
 #include "cga.h"
 #include "screen.h"
 #include "vtap.h"
@@ -16,7 +15,7 @@ static void vid_copy(uint16_t sseg, uint16_t src, uint16_t dseg, uint16_t dst, u
     for (; n; n--) SET8(dseg, dst++, M8(sseg, src++));    /* rep movsb */
 }
 
-/* (the time: the original's instructions, 8 a row with the mask, 4 without, and t_tile) */
+/* time: t_tile plus 8 instructions a row with the mask, 4 without */
 void sh_cga_tile(const ShCga *g, uint8_t tile, uint16_t seg, uint16_t at)
 {
     uint16_t tiles = g->tiles_seg(), src = (uint16_t)(tile * SH_CGA_TILE + g->tiles);
@@ -40,7 +39,7 @@ void sh_cga_view(const ShCga *g, uint16_t seg, uint16_t map, ShTileFn *tile)
         for (int c = 0; c < VIEW_COLS; c++) tile(sh_byte(g->map, (uint16_t)(map + c)), seg, (uint16_t)(at + 4 * c));
 }
 
-/* (the time: the original's instructions, counted on each path; the copies are rep movsb) */
+/* time: the original's instructions on each path; the copies are rep movsb */
 void sh_cga_scroll(const ShCga *g, int16_t right, int16_t down, ShTileFn *tile)
 {
     ShScreen *s = sh_cga_screen(g);

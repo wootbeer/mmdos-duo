@@ -1,6 +1,5 @@
-/* vdrv_common.c - Mega Man: what the three video drivers share: the animated tiles and the table
- * of the driver's routines. The scroll's bookkeeping, mirroring sprites and DOS memory are the
- * same as in Mega Man 3: game/shared/screen.c (vdrv.h has them under MM1's names). */
+/* vdrv_common.c - Mega Man (MM1): code shared by the three video drivers: animated tiles and the
+ * driver table. Scroll tracking, sprite mirroring and DOS memory are in game/shared/screen.c. */
 #include "vdrv.h"
 
 /* the game's table of the driver's routines, in the order of Mm1VideoDriver.entries */
@@ -25,7 +24,6 @@ const Mm1VideoDriver *mm1_video_driver(void)
     return NULL;
 }
 
-/* the init of driver `which` (MM1_EGA, MM1_CGA, MM1_TANDY): 1 if it is set up */
 int mm1_video_init(int which)
 {
     static const Mm1VideoDriver *const all[] = { &mm1_vdrv_ega, &mm1_vdrv_cga, &mm1_vdrv_tandy };
@@ -39,11 +37,10 @@ const Lifted *mm1_drv_routine(uint16_t slot)
     return lift_at(far ? V16(slot + 2) : lift_code(), V16(slot));
 }
 
-/* is an animated map tile (kind: its Mm1Tiles.kind) drawn this frame, and as which tile?
-   TILE_ANIM_ALT: every 4^(kind & 3) frames, alternating between two tiles (with TILE_ANIM_CYCLE:
-   cycling through four, the fourth shown as the second), started kind >> 2 frames on.
-   TILE_ANIM_CYCLE alone: tile + one of three phases, phase[kind & 3] plus a start phase
-   in bits 2-3. Neither: not animated. */
+/* Whether an animated map tile is drawn this frame, and as which tile.
+   TILE_ANIM_ALT: every 4^(kind & 3) frames, alternating two tiles, offset by kind >> 2 (with
+   TILE_ANIM_CYCLE: four tiles, the fourth shown as the second).
+   TILE_ANIM_CYCLE alone: tile + phase[kind & 3] + bits 2-3, modulo 3. */
 VdrvAnim vdrv_anim_tile(uint8_t tile, uint8_t kind)
 {
     const Mm1Screen *s = mm1_screen();
@@ -98,8 +95,7 @@ void draw_anim_tile(void)
 }
 #endif /* GAME_LIFT */
 
-/* the driver's draw tile, through the game's table, as draw_anim_tile calls it: tile at
-   seg:at, cx = count (the driver keeps it) */
+/* the driver's draw tile, called as draw_anim_tile does (cx = count) */
 static void vid_draw_tile(uint16_t seg, uint16_t at, uint8_t tile, uint16_t count)
 {
 #if GAME_LIFT
@@ -111,15 +107,14 @@ static void vid_draw_tile(uint16_t seg, uint16_t at, uint8_t tile, uint16_t coun
 #endif
 }
 
-/* the count draw_anim_tile has in cx when it draws: an alternating tile's kind >> 2, else the
-   view loop's count of the tiles left in the row (c: the column) */
+/* cx at draw_anim_tile's draw: kind >> 2 for an alternating tile, else the tiles left in the row */
 static uint16_t anim_count(const VdrvAnim *a, uint8_t kind, int c)
 {
     return a->alt ? (uint8_t)(kind >> 2) : (uint16_t)(21 - c);
 }
 
-/* draw the animated tiles of the view (21 x 13 tiles from the map at the shown page's map_at)
-   into the page at seg:at: step bytes a tile, row_skip more from a row's end to the next */
+/* draw the animated tiles of the 21 x 13 view into the page at seg:at (step bytes a tile,
+   row_skip more between rows) */
 void vdrv_anim_view(uint16_t seg, uint16_t at, uint16_t step, uint16_t row_skip)
 {
     const Mm1Screen *s = mm1_screen();
@@ -140,11 +135,9 @@ void vdrv_anim_view(uint16_t seg, uint16_t at, uint16_t step, uint16_t row_skip)
 }
 
 #if GAME_LIFT
-/* ax and dx as the original's animated tile loop leaves them (the CGA and Tandy drivers; the
-   EGA one sets them after): al the last tile's kind, or what drawing it left; ah what the
-   last animated tile left; dx what the last draw left: the count in cx (dx_count, CGA) or
-   dx_fixed (Tandy). ax0, dx0: the registers before the loop; draw_ax: what the driver's draw
-   tile leaves in ax for a tile */
+/* Set ax and dx as the original's animated tile loop leaves them (CGA and Tandy; EGA sets them
+   after). ax0, dx0: the registers before the loop. draw_ax: ax after drawing a tile. dx after a
+   draw: the count (dx_count, CGA) or dx_fixed (Tandy). */
 void vdrv_anim_regs(uint16_t ax0, uint16_t dx0, uint16_t (*draw_ax)(uint8_t tile), int dx_count, uint16_t dx_fixed)
 {
     const Mm1Screen *s = mm1_screen();

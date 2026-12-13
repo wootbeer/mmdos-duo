@@ -1,12 +1,6 @@
 /* menus.c - Mega Man 3: the screens that wait for keys: the setup screen, the stage select,
  * the weapon menu and the "Exit to DOS? Y/N" question (CF0C-D160, D47B).
- *
- * They wait in a loop on last_scancode (or, with the joystick on, on input_bits after a
- * joy_poll), which the keyboard interrupt changes; here each such loop calls idle(). The
- * verifier can't run them (no keys come while it runs the original), so they are nocheck.
- * Each is a plain function, which the main loop calls; its @lift wrapper gives the
- * original's results in registers. The routines they call go through call_asm and are
- * checked there (main_loop.h). */
+ * The verifier can't feed them keys, so they are nocheck; each wait loop calls idle(). */
 #include <string.h>
 #include "main_loop.h"
 #include "../shared/vtap.h"
@@ -34,10 +28,9 @@ void wait_for_fire(void)
 
 /* ---- the setup screen ---- */
 
-/* the setup screen (text mode): Up/Down pick a line, Left/Right a choice, Enter on "Start
-   Game" ends it. Hidden keys (kept in sound_on meanwhile): F (wait for the retrace), N then D
-   (invincible). Returns the graphics card, with sound_on, joystick_on and the option bits in
-   cheats set from the choices; or SETUP_ESC */
+/* the setup screen (text mode). Hidden keys (tracked in sound_on meanwhile): F (wait for the
+   retrace), N then D (invincible). Returns the graphics card, with sound_on, joystick_on and
+   cheats set; or SETUP_ESC */
 #if !GAME_LIFT
 static uint8_t let_pass[128];               /* the client: keys acted on when pressed, their release to let pass */
 #endif
@@ -56,10 +49,9 @@ int setup_choose(void)
         redraw = 1;
         uint16_t pair = V16(SETUP_CHOICES + 2 * setup_line);   /* (choice, last choice) */
 #if !GAME_LIFT
-        /* the client: the arrows (and A or B changing a choice) act when pressed, as a menu
-           should, not when let go as the original does: their release is then let pass.
-           Enter, and A or B on "Start Game", still act when let go (the next screen waits
-           for that release) */
+        /* the client: the arrows (and A or B changing a choice) act when pressed, not when let
+           go as in the original. Enter, and A or B on "Start Game", still act when let go
+           because the next screen waits for that release */
         {
             uint8_t sc = last_scancode;
             int start = setup_line == SETUP_LINES - 1;
@@ -172,9 +164,7 @@ static void select_sprite(uint16_t x, uint16_t y, uint16_t anim, uint8_t mode)
     obj_draw(o, anim, mode);
 }
 
-/* draw the stage select screen: the background pattern, the seven portraits (the one at
-   stage_index lit), the faces of the robot masters not yet beaten and their names, the
-   chosen one big in the middle; then show it */
+/* draw and show the stage select screen (the portrait at stage_index lit) */
 static void select_draw(void)
 {
 #if GAME_LIFT
@@ -225,8 +215,7 @@ static int select_move(void)
         if (!(input_bits & INPUT_SIDEWAYS)) return 0;
         return input_bits & INPUT_RIGHT ? 1 : -1;
 #else
-        /* the client: a step a push (the original steps again at each redraw while it is held,
-           which whirls round the stages) */
+        /* the client: one step per push (the original steps at every redraw while held) */
         int dir = !(input_bits & INPUT_SIDEWAYS) ? 0 : input_bits & INPUT_RIGHT ? 1 : -1;
         int move = dir != stick_was ? dir : 0;
         stick_was = dir;
@@ -238,13 +227,11 @@ static int select_move(void)
     return 0;
 }
 
-/* the stage select: Left/Right (or the stick) move round the seven stages, Enter (or fire)
-   chooses one not yet beaten, which is then started (stage_start: the original runs on into
-   it). The screen is drawn again at every move and every game tick. Returns 1 for F10 (quit,
-   quit_code set) */
+/* the stage select; the chosen stage is then started (the original runs on into stage_start).
+   Redrawn at every move and game tick. Returns 1 for F10 (quit, quit_code set) */
 int stage_choose(void)
 {
-    if (game_resume_at(MM3_AT_SELECT)) goto wait;   /* a run taken up again (game/resume.h) */
+    if (game_resume_at(MM3_AT_SELECT)) goto wait;   /* a resumed run (game/resume.h) */
     stage_index = WILY;                     /* the middle */
 #if !GAME_LIFT
     stick_was = 1;                          /* a stick still held from before is not a push */
@@ -344,12 +331,8 @@ static void menu_draw(void)
             menu_bar((uint16_t)(9 + w), weapon_energy(w), weapon_color(w));
 }
 
-/* the weapon menu (Esc in a stage): draw it, then wait for a weapon key, E (an energy tank
-   fills the health), F10 (leave the stage: the player dies) or Esc. F4 calibrates the
-   joystick (while it is held). The player's shots are stopped */
 #if !GAME_LIFT
-/* the client: the weapon got after (dir 1) or before (-1) this one, round (the buster, then
-   the weapons of the bosses beaten), its shots gone as the weapon menu leaves them */
+/* the client: switch to the next (dir 1) or previous (-1) weapon owned, clearing the shots */
 void weapon_next(int dir)
 {
     uint16_t w = weapon;
@@ -363,13 +346,15 @@ void weapon_next(int dir)
 }
 #endif
 
+/* the weapon menu (Esc in a stage): wait for a weapon key, E (energy tank), F10 (leave the
+   stage: the player dies) or Esc. F4 calibrates the joystick. The player's shots are stopped */
 void weapon_menu_run(void)
 {
 #if !GAME_LIFT
     static uint8_t down_here[128];          /* keys pressed since it opened */
     memset(down_here, 0, sizeof down_here);
 #endif
-    if (game_resume_at(MM3_AT_WEAPONS)) goto wait;  /* a run taken up again (game/resume.h) */
+    if (game_resume_at(MM3_AT_WEAPONS)) goto wait;  /* a resumed run (game/resume.h) */
     sound_asm(SOUND_WEAPON_MENU);
     menu_draw();
     last_scancode = 0;
@@ -384,9 +369,8 @@ void weapon_menu_run(void)
         }
         if (last_scancode == SC_ESC) break;
 #if !GAME_LIFT
-        /* the client: Left/Right (a gamepad's D-pad) choose the weapon got before or after this
-           one, Space (B or X) uses an energy tank as E does; each only when pressed here (not a
-           key held from play let go) */
+        /* the client: Left/Right (D-pad) pick the previous or next weapon, Space (B or X) uses
+           an energy tank like E. Only keys pressed here count, not one held from play */
         if (last_scancode && !(last_scancode & 0x80)) down_here[last_scancode] = 1;
         int here = last_scancode & 0x80 && down_here[last_scancode & 0x7F];
         if (here && last_scancode == RELEASED(SC_SPACE)) last_scancode = RELEASED(SC_E);

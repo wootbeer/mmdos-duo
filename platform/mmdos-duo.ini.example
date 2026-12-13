@@ -85,7 +85,7 @@ god = 0
 # off, low, medium or high
 #reverb = off
 #bass = 0
-# 0 = the plain square of earlier versions (edges on whole samples, with aliasing)
+# 0 = a plain square (edges on whole samples, with aliasing)
 #bandlimit = 1
 # the volume of each kind of sound, 0 to 100 (100: as the game has it). The kinds, by the
 # game's sound numbers (engine/games.c): shots (the buster), hits (a shot hits, the player

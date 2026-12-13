@@ -1,23 +1,15 @@
-/* menus.h - Mega Man (MM1): the screens that wait for the player (the setup screen, the stage
- * select, the waits for Space, the weapon menu, game over) and the main loop (menus.c,
+/* menus.h - Mega Man (MM1): the screens that wait for the player and the main loop (menus.c,
  * main_loop.c, death_and_victory.c, setup_text.c).
- *
- * The screens that wait for keys can't be compared with the original by the verifier (it runs
- * the original with interrupts off and the key never comes): they are nocheck, and checked by
- * running them (rig -c) and comparing the screens with the original's. Their work is plain C;
- * the converted routines they call that the verifier only sees from here (the player's frame,
- * the shots, the loaders, the joystick, the setup screen's text) the rig calls through their
- * address (call_asm/call_far), so that under -v each of those calls is checked; so are the
- * video driver's, through the game's table. The client calls them all as plain C (VIA, DRV:
- * charged with their time), as the rig does the routines checked elsewhere anyway. */
+ * The verifier runs the original with interrupts off, so screens that wait for a key are
+ * nocheck and tested by running them (rig -c). The rig calls the routines they use by address
+ * (call_asm/call_far) so -v still checks each call; the client calls them as plain C (VIA, DRV). */
 #ifndef MM1_MENUS_H
 #define MM1_MENUS_H
 #include "stage_play.h"
 #include "files.h"
 #include "../resume.h"
 
-/* the safe points (game/resume.h): a run can start again from each (mm1_main with
-   game_resume.point set) */
+/* safe points a run can resume from (game/resume.h) */
 enum {
     MM1_AT_PLAY = 1,                    /* play: the top of a frame of a stage */
     MM1_AT_PAUSE,                       /* play: paused, waiting for F9 */
@@ -177,8 +169,7 @@ void mm1_weapon_next(int dir);          /* the client: the weapon got after (1) 
 /* setup_text.c */
 void mm1_setup_menu_draw(void);
 
-/* main_loop.c: the program, from the setup screen to the driver's memory freed; machine.c
-   enters it and leaves to DOS */
+/* main_loop.c: the program, from the setup screen to freeing the driver's memory */
 #define EXIT_PLAYER         'X'             /* exit_code: the player stopped, nothing to show */
 void mm1_run(void);
 

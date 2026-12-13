@@ -1,5 +1,5 @@
 /* gl_api.c - loads the desktop OpenGL functions render.c uses (from Operation Carnage's
- * src/sys/gl_api.cpp). */
+ * src/sys/gl_api.cpp). Android links GLES 2 directly. */
 #ifndef __ANDROID__
 #include "gl_api.h"
 #include <SDL.h>
@@ -19,5 +19,5 @@ int glr_load(void)
     return ok;
 }
 #else
-typedef int gl_api_unused;              /* nothing to load on Android: GLES 2 is linked */
+typedef int gl_api_unused;              /* keeps the file from being empty */
 #endif

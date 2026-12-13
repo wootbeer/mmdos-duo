@@ -1,12 +1,7 @@
-/* audio.h - the engine's sound (engine/audio): the PC speaker as a band-limited square
- * (speaker.c), the sound options (effects.c), custom music (music.c, decode.c), and the mixer
- * that puts them together (mixer.c). No SDL: the platform pulls the samples
- * (eng_audio_render) and plays them, and can write them to a WAV file (wav_out.c).
- *
- * Output: 44100 Hz, stereo, 16 bits, interleaved. Time is the machine's (microseconds of
- * virtual time, pc_time_us): the speaker's changes come with their time, and rendering goes up
- * to a given time. With default settings the output is the same, sample for sample, as the
- * client's sound.c before the engine (Phase 1). */
+/* audio.h - the engine's sound: the PC speaker as a band-limited square (speaker.c), the sound
+ * options (effects.c), the Enhanced voices (sequencer.c, voices.c), custom music (music.c) and
+ * the mixer (mixer.c). No SDL: the platform pulls the samples with eng_audio_render.
+ * Output is 44100 Hz stereo 16-bit. Times are machine time in microseconds. */
 #ifndef ENG_AUDIO_H
 #define ENG_AUDIO_H
 #include <stdint.h>
@@ -25,7 +20,6 @@ enum { ENG_REVERB_OFF, ENG_REVERB_LOW, ENG_REVERB_MEDIUM, ENG_REVERB_HIGH, ENG_R
 enum { ENG_INST_SQUARE, ENG_INST_PULSE25, ENG_INST_PULSE12, ENG_INST_TRIANGLE, ENG_INST_SOFT, ENG_INST_COUNT };
 extern const char *const eng_inst_names[ENG_INST_COUNT];    /* "Square", "Pulse 25%", ... (menu) */
 extern const char *const eng_inst_keys[ENG_INST_COUNT];     /* "square", "pulse25", ... (ini) */
-extern const int eng_inst_defaults[ENG_KINDS];              /* the instrument of each kind, by default */
 #define ENG_MAX_CHANNELS 8
 
 typedef struct {
@@ -68,21 +62,18 @@ extern long eng_audio_changes;          /* speaker changes so far */
 #define ENG_AUDIO_MAX_FRAMES 16384
 int eng_audio_render(double now_us, int16_t *out, int max);
 
-/* ---- the sequencer (sequencer.c): the game's sound starts and timer ticks, tapped ----
-   The engine hears from the game (game/shared/sound.h, sh_sound_tap) each sound it starts and
-   each tick of its timer, and plays the same lists of divisors on voices (the Enhanced path);
-   the game's own speaker goes on as before (the Original path). Times are machine time (us). */
-/* sound n started: its divisors (up to the 0 that ends them), its kind (ENG_KIND_*), and
-   whether it is a jingle (the others stop for it) */
+/* ---- the sequencer (sequencer.c) ----
+   The game reports each sound it starts and each timer tick (game/shared/sound.h), and the
+   Enhanced path plays the same divisor lists on voices. */
+/* sound n started: its divisors (0-terminated), its kind (ENG_KIND_*), and whether it is a
+   jingle (the others stop for it) */
 void eng_seq_start(double us, int n, const uint16_t *notes, int len, int kind, int jingle);
 void eng_seq_tick(double us);           /* a timer tick: each voice its next divisor */
 void eng_seq_stop(double us);           /* the speaker off for good (the game left) */
 /* the sound n started last comes from pan -1 (left) .. 1 (right) */
 void eng_seq_at(double us, int n, float pan);
-/* the self-check (docs/ENGINE.md, "Sound"): one square voice following the game's single
-   voice exactly must give the same events (time, on, divisor) as the speaker. Open starts it
-   (path: where the report goes, or NULL for stderr only); the engine passes each speaker
-   change on; close writes the counts. Returns the mismatches */
+/* the self-check (docs/ENGINE.md, "Sound"): one square voice must give the same events as the
+   speaker. path is the report file (NULL: stderr only); close returns the mismatches */
 int eng_seq_check_open(const char *path);
 void eng_seq_check_speaker(double us, int on, uint16_t div);
 long eng_seq_check_close(long *compared);
@@ -90,15 +81,12 @@ long eng_seq_check_close(long *compared);
 /* ---- custom music (music.c) ---- */
 /* the music folder; a track's name is relative to it (or absolute) */
 void eng_music_folder(const char *dir);
-/* a [music] line: key = value. Keys are context keys (eng_context_keys, engine.h), or a key
-   followed by ".loop" (the loop point in seconds). Value: a file, "file@12.5" (loop from 12.5 s
-   to the end) or "file@12.5-95" (and back at 95 s), "none" (silence) or "keep" (what plays,
-   plays on). Returns 1 if the key was taken */
+/* a [music] line (README): key is a context key or key.loop; value a file, "file@12.5",
+   "file@12.5-95", "none" or "keep". 1 if the key was taken */
 int eng_music_map(const char *key, const char *value);
 void eng_music_clear_map(void);
-/* the screen shown now, as a list of keys from the most to the least particular (NULL ends it):
-   the first one mapped decides. Called every display frame; a change takes effect when it has
-   held a few frames */
+/* the screen's keys now, most particular first, NULL-terminated; the first mapped one decides.
+   Called every display frame; a change takes effect after a few frames */
 void eng_music_context(const char *const *keys);
 /* 1 while a track plays (not fading out) */
 int eng_music_playing(void);
@@ -106,9 +94,7 @@ int eng_music_playing(void);
 const char *eng_music_now(void);
 
 /* ---- save states ---- */
-/* the sound's state (lists of GameVar, game/resume.h; NULL at the end): the square, the options,
-   the sequencer and its voices; not the custom music, which plays on (or starts as the screen
-   says) after a load */
+/* the sound's state (GameVar lists, NULL-terminated); not the custom music, which plays on */
 extern const struct GameVar *const eng_audio_vars[];
 
 /* ---- WAV output (wav_out.c) ---- */

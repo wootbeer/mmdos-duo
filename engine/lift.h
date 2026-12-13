@@ -1,5 +1,5 @@
-/* lift.h - the engine's dispatch of the converted routines (engine/lift.c), for the test rig's
- * checker (rig/verify.c). The games' side is game/lift.h. */
+/* lift.h - the engine's dispatch of the converted routines (lift.c), for the rig's checker
+ * (rig/verify.c). The games' side is game/lift.h. */
 #ifndef ENG_LIFT_H
 #define ENG_LIFT_H
 #include "../game/lift.h"
@@ -24,7 +24,7 @@ typedef struct LiftChecker {
 } LiftChecker;
 extern const LiftChecker *lift_checker;
 
-/* at each step of the machine (eng_clock_step_hook): 1 if a converted routine ran as C */
+/* at each step (eng_clock_step_hook): 1 if a converted routine ran as C */
 int lift_hook(void);
 /* run l's C and do its return (unless it left by jmp_far) */
 void lift_run_c(const Lifted *l);

@@ -1,6 +1,5 @@
-/* digest.c - Mega Man (MM1)'s state digest (game/digest.h): the parts of its memory that are the
- * game's state at the end of a game frame. From RIG_WRITERS runs over every MM1 script (EGA, CGA,
- * Tandy; docs/ENGINE.md, "State digest"):
+/* digest.c - Mega Man (MM1) state digest (game/digest.h): the memory that holds the game's state
+ * at the end of a frame, found with RIG_WRITERS runs over every MM1 script (docs/ENGINE.md):
  *   data 0000-018F   the map's row table
  *   data 87F0        vflags (the setup's choices)
  *   data 87FE-8837   the pages and the camera, the scroll's copy, edges, tick, phase[4], map size

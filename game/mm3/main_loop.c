@@ -1,11 +1,6 @@
-/* main_loop.c - Mega Man 3: the program's entry point and main loop (D5B3-D8A0): the setup
- * screen, loading the sprites, the title pictures, the stage select, the stages frame by
- * frame, pause and quit, the ending, and the way out to DOS.
- *
- * It never returns: the game ends with int 21h function 4Ch, after which the host unwinds
- * (longjmp). Its waits call idle(). It calls the menus' plain functions; the game's routines
- * a frame runs go through call_asm (main_loop.h: that is where the verifier checks them); the
- * ones that wait for keys are nocheck. */
+/* main_loop.c - Mega Man 3: the main loop (D5B3-D8A0): setup screen, title, stage select,
+ * the stages frame by frame, pause and quit, the ending. It never returns. The game's routines
+ * a frame runs go through call_asm, where the verifier checks them; key waits are nocheck. */
 #include "main_loop.h"
 #include "../shared/vtap.h"
 
@@ -97,18 +92,15 @@ static int main_boss_beaten(void)
 #endif
 }
 
-/* the original main loop's own instructions in a frame of play (the 21 from D7A4 to D83F
-   when no key is down). In CGA the game's speed is the CPU's: nothing else waits for the
-   screen. The routines it calls charge their own time (tools/gen_costs.py); this loop never
-   returns, so it charges its own here */
+/* the main loop's own instructions in a frame of play (D7A4-D83F, no key down). This loop
+   never returns, so it charges its own time here. In CGA the game's speed is the CPU's */
 #define LOOP_INSNS      21
 
-/* the stage chosen, frame by frame until it is over: returns to go back to the stage
-   select (beaten, or S after a game over); does not return when the game ends (quit, or
-   the ending after Wily) */
+/* plays the chosen stage. Returns to go back to the stage select; does not return when the
+   game ends (quit, or the ending) */
 static void main_play_stage(void)
 {
-    /* a run taken up again from a safe point (game/resume.h) */
+    /* a resumed run (game/resume.h) */
     if (game_resume.point == MM3_AT_WEAPONS) goto weapons;
     if (game_resume.point == MM3_AT_PAUSE || game_resume.point == MM3_AT_PAUSED) goto pause;
     game_resume_at(MM3_AT_PLAY);
@@ -180,13 +172,11 @@ static void main_play_stage(void)
     }
 }
 
-/* the program, after its entry (machine.c: mm3_main): install the keyboard and disk-error
-   handlers, the setup screen (Esc leaves), the video driver, joystick and timer as chosen, load
-   the sprites, three title pictures (each until Space), then stage select and stage, over and
-   over */
+/* the program after its entry (machine.c: mm3_main): handlers, setup screen, driver, joystick
+   and timer, sprites, three title pictures, then stage select and stage forever */
 void mm3_run(void)
 {
-    /* a run taken up again from a safe point (game/resume.h): straight to the loop it was in */
+    /* a resumed run (game/resume.h): straight to the loop it was in */
     if (game_resume.point == MM3_AT_SELECT) goto select;
     if (game_resume.point) goto play;
     VIA(call_asm(KB_INSTALL), kb_install, kb_install());
