@@ -106,8 +106,16 @@ uint8_t eng_retrace_status(void)
 }
 
 /* ---------------- running ---------------- */
+static double picture_due;
+static int picture_armed;
+
+/* power on: the clock starts again at 0, so a second game run in the same process paces like
+   the first (left running, every instruction was past the frame's end: a frame per instruction) */
 void eng_clock_reset(void)
 {
+    eng_icount = 0;
+    irqs_taken = 0;
+    picture_armed = 0;
     M.next_frame_us = FRAME_US - RETRACE_US;
     M.pic_mask = 0xB8;                /* timer, keyboard on */
     M.pit0_next = pit_period_us(0);
@@ -117,8 +125,6 @@ void eng_clock_reset(void)
    EGA takes the start address at the retrace's start and the pixel panning as it is set, so
    the games set the panning in the retrace (MM1 at its start): the picture is the one of the
    retrace's end. Only a stop: nothing of the machine changes */
-static double picture_due;
-static int picture_armed;
 static void (*on_picture)(void);
 void eng_clock_on_picture(void (*fn)(void)) { on_picture = fn; }
 void eng_clock_picture_arm(void)
