@@ -10,6 +10,7 @@
  * the game culled there (VT_CULLED). */
 #include "osfile.h"
 #include "scene.h"
+#include "display/display.h"
 #include "upscale.h"
 #include "packs.h"
 #include <math.h>
@@ -395,12 +396,6 @@ void eng_scene_tap(const VtEvent *e)
 
 /* ---- drawing ---- */
 
-static void ega_rgb(uint8_t c, uint8_t *o)
-{
-    o[0] = (uint8_t)(((c >> 2) & 1) * 0xAA + ((c >> 5) & 1) * 0x55);
-    o[1] = (uint8_t)(((c >> 1) & 1) * 0xAA + ((c >> 4) & 1) * 0x55);
-    o[2] = (uint8_t)(((c >> 0) & 1) * 0xAA + ((c >> 3) & 1) * 0x55);
-}
 
 /* the colours of a card: EGA the palette the driver set, CGA palette 1 (bright: black, cyan,
    magenta, white; a colour number's low two bits, as the drivers convert them), Tandy the 16
@@ -408,11 +403,10 @@ static void ega_rgb(uint8_t c, uint8_t *o)
 static void palette(int card, uint8_t lut[16][3])
 {
     static const uint8_t cga[4][3] = { {0,0,0}, {0x55,0xFF,0xFF}, {0xFF,0x55,0xFF}, {0xFF,0xFF,0xFF} };
-    static const uint8_t def[16] = { 0, 1, 2, 3, 4, 5, 20, 7, 56, 57, 58, 59, 60, 61, 62, 63 };
     for (int i = 0; i < 16; i++) {
         if (card == VT_CARD_CGA) memcpy(lut[i], cga[i & 3], 3);
-        else if (card == VT_CARD_TANDY) ega_rgb(def[i], lut[i]);
-        else ega_rgb(S.pal[i] & 0x3F, lut[i]);
+        else if (card == VT_CARD_TANDY) eng_display_rgb200((uint8_t)(i < 8 ? i : i + 8), lut[i]);
+        else eng_display_rgb200(S.pal[i], lut[i]);
     }
 }
 

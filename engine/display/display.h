@@ -15,6 +15,7 @@ void eng_display_out(uint16_t port, uint8_t v);
 
 int eng_display_mode(void);             /* the BIOS video mode */
 void eng_display_render(uint8_t *rgb);  /* the graphics screen as 320x200 RGB */
+void eng_display_rgb200(uint8_t c, uint8_t *o);   /* a palette value in a 200-line mode as RGB */
 void eng_display_text(char *out);       /* the text screen as lines ([ ] around inverse video) */
 void eng_display_attrs(void);           /* the text screen's attributes, printed (rig -ta) */
 void eng_display_debug(void);           /* the card's registers, to stderr (the rig's last line) */

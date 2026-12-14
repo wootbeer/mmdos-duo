@@ -20,7 +20,7 @@ nothing on stderr but SDL's notes and the missing-file note mm3_loop_fatal asks 
 import argparse, concurrent.futures, glob, hashlib, os, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-INI = '[video]\nrenderer = enhanced\nwidescreen = 2\n'
+INI = '[video]\nrenderer = enhanced\nwidescreen = 2\n[game]\nslowdown = 0\n'
 
 
 def scripts(names, where='wide'):

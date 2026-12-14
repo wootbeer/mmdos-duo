@@ -32,6 +32,24 @@ final class GameData {
         { "mm1", "Mega Man", "MM.EXE", ".FRM", ".BLK", ".BIN", ".SCN", ".STA" },
         { "mm3", "Mega Man 3", "MM3.EXE", ".VFR", ".ZBL", ".ZSC", ".STA" },
     };
+    /* each game's EXE size, to know it under another name (some copies of Mega Man 3 have
+     * MM.EXE); engine/engine.c find_exe does the same */
+    private static final long[] EXE_SIZE = { 20349, 36114 };
+    private static final String[] EXE_NAMES = { "MM.EXE", "MM3.EXE", "MM1.EXE", "MEGAMAN.EXE", "MEGAMAN3.EXE" };
+
+    /* d is game gi's EXE: its own name unless the size is another game's, or a known name with
+     * the game's size */
+    private static boolean isExe(Doc d, int gi) {
+        if (d.dir) return false;
+        String up = d.name.toUpperCase(Locale.ROOT);
+        if (up.equals(GAMES[gi][2])) {
+            for (int k = 0; k < EXE_SIZE.length; k++) if (k != gi && d.size == EXE_SIZE[k]) return false;
+            return true;
+        }
+        if (d.size != EXE_SIZE[gi]) return false;
+        for (String n : EXE_NAMES) if (up.equals(n)) return true;
+        return false;
+    }
 
     /* the game's EXE is in the app's files */
     static boolean ready(Context ctx, String[] game) {
@@ -88,9 +106,9 @@ final class GameData {
         return out;
     }
 
-    /* breadth first: the files of the first folder holding a file named file (if not null), or of
-     * the first folder named dir; null if none */
-    private List<Doc> find(String rootId, String file, String dir) {
+    /* breadth first: the files of the first folder holding game gi's EXE (gi >= 0), or of the
+     * first folder named dir; null if none */
+    private List<Doc> find(String rootId, int gi, String dir) {
         List<String> level = new ArrayList<String>();
         level.add(rootId);
         for (int depth = 0; depth <= MAX_DEPTH && !level.isEmpty() && budget > 0; depth++) {
@@ -98,7 +116,7 @@ final class GameData {
             for (String id : level) {
                 List<Doc> docs = list(id);
                 for (Doc d : docs) {
-                    if (file != null && !d.dir && d.name.equalsIgnoreCase(file)) return docs;
+                    if (gi >= 0 && isExe(d, gi)) return docs;
                     if (dir != null && d.dir && d.name.equalsIgnoreCase(dir)) return list(d.id);
                 }
                 for (Doc d : docs) if (d.dir && !d.name.startsWith(".")) next.add(d.id);
@@ -111,9 +129,10 @@ final class GameData {
     private String copyAll() throws Exception {
         String rootId = DocumentsContract.getTreeDocumentId(tree);
         StringBuilder msg = new StringBuilder();
-        for (String[] g : GAMES) {
+        for (int gi = 0; gi < GAMES.length; gi++) {
+            String[] g = GAMES[gi];
             budget = MAX_ENTRIES;
-            List<Doc> docs = find(rootId, g[2], null);
+            List<Doc> docs = find(rootId, gi, null);
             if (docs == null) continue;
             File dst = new File(ctx.getFilesDir(), g[0]), tmp = new File(ctx.getFilesDir(), g[0] + ".new");
             deleteTree(tmp);
@@ -122,9 +141,12 @@ final class GameData {
             for (Doc d : docs) {
                 if (d.dir) continue;
                 String up = d.name.toUpperCase(Locale.ROOT);
-                boolean want = up.equals(g[2]);
-                for (int k = 3; k < g.length && !want; k++) want = up.endsWith(g[k]);
-                if (!want) continue;
+                if (isExe(d, gi)) up = g[2];            /* copied under the game's own name */
+                else {
+                    boolean want = false;
+                    for (int k = 3; k < g.length && !want; k++) want = up.endsWith(g[k]);
+                    if (!want) continue;
+                }
                 copyDoc(d, new File(tmp, up));
                 n++;
             }
@@ -145,7 +167,7 @@ final class GameData {
 
     /* copy the music folder to files/music; returns the count, -1 if there is none */
     private int copyMusic(String rootId) throws Exception {
-        List<Doc> docs = find(rootId, null, "music");
+        List<Doc> docs = find(rootId, -1, "music");
         if (docs == null) return -1;
         File dst = new File(ctx.getFilesDir(), "music"), tmp = new File(ctx.getFilesDir(), "music.new");
         deleteTree(tmp);

@@ -20,7 +20,7 @@ static const uint8_t eng_sound_kinds[13] = {
 #define ENG_JINGLES (1 << 7)
 
 const GameModule mm1_module = {
-    .id = "mm1", .title = "Mega Man (1990)", .exe = "MM.EXE",
+    .id = "mm1", .title = "Mega Man (1990)", .exe = "MM.EXE", .exe_size = 20349,
     .main = mm1_main, .saved = mm1_saved_vars,
     .digest = mm1_state_digest, .frame_hook = &mm1_frame_hook,
     .sound_lists = 0x0246, .nsounds = 13, .sound_kinds = eng_sound_kinds, .jingles = ENG_JINGLES,
@@ -33,7 +33,7 @@ const GameModule mm1_module = {
 };
 
 const GameModule mm3_module = {
-    .id = "mm3", .title = "Mega Man 3: The Robots are Revolting (1992)", .exe = "MM3.EXE",
+    .id = "mm3", .title = "Mega Man 3: The Robots are Revolting (1992)", .exe = "MM3.EXE", .exe_size = 36114,
     .main = mm3_main, .saved = mm3_saved_vars,
     .digest = mm3_state_digest, .frame_hook = &mm3_frame_hook,
     .sound_lists = 0x0256, .nsounds = 13, .sound_kinds = eng_sound_kinds, .jingles = ENG_JINGLES,

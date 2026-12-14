@@ -45,10 +45,38 @@ int eng_view_extra_now(void)
 
 const GameModule *eng_game(void) { return eng_cur; }
 
+static long file_size(const char *path)
+{
+    FILE *f = eng_fopen(path, "rb");
+    if (!f) return -1;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fclose(f);
+    return n;
+}
+
+/* Find a game's EXE in dir. Some copies have another name (Mega Man 3 as MM.EXE), so any of
+   the known names is taken if its size is the game's. The game's own name is taken unless its
+   size is another game's. */
+static int find_exe(const GameModule *g, const char *dir, char *path, size_t n)
+{
+    static const char *const names[] = { "MM.EXE", "MM3.EXE", "MM1.EXE", "MEGAMAN.EXE", "MEGAMAN3.EXE" };
+    if (eng_file_find(dir, g->exe, path, n)) {
+        long sz = file_size(path);
+        int other = 0;
+        for (int k = 0; k < ENG_NGAMES; k++)
+            if (eng_games[k] != g && eng_games[k]->exe_size == sz) other = 1;
+        if (!other) return 1;
+    }
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (eng_file_find(dir, names[i], path, n) && file_size(path) == g->exe_size) return 1;
+    return 0;
+}
+
 int eng_game_in(const GameModule *g, const char *dir)
 {
     char p[1100];
-    return eng_file_find(dir, g->exe, p, sizeof p);
+    return find_exe(g, dir, p, sizeof p);
 }
 
 /* the speaker changed: at the volume of the kind of sound playing */
@@ -152,7 +180,7 @@ static void eng_display_frame(void)
 static int eng_load_exe(const GameModule *g, const char *dir)
 {
     char exe[1100];
-    if (!eng_file_find(dir, g->exe, exe, sizeof exe)) snprintf(exe, sizeof exe, "%s/%s", dir, g->exe);
+    if (!find_exe(g, dir, exe, sizeof exe)) snprintf(exe, sizeof exe, "%s/%s", dir, g->exe);
     eng_image_init(dir);
     if (eng_image_load(exe) || eng_image_unpack() < 0) { fprintf(stderr, "cannot load %s\n", exe); return 0; }
     lift_init(g->lifted, *g->nlifted, g->code_para, g->data_para, 1);

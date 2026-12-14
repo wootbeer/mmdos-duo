@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.1
+
+### Changed
+- Game slowdown is 3 by default (3 presses of F2). F1 lowers it; Game slowdown in the settings
+  sets it from 0 to 64. A setting already saved in mmdos-duo.ini is kept.
+
+### Fixed
+- EGA and VGA colours: the palette was read as on a 350-line screen, so brown showed as dark
+  yellow and the bright colours were off (everything looked too yellow)
+- A game's EXE is found under another name if its size is right, for copies of Mega Man 3
+  that have MM.EXE instead of MM3.EXE (Android too)
+
 ## 0.1.0
 
 First release.

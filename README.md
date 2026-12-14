@@ -22,7 +22,8 @@ Made for retro handhelds, but works with keyboard, gamepad and touch.
 - **God mode**, and the games' own slowdown kept as a setting
 - Some bugs of the originals fixed, see the [changelog](CHANGELOG.md)
 
-Everything plays as it did on DOS by default. The extras are all in the settings.
+Everything plays as it did on DOS by default, except a slight Game slowdown (3). The extras are
+all in the settings.
 
 ## Download
 Get the latest version from [Releases](https://github.com/wootbeer/mmdos-duo/releases).
@@ -57,7 +58,8 @@ Put each game in its own folder next to the program:
 | Mega Man | `gamefiles/mm1` | MM.EXE, *.FRM, *.BLK, *.BIN, *.SCN, *.STA | `6681f504f208a59bfd29af5eb97c43abfb9d71bd` |
 | Mega Man 3 | `gamefiles/mm3` | MM3.EXE, *.VFR, *.ZBL, *.ZSC, *.STA | `b3e8eab6c477a9e3466039e4742ed5103e0d8b44` |
 
-You can have just one of the two. Folder and file names can be in any letter case.
+You can have just one of the two. Folder and file names can be in any letter case. Some copies of
+Mega Man 3 call the EXE `MM.EXE`: that works too.
 
 ## Controls
 | | Keyboard | Gamepad |
@@ -84,12 +86,14 @@ right. Android's Back button opens the settings.
 ## Settings
 F12, or Back on a gamepad. They work in a game and on the game list, and the game waits while
 they are open.
+- **Game slowdown**: if a game runs too fast, press F2 a few times in the game (F1 undoes it), or set
+  it here. Each step adds a delay to every frame. Around 6 to 8 the games drop to half speed.
 - **Display**: 4:3, stretch or integer scaling, full screen, screen filter, colour, brightness,
   frame rate counter
 - **Enhanced video**: smooth scrolling, widescreen, interpolation, upscaling, replacement packs
 - **Sound**: volume, speaker tone, stereo, reverb, bass boost, a volume for each kind of sound
 - **Enhanced sound** and **custom music**
-- **Game**: slowdown, God mode
+- **Game**: God mode
 - **Controls**: keys and buttons, and the touch controls on Android
 - **Save states**: save, load, slot, restart stage, rewind
 

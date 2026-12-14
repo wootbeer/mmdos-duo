@@ -18,6 +18,7 @@
 typedef struct GameModule {
     const char *id;                     /* "mm1", "mm3": also the [music] keys' prefix */
     const char *title, *exe;
+    long exe_size;                      /* the EXE's size, to know it under another name */
     int  (*load)(const struct GameModule *g, const char *dir);   /* the EXE into memory; 1 done */
     void (*run)(void);                  /* runs the game until it goes back to DOS (NULL: from the EXE's entry) */
     void (*main)(void);                 /* its C main, where a run resumed at a safe point starts (game/resume.h) */

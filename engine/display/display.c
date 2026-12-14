@@ -12,6 +12,7 @@
 
 /* ---------------- EGA ---------------- */
 static const uint8_t ega_default_pal[16] = { 0, 1, 2, 3, 4, 5, 20, 7, 56, 57, 58, 59, 60, 61, 62, 63 };
+static const uint8_t ega200_default_pal[16] = { 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23 };
 
 static uint8_t ega_read(uint32_t a)
 {
@@ -104,7 +105,7 @@ static void set_mode(int m)
         memset(M.mem + 0xB8000, 0, 0x8000);
         memset(M.plane, 0, sizeof M.plane);
     }
-    memcpy(M.attr, ega_default_pal, 16);
+    memcpy(M.attr, M.vmode == 0x0D ? ega200_default_pal : ega_default_pal, 16);
     M.seq[2] = 0x0F; memset(M.gc, 0, sizeof M.gc); M.gc[8] = 0xFF; M.gc[7] = 0x0F;
     M.crtc[0x0C] = M.crtc[0x0D] = 0; M.crtc[0x13] = M.vmode == 0x0D ? 20 : 40;
     M.crtc[0x12] = 0xC7; M.crtc[0x07] = 0x1F; M.crtc[0x18] = 0xFF;
@@ -164,6 +165,17 @@ static void ega_rgb(uint8_t c, uint8_t *o)
     o[2] = ((c >> 0) & 1) * 0xAA + ((c >> 3) & 1) * 0x55;
 }
 
+/* In the 200-line modes (0Dh) the EGA drives a CGA-type monitor: bits 0-2 are blue, green and
+   red, bit 4 the intensity, bits 3 and 5 unused. The monitor shows dark yellow as brown. A VGA
+   loads its DAC with the same colours for these modes. */
+void eng_display_rgb200(uint8_t c, uint8_t *o)
+{
+    int i = (c >> 4) & 1;
+    o[0] = ((c >> 2) & 1) * 0xAA + i * 0x55;
+    o[1] = ((c & 7) == 6 && !i) ? 0x55 : ((c >> 1) & 1) * 0xAA + i * 0x55;
+    o[2] = (c & 1) * 0xAA + i * 0x55;
+}
+
 void eng_display_render(uint8_t *rgb)
 {
     if (M.vmode == 0x0D) {
@@ -177,12 +189,12 @@ void eng_display_render(uint8_t *rgb)
                 if (y > vde) { memset(rgb + (y * 320 + x) * 3, 0, 3); continue; }
                 if (y > lc) { int xx = x; uint16_t o = (y - lc - 1) * pitch + xx / 8; int b = 7 - (xx & 7), c = 0;
                     for (int p = 0; p < 4; p++) c |= ((M.plane[p][o] >> b) & 1) << p;
-                    ega_rgb(M.attr[c] & 0x3F, rgb + (y * 320 + x) * 3); continue; }
+                    eng_display_rgb200(M.attr[c], rgb + (y * 320 + x) * 3); continue; }
                 int xx = x + pan;
                 uint16_t o = start + y * pitch + xx / 8;
                 int b = 7 - (xx & 7), c = 0;
                 for (int p = 0; p < 4; p++) c |= ((M.plane[p][o] >> b) & 1) << p;
-                ega_rgb(M.attr[c] & 0x3F, rgb + (y * 320 + x) * 3);
+                eng_display_rgb200(M.attr[c], rgb + (y * 320 + x) * 3);
             }
     } else if (M.vmode == 4 || M.vmode == 5) {
         static const uint8_t cga[4][3] = { {0,0,0}, {0x55,0xFF,0xFF}, {0xFF,0x55,0xFF}, {0xFF,0xFF,0xFF} };
