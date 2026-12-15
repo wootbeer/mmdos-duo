@@ -6,9 +6,10 @@
 #define DOOR_OPEN       0x10            /* step: open (counting up 8 a frame of the door) */
 #define DOOR_SHUT       0x20            /* step: shut again, done */
 #define door_anim       V8(0x5F07)      /* the closing door's step, for the video drivers */
-#define stage_index     V16(0x1A71)     /* the stage * 2 */
-#define boss_handler(i) V16(0x1A61 + (i))   /* the boss's handler, by stage_index */
-#define LAST_STAGE      0x0C            /* stage_index of the last stage: the view does not move */
+#define boss_index      V16(0x1A71)     /* the stage * 2; in Wily's castle, the part (wily_part) */
+#define boss_handler(i) V16(0x1A61 + (i))   /* the boss's handler, by boss_index: the six Robot
+                                               Masters, the Doc Bot, Dr. Wily */
+#define DOCBOT_PART     0x0C            /* the Doc Bot's part of Wily's castle: the view does not move */
 #define STATUS_WALK     0x03            /* player_status: walking through a door */
 #define STATUS_NO_SCROLL 0x02           /* through the last stage's door */
 /* the view the next frame shows: in pixels and the pixels into its tile */
@@ -76,7 +77,7 @@ static uint16_t align_step(uint16_t d, uint16_t fine)
 }
 
 /* the door to the boss room: opens, walks the player in while the view scrolls to the room
-   (the door's area), closes, and puts the stage's boss in slot 0. No scroll on the last stage */
+   (the door's area), closes, and puts the stage's boss in slot 0. No scroll for the Doc Bot */
 static int boss_door_frame(Mm3Obj *o)
 {
     if (!(o->flags & OBJ_ACTIVE)) {
@@ -103,13 +104,13 @@ static int boss_door_frame(Mm3Obj *o)
         int16_t step_x = ahead(o, 2), step_y = 0;
         auto_move_dx = step_x; auto_move_dy = step_y;
         auto_scroll_x = step_x; auto_scroll_y = step_y;
-        if (stage_index != LAST_STAGE) {
+        if (boss_index != DOCBOT_PART) {
             step_x = (int16_t)align_step(o->area_left - view_next_x, view_next_fine_x);
             step_y = (int16_t)align_step(o->area_top - view_next_y, view_next_fine_y);
             auto_scroll_x = step_x; auto_scroll_y = step_y;
         }
         REGS(dx = (uint16_t)step_y);                /* (as the original leaves it) */
-        if (stage_index != LAST_STAGE && (step_x | step_y)) return ENDED(0, 0);   /* still scrolling */
+        if (boss_index != DOCBOT_PART && (step_x | step_y)) return ENDED(0, 0);   /* still scrolling */
         int ended;
         if (!door_closing(o, &ended)) return ended;
         player_status &= ~STATUS_AUTO;
@@ -119,14 +120,14 @@ static int boss_door_frame(Mm3Obj *o)
     /* touched: the boss comes in, and the stage freezes for the door */
     Mm3Obj *boss = boss_obj();
     boss->flags = OBJ_PRESENT;
-    boss->handler = boss_handler(stage_index);
+    boss->handler = boss_handler(boss_index);
     boss->facing = ~o->facing;
     boss->home_x = o->area_right;
     boss->home_y = o->area_bottom;
     auto_stop();
-    REGS(bx = stage_index);                         /* (as the original leaves it) */
+    REGS(bx = boss_index);                          /* (as the original leaves it) */
     player_status = STATUS_DOOR;
-    if (stage_index != LAST_STAGE) return ENDED_CMP(stage_index, LAST_STAGE);
+    if (boss_index != DOCBOT_PART) return ENDED_CMP(boss_index, DOCBOT_PART);
     player_status = STATUS_AUTO | STATUS_NO_SCROLL;
     return ENDED(0, 1);
 }

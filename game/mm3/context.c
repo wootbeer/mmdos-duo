@@ -77,9 +77,10 @@ static void mm3_ctx_frame(EngContext *c)
     if (m3ctx_screen != ENG_CTX_STAGE) return;
     /* the stages by their maps (FOILRIG, FOCEAN, ...), then Wily's castle */
     static const char *const names[7] = { "oilrig", "ocean", "tanker", "refinery", "sewer", "city", "wily" };
+    static const char *const masters[6] = { "bitman", "sharkman", "waveman", "oilman", "blademan", "torchman" };
     uint16_t s = CTX_STAGE_INDEX;
     c->stage = s <= CTX_WILY && !(s & 1) ? names[s / 2] : "unknown";
-    if (s < CTX_WILY) c->stage_no = s / 2 + 1;
+    if (s < CTX_WILY && !(s & 1)) { c->stage_no = s / 2 + 1; c->master = masters[s / 2]; }
     if (s == CTX_WILY) c->part = (CTX_WILY_PART & 0x0F) / 2 + 1;
     c->boss = m3ctx_games - m3ctx_boss_at < CTX_BOSS_RECENT;
     if (CTX_ROOM & CTX_ROOM_BEATEN) c->screen = ENG_CTX_STAGE_CLEAR;

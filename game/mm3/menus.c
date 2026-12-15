@@ -290,7 +290,8 @@ void stage_select(void)
 
 /* ---- the weapon menu ---- */
 
-/* the weapon key for each weapon: P (Mega Buster), then the robot masters' */
+/* the weapon key for each weapon: P (Plasma Cannon), then the Robot Masters': B, S, W, O, L, T.
+   The manual says C for the Bit Cannon and B for the Blade Launcher; the game takes B and L */
 static const uint8_t menu_weapon_keys[7] = { SC_P, SC_B, SC_S, SC_W, SC_O, SC_L, SC_T };
 
 /* an energy bar straight on the screen, at tile column col of the menu's bar row */

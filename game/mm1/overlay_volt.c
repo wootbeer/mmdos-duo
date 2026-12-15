@@ -1,6 +1,7 @@
-/* overlay_volt.c - Mega Man (MM1): VOLT.BIN, Voltman's stage: door events that bring enemies in,
- * tiles that come and go (the first set hurts), a gate and the boss. Routines reached by offset
- * are in the table at the end. Source: decomp/mm1/overlays/VOLT.ASM. */
+/* overlay_volt.c - Mega Man (MM1): VOLT.BIN, Voltman's stage, the Paralyzing Power Plant (the
+ * manual's names here: Bird, Firefly, Spyder, Sentry Bee, Eel-ectric, Frogbot): door events that
+ * bring enemies in, tiles that come and go (the first set hurts), a gate and the boss. Routines
+ * reached by offset are in the table at the end. Source: decomp/mm1/overlays/VOLT.ASM. */
 #include "overlay.h"
 
 /* the overlay's objects */
@@ -9,18 +10,18 @@
 #define ITEMS_LAST      0x043C
 #define SPARKS          0x0458          /* nine sparks that run to and fro, or fall from a spout */
 #define SPARKS_LAST     0x0538
-#define FLIER           0x0554          /* one that flies in waves from the right */
-#define RUNNER          0x0570          /* one that runs right and throws bolts */
+#define BIRD            0x0554          /* one that flies in waves from the right */
+#define FIREFLY         0x0570          /* one that runs right and throws bolts */
 #define BOLTS           0x058C          /* its four bolts */
 #define BOLTS_LAST      0x05E0
-#define DROPPERS        0x05FC          /* four that drop down and walk */
-#define DROPPERS_LAST   0x0650
-#define SWINGERS        0x066C          /* three that swing about, drifting at the player */
-#define SWINGERS_LAST   0x06A4
-#define WALKERS         0x06C0          /* four big walkers */
-#define WALKERS_LAST    0x0714
-#define HOPPERS         0x0730          /* four that hop at the player */
-#define HOPPERS_LAST    0x0784
+#define SPYDERS         0x05FC          /* four Spyders: drop down and walk */
+#define SPYDERS_LAST    0x0650
+#define BEES            0x066C          /* three Sentry Bees: swing about, drifting at the player */
+#define BEES_LAST       0x06A4
+#define EELS            0x06C0          /* four Eel-ectrics */
+#define EELS_LAST       0x0714
+#define FROGBOTS        0x0730          /* four Frogbots: hop at the player */
+#define FROGBOTS_LAST   0x0784
 #define BOSS            0x07A0          /* Voltman */
 #define SHIELD          0x07BC          /* his four bolts (a shield, then thrown) */
 #define SIDE_SHOTS      0x082C          /* and two shots to the sides when he throws */
@@ -43,28 +44,28 @@
 #define GATE_ROW_AT     0x0C00
 #define GATE_COL        C16(GATE_COL_AT)
 #define GATE_ROW        C16(GATE_ROW_AT)
-#define MOVE_X          0x0C02          /* the hoppers' move this frame (and +2: up) */
+#define MOVE_X          0x0C02          /* the frogbots' move this frame (and +2: up) */
 #define FLASH_VARS      0x0C06          /* tiles that come and go (OvlFlash), with the camera's tile */
 #define SELF_CALL       0x0C12          /* a far pointer to one of the overlay's own events */
 
 /* routines the variables point at */
 enum { A_NO_TRANSITION = 0x0C84, A_NOTHING = 0x0C87, A_FIRST = 0x0C88, A_END_FIRST = 0x0EBF,
-       A_END_SWINGERS = 0x10A8, A_RUNNER = 0x10E6, A_END_RUNNER = 0x1196, A_END_DROPPERS = 0x12C8,
-       A_END_SWINGERS_LOW = 0x1477, A_END_FLASH = 0x14E0, A_LOWER = 0x14E8, A_END_LOWER = 0x172B,
+       A_END_BEES = 0x10A8, A_FIREFLY = 0x10E6, A_END_FIREFLY = 0x1196, A_END_SPYDERS = 0x12C8,
+       A_END_BEES_LOW = 0x1477, A_END_FLASH = 0x14E0, A_LOWER = 0x14E8, A_END_LOWER = 0x172B,
        A_GATE_NOTHING = 0x1837, A_END_BOSS = 0x19A9, A_RESTART_START = 0x25C5,
-       A_RESTART_RUNNER = 0x25DD, A_RESTART_LOWER = 0x25FA, A_RESTART_GATE = 0x2612 };
+       A_RESTART_FIREFLY = 0x25DD, A_RESTART_LOWER = 0x25FA, A_RESTART_GATE = 0x2612 };
 
 /* frames */
 #define FR_SPARK        0x011C          /* and the next */
-#define FR_BOLT         0x0140          /* the runner's bolts: three */
-#define FR_FLIER        0x0176          /* three */
-#define FR_RUNNER       0x01AC          /* running (two), then throwing (two) */
-#define FR_DROPPER      0x01F4          /* falling; walking: FR_DROPPER_WALK and the next */
-#define FR_DROPPER_WALK 0x0206
-#define FR_SWINGER      0x022A
-#define FR_WALKER       0x024E          /* four */
-#define FR_HOPPER       0x0296          /* standing; hopping the next */
-#define FR_HOPPER_HOP   0x02A8
+#define FR_BOLT         0x0140          /* the firefly's bolts: three */
+#define FR_BIRD         0x0176          /* three */
+#define FR_FIREFLY      0x01AC          /* running (two), then throwing (two) */
+#define FR_SPYDER       0x01F4          /* falling; walking: FR_SPYDER_WALK and the next */
+#define FR_SPYDER_WALK 0x0206
+#define FR_BEE          0x022A
+#define FR_EEL          0x024E          /* four */
+#define FR_FROGBOT      0x0296          /* standing; hopping the next */
+#define FR_FROGBOT_HOP  0x02A8
 #define FR_VOLTMAN      0x02BA
 #define FR_VOLT_BOLT    0x02F0
 
@@ -74,15 +75,15 @@ enum { A_NO_TRANSITION = 0x0C84, A_NOTHING = 0x0C87, A_FIRST = 0x0C88, A_END_FIR
 #define spout_vx        var[0]          /* a falling spark starts again from its spout, thrown so */
 #define spout_x         var[1]
 #define spout_y         var[3]
-#define swing_back      var[0]          /* a swinger comes back this far across; its speeds swing by */
+#define swing_back      var[0]          /* a bee comes back this far across; its speeds swing by */
 #define swing_x         var[1]
 #define swing_y         var[3]
-#define run_end         var[0]          /* the runner runs from run_start round to run_end */
+#define run_end         var[0]          /* the firefly runs from run_start round to run_end */
 #define run_start       var[1]
-#define dropper_floor   var[2]
-#define hop_right       var[0]          /* a hopper turns back at these */
+#define spyder_floor    var[2]
+#define hop_right       var[0]          /* a frogbot turns back at these */
 #define hop_left        var[1]
-#define walk_speed      vy              /* a walker walks at this */
+#define walk_speed      vy              /* an eel walks at this */
 
 /* the gates: where their tiles start (going up), their tiles; the boss's corridor */
 #define GATE_AT_ROW     0x33
@@ -93,9 +94,9 @@ enum { A_NO_TRANSITION = 0x0C84, A_NOTHING = 0x0C87, A_FIRST = 0x0C88, A_END_FIR
 
 /* sounds */
 #define SND_SPARK       6               /* a spark turns or starts again, on screen */
-#define SND_HUM         0x0C            /* a walker, every 16 frames on screen */
+#define SND_HUM         0x0C            /* an eel, every 16 frames on screen */
 
-/* the map tiles the lower swingers' end puts back, and where */
+/* the map tiles the lower bees' end puts back, and where */
 #define LOW_TILE_A_AT   0x36EA
 #define LOW_TILE_B_AT   0x37DA
 enum { LOW_TILE_A = 0xD0, LOW_TILE_B = 0xD2 };
@@ -174,15 +175,15 @@ static void volt_spark_spouts(Mm1Obj *o, uint16_t x, int16_t vx, uint16_t y)
     o->spout_y = y;
 }
 
-/* a swinger: speeds vx, vy swing by sx, sy a frame; when destroyed it returns `back` across */
-static void volt_swinger_comes(Mm1Obj *o, uint8_t face, uint16_t x, uint16_t y, int16_t vx, int16_t vy,
+/* a bee: speeds vx, vy swing by sx, sy a frame; when destroyed it returns `back` across */
+static void volt_bee_comes(Mm1Obj *o, uint8_t face, uint16_t x, uint16_t y, int16_t vx, int16_t vy,
                                int16_t sx, int16_t sy, int16_t back)
 {
     o->flags |= OBJ_ACTIVE | OBJ_AGAIN;
     o->energy = 1;
     o->damage = 1;
     o->facing = face;
-    o->frame = FR_SWINGER;
+    o->frame = FR_BEE;
     o->x = x;
     o->y = y;
     o->vx = vx;
@@ -192,14 +193,14 @@ static void volt_swinger_comes(Mm1Obj *o, uint8_t face, uint16_t x, uint16_t y, 
     o->swing_back = (uint16_t)back;
 }
 
-/* the runner at x, y, going round from start to end; its bolts' damage and frame */
-static void volt_runner_comes(uint16_t x, uint16_t y, uint16_t start, uint16_t end)
+/* the firefly at x, y, going round from start to end; its bolts' damage and frame */
+static void volt_firefly_comes(uint16_t x, uint16_t y, uint16_t start, uint16_t end)
 {
-    Mm1Obj *r = ovl_obj(RUNNER);
+    Mm1Obj *r = ovl_obj(FIREFLY);
     r->flags |= OBJ_ACTIVE | OBJ_AGAIN;
     r->energy = 2;
     r->damage = 8;
-    r->frame = FR_RUNNER;
+    r->frame = FR_FIREFLY;
     r->x = x;
     r->y = y;
     r->run_start = start;
@@ -210,41 +211,41 @@ static void volt_runner_comes(uint16_t x, uint16_t y, uint16_t start, uint16_t e
     }
 }
 
-/* a dropper at x, y facing face, walking at vx, landing at height floor */
-static void volt_dropper_comes(Mm1Obj *o, uint8_t face, uint16_t x, uint16_t y, int16_t vx, uint16_t floor)
+/* a spyder at x, y facing face, walking at vx, landing at height floor */
+static void volt_spyder_comes(Mm1Obj *o, uint8_t face, uint16_t x, uint16_t y, int16_t vx, uint16_t floor)
 {
     o->flags |= OBJ_ACTIVE;
     o->facing = face;
     o->energy = 1;
     o->damage = 2;
-    o->frame = FR_DROPPER;
+    o->frame = FR_SPYDER;
     o->x = x;
     o->y = y;
     o->vx = vx;
-    o->dropper_floor = floor;
+    o->spyder_floor = floor;
 }
 
-/* a walker at x, y walking at speed v */
-static void volt_walker_comes(Mm1Obj *o, uint16_t x, uint16_t y, int16_t v)
+/* an eel at x, y walking at speed v */
+static void volt_eel_comes(Mm1Obj *o, uint16_t x, uint16_t y, int16_t v)
 {
     o->flags |= OBJ_ACTIVE;
     o->energy = 8;
     o->damage = 6;
-    o->frame = FR_WALKER;
+    o->frame = FR_EEL;
     o->x = x;
     o->y = y;
     o->walk_speed = v;
 }
 
-/* a hopper at x, y, turning back at left and right */
-static void volt_hopper_comes(Mm1Obj *o, uint16_t x, uint16_t y, uint16_t left, uint16_t right)
+/* a frogbot at x, y, turning back at left and right */
+static void volt_frogbot_comes(Mm1Obj *o, uint16_t x, uint16_t y, uint16_t left, uint16_t right)
 {
     o->flags |= OBJ_ACTIVE;
     o->state = 0;
     o->vy = 0;
     o->energy = 1;
     o->damage = 4;
-    o->frame = FR_HOPPER;
+    o->frame = FR_FROGBOT;
     o->x = x;
     o->y = y;
     o->hop_left = left;
@@ -261,7 +262,7 @@ static void volt_flash_starts(uint16_t script, uint8_t wrap)
     f->count = 0;
 }
 
-/* event at the start (run by the restart too): the flier and nine running sparks. No
+/* event at the start (run by the restart too): the bird and nine running sparks. No
    transition */
 static void volt_first(Mm1Transition *t, const OvlCamera *cam)
 {
@@ -273,12 +274,12 @@ static void volt_first(Mm1Transition *t, const OvlCamera *cam)
     (void)cam;
     volt_event_end(t, A_END_FIRST);
     RESTART = A_RESTART_START;
-    Mm1Obj *f = ovl_obj(FLIER);
+    Mm1Obj *f = ovl_obj(BIRD);
     f->flags |= OBJ_ACTIVE | OBJ_AGAIN;
     f->energy = 4;
     f->damage = 4;
     f->facing = 0xFF;
-    f->frame = FR_FLIER;
+    f->frame = FR_BIRD;
     f->x = 0x1E0;
     f->y = 0xA0;
     f->vy = 0;
@@ -288,55 +289,55 @@ static void volt_first(Mm1Transition *t, const OvlCamera *cam)
     volt_no_more(t);
 }
 
-/* the end of the first event: the flier stops coming back, the sparks go */
+/* the end of the first event: the bird stops coming back, the sparks go */
 static void volt_first_ends(Mm1Transition *t)
 {
     (void)t;
-    ovl_obj(FLIER)->flags &= ~OBJ_AGAIN;
+    ovl_obj(BIRD)->flags &= ~OBJ_AGAIN;
     for (Mm1Obj *o = ovl_obj(SPARKS); o <= ovl_obj(SPARKS_LAST); o++) o->flags &= ~OBJ_ACTIVE;
     REGS(flags_zc(ovl_obj(SPARKS_LAST)->flags == 0, 0));
 }
 
-/* event (two doors): three swingers, and six sparks falling from spouts (if the swingers are not
+/* event (two doors): three bees, and six sparks falling from spouts (if the bees are not
    about already). No transition */
-static void volt_swingers_come(Mm1Transition *t, const OvlCamera *cam)
+static void volt_bees_come(Mm1Transition *t, const OvlCamera *cam)
 {
     static const struct { uint16_t x; int16_t vx; uint16_t y; } spouts[6] = {
         { 0x9D2, -2, 0xC8 }, { 0x9E2, 2, 0xC8 }, { 0xA32, 4, 0xC8 },
         { 0xB6E, 2, 0xC2 }, { 0xBF0, -2, 0xC8 }, { 0xC42, 2, 0xD8 },
     };
     (void)cam;
-    Mm1Obj *w = ovl_obj(SWINGERS), *s = ovl_obj(SPARKS);
+    Mm1Obj *w = ovl_obj(BEES), *s = ovl_obj(SPARKS);
     if (!(w->flags & OBJ_AGAIN)) {
-        volt_event_end(t, A_END_SWINGERS);
-        volt_swinger_comes(&w[0], 0xFF, 0xB80, 0x100, 6, 6, -2, 2, 0x280);
-        volt_swinger_comes(&w[1], 0xFF, 0xB6C, 0x120, 0, -8, 2, -2, 0x280);
-        volt_swinger_comes(&w[2], 0xFF, 0xB76, 0x11E, 8, 2, 2, -2, 0x280);
+        volt_event_end(t, A_END_BEES);
+        volt_bee_comes(&w[0], 0xFF, 0xB80, 0x100, 6, 6, -2, 2, 0x280);
+        volt_bee_comes(&w[1], 0xFF, 0xB6C, 0x120, 0, -8, 2, -2, 0x280);
+        volt_bee_comes(&w[2], 0xFF, 0xB76, 0x11E, 8, 2, 2, -2, 0x280);
         for (int k = 0; k < 6; k++) volt_spark_spouts(&s[k], spouts[k].x, spouts[k].vx, spouts[k].y);
     }
     volt_no_more(t);
 }
 
 /* the end of that event (and of the tiles that come and go) */
-static void volt_swingers_end(Mm1Transition *t)
+static void volt_bees_end(Mm1Transition *t)
 {
     (void)t;
-    for (Mm1Obj *o = ovl_obj(SWINGERS); o <= ovl_obj(SWINGERS_LAST); o++) o->flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
+    for (Mm1Obj *o = ovl_obj(BEES); o <= ovl_obj(BEES_LAST); o++) o->flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
     Mm1Obj *s = ovl_obj(SPARKS);
     for (int k = 0; k < 6; k++) s[k].flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
     REGS(flags_zc(s[5].flags == 0, 0));
     volt_flash_vars()->at = 0;
 }
 
-/* event (two doors): the runner, and tiles that come and go and hurt, if the runner is not
+/* event (two doors): the firefly, and tiles that come and go and hurt, if the firefly is not
    about already. No transition */
-static void volt_runner_starts(Mm1Transition *t, const OvlCamera *cam)
+static void volt_firefly_starts(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
-    if (!(ovl_obj(RUNNER)->flags & OBJ_AGAIN)) {
-        volt_event_end(t, A_END_RUNNER);
-        RESTART = A_RESTART_RUNNER;
-        volt_runner_comes(0xBB8, 0x1A0, 0x8A8, 0xE68);
+    if (!(ovl_obj(FIREFLY)->flags & OBJ_AGAIN)) {
+        volt_event_end(t, A_END_FIREFLY);
+        RESTART = A_RESTART_FIREFLY;
+        volt_firefly_comes(0xBB8, 0x1A0, 0x8A8, 0xE68);
         volt_flash_starts(FLASH_FIRST, 0x1F);
         volt_flash_vars()->hurts = 1;
         volt_flash_vars()->damage = 1;
@@ -344,76 +345,76 @@ static void volt_runner_starts(Mm1Transition *t, const OvlCamera *cam)
     volt_no_more(t);
 }
 
-/* the end of that: the runner goes, the tiles stop */
-static void volt_runner_ends(Mm1Transition *t)
+/* the end of that: the firefly goes, the tiles stop */
+static void volt_firefly_ends(Mm1Transition *t)
 {
     (void)t;
-    Mm1Obj *r = ovl_obj(RUNNER);
+    Mm1Obj *r = ovl_obj(FIREFLY);
     r->flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
     REGS(flags_zc(r->flags == 0, 0));
     volt_flash_vars()->at = 0;
 }
 
-/* a dropper's door: dropper k comes (walking left) if it is not about already; the first ends
+/* a spyder's door: spyder k comes (walking left) if it is not about already; the first ends
    the event before. No transition */
-static void volt_dropper_door(Mm1Transition *t, int k, uint16_t x)
+static void volt_spyder_door(Mm1Transition *t, int k, uint16_t x)
 {
-    Mm1Obj *d = ovl_obj(DROPPERS) + k;
+    Mm1Obj *d = ovl_obj(SPYDERS) + k;
     if (!(d->flags & OBJ_ACTIVE)) {
-        if (k == 0) volt_event_end(t, A_END_DROPPERS);
-        volt_dropper_comes(d, 0xFF, x, 0x228, -4, 0x288);
+        if (k == 0) volt_event_end(t, A_END_SPYDERS);
+        volt_spyder_comes(d, 0xFF, x, 0x228, -4, 0x288);
     }
     volt_no_more(t);
 }
 
-/* events: the first of four droppers, and the others */
-static void volt_dropper_a_comes(Mm1Transition *t, const OvlCamera *cam) { (void)cam; volt_dropper_door(t, 0, 0x990); }
-static void volt_dropper_b_comes(Mm1Transition *t, const OvlCamera *cam) { (void)cam; volt_dropper_door(t, 1, 0xA60); }
-static void volt_dropper_c_comes(Mm1Transition *t, const OvlCamera *cam) { (void)cam; volt_dropper_door(t, 2, 0xBF0); }
-static void volt_dropper_d_comes(Mm1Transition *t, const OvlCamera *cam) { (void)cam; volt_dropper_door(t, 3, 0xCC1); }
+/* events: the first of four spyders, and the others */
+static void volt_spyder_a_comes(Mm1Transition *t, const OvlCamera *cam) { (void)cam; volt_spyder_door(t, 0, 0x990); }
+static void volt_spyder_b_comes(Mm1Transition *t, const OvlCamera *cam) { (void)cam; volt_spyder_door(t, 1, 0xA60); }
+static void volt_spyder_c_comes(Mm1Transition *t, const OvlCamera *cam) { (void)cam; volt_spyder_door(t, 2, 0xBF0); }
+static void volt_spyder_d_comes(Mm1Transition *t, const OvlCamera *cam) { (void)cam; volt_spyder_door(t, 3, 0xCC1); }
 
-/* the end of the droppers' event */
-static void volt_droppers_end(Mm1Transition *t)
+/* the end of the spyders' event */
+static void volt_spyders_end(Mm1Transition *t)
 {
     (void)t;
-    for (Mm1Obj *o = ovl_obj(DROPPERS); o <= ovl_obj(DROPPERS_LAST); o++) o->flags &= ~OBJ_ACTIVE;
-    REGS(flags_zc(ovl_obj(DROPPERS_LAST)->flags == 0, 0));
+    for (Mm1Obj *o = ovl_obj(SPYDERS); o <= ovl_obj(SPYDERS_LAST); o++) o->flags &= ~OBJ_ACTIVE;
+    REGS(flags_zc(ovl_obj(SPYDERS_LAST)->flags == 0, 0));
 }
 
-/* event (two doors): three swingers further down (if they are not about already). No
+/* event (two doors): three bees further down (if they are not about already). No
    transition */
-static void volt_low_swingers_come(Mm1Transition *t, const OvlCamera *cam)
+static void volt_low_bees_come(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
-    Mm1Obj *w = ovl_obj(SWINGERS);
+    Mm1Obj *w = ovl_obj(BEES);
     if (!(w->flags & OBJ_AGAIN)) {
-        volt_event_end(t, A_END_SWINGERS_LOW);
-        volt_swinger_comes(&w[0], 0, 0xCAC, 0x30C, 6, 6, -2, 2, -0x1E0);
-        volt_swinger_comes(&w[1], 0, 0xC98, 0x30C, 0, -8, 2, -2, -0x1E0);
-        volt_swinger_comes(&w[2], 0, 0xCA2, 0x30C, 8, 2, 2, -2, -0x1E0);
+        volt_event_end(t, A_END_BEES_LOW);
+        volt_bee_comes(&w[0], 0, 0xCAC, 0x30C, 6, 6, -2, 2, -0x1E0);
+        volt_bee_comes(&w[1], 0, 0xC98, 0x30C, 0, -8, 2, -2, -0x1E0);
+        volt_bee_comes(&w[2], 0, 0xCA2, 0x30C, 8, 2, 2, -2, -0x1E0);
     }
     volt_no_more(t);
 }
 
-/* dropper k comes down there, walking right, if it is not about already. No transition */
-static void volt_low_dropper(Mm1Transition *t, int k, uint16_t x)
+/* spyder k comes down there, walking right, if it is not about already. No transition */
+static void volt_low_spyder(Mm1Transition *t, int k, uint16_t x)
 {
-    Mm1Obj *d = ovl_obj(DROPPERS) + k;
-    if (!(d->flags & OBJ_ACTIVE)) volt_dropper_comes(d, 0, x, 0x2C8, 4, 0x338);
+    Mm1Obj *d = ovl_obj(SPYDERS) + k;
+    if (!(d->flags & OBJ_ACTIVE)) volt_spyder_comes(d, 0, x, 0x2C8, 4, 0x338);
     volt_no_more(t);
 }
 
-/* events: a dropper facing right, and another */
-static void volt_dropper_e_comes(Mm1Transition *t, const OvlCamera *cam) { (void)cam; volt_low_dropper(t, 0, 0xC10); }
-static void volt_dropper_f_comes(Mm1Transition *t, const OvlCamera *cam) { (void)cam; volt_low_dropper(t, 1, 0x9B0); }
+/* events: a spyder facing right, and another */
+static void volt_spyder_e_comes(Mm1Transition *t, const OvlCamera *cam) { (void)cam; volt_low_spyder(t, 0, 0xC10); }
+static void volt_spyder_f_comes(Mm1Transition *t, const OvlCamera *cam) { (void)cam; volt_low_spyder(t, 1, 0x9B0); }
 
-/* the end of the lower swingers' event: they and two droppers go, two map tiles are restored,
+/* the end of the lower bees' event: they and two spyders go, two map tiles are restored,
    the block gets its energy back. The original writes the tiles with al, ah (which the ending
    event may answer with), and pushes di but pops si, so si is left at di. */
-static void volt_low_swingers_end(Mm1Transition *t)
+static void volt_low_bees_end(Mm1Transition *t)
 {
-    for (Mm1Obj *o = ovl_obj(SWINGERS); o <= ovl_obj(SWINGERS_LAST); o++) o->flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
-    Mm1Obj *d = ovl_obj(DROPPERS);
+    for (Mm1Obj *o = ovl_obj(BEES); o <= ovl_obj(BEES_LAST); o++) o->flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
+    Mm1Obj *d = ovl_obj(SPYDERS);
     d[0].flags &= ~OBJ_ACTIVE;
     d[1].flags &= ~OBJ_ACTIVE;
     REGS(flags_zc(d[1].flags == 0, 0));
@@ -441,22 +442,22 @@ static void volt_flash_ends(Mm1Transition *t)
     volt_flash_vars()->at = 0;
 }
 
-/* event: the lower part, the runner again, four walkers, four hoppers. No transition */
+/* event: the lower part, the firefly again, four eels, four frogbots. No transition */
 static void volt_lower(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
     volt_event_end(t, A_END_LOWER);
     RESTART = A_RESTART_LOWER;
-    volt_runner_comes(0x200, 0x3B0, 0x80, 0x830);
-    Mm1Obj *w = ovl_obj(WALKERS), *h = ovl_obj(HOPPERS);
-    volt_walker_comes(&w[0], 0x8A8, 0x4B0, 0x0C);
-    volt_walker_comes(&w[1], 0x590, 0x480, 8);
-    volt_walker_comes(&w[2], 0x3A0, 0x480, 8);
-    volt_walker_comes(&w[3], 0x120, 0x470, 8);
-    volt_hopper_comes(&h[0], 0xA00, 0x4C0, 0x8E0, 0xB40);
-    volt_hopper_comes(&h[1], 0x700, 0x480, 0x680, 0x760);
-    volt_hopper_comes(&h[2], 0x480, 0x440, 0x430, 0x4D0);
-    volt_hopper_comes(&h[3], 0x2C0, 0x430, 0x1F0, 0x2C0);
+    volt_firefly_comes(0x200, 0x3B0, 0x80, 0x830);
+    Mm1Obj *w = ovl_obj(EELS), *h = ovl_obj(FROGBOTS);
+    volt_eel_comes(&w[0], 0x8A8, 0x4B0, 0x0C);
+    volt_eel_comes(&w[1], 0x590, 0x480, 8);
+    volt_eel_comes(&w[2], 0x3A0, 0x480, 8);
+    volt_eel_comes(&w[3], 0x120, 0x470, 8);
+    volt_frogbot_comes(&h[0], 0xA00, 0x4C0, 0x8E0, 0xB40);
+    volt_frogbot_comes(&h[1], 0x700, 0x480, 0x680, 0x760);
+    volt_frogbot_comes(&h[2], 0x480, 0x440, 0x430, 0x4D0);
+    volt_frogbot_comes(&h[3], 0x2C0, 0x430, 0x1F0, 0x2C0);
     volt_no_more(t);
 }
 
@@ -464,10 +465,10 @@ static void volt_lower(Mm1Transition *t, const OvlCamera *cam)
 static void volt_lower_ends(Mm1Transition *t)
 {
     (void)t;
-    ovl_obj(RUNNER)->flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
-    for (Mm1Obj *o = ovl_obj(WALKERS); o <= ovl_obj(WALKERS_LAST); o++) o->flags &= ~OBJ_ACTIVE;
-    for (Mm1Obj *o = ovl_obj(HOPPERS); o <= ovl_obj(HOPPERS_LAST); o++) o->flags &= ~OBJ_ACTIVE;
-    REGS(flags_zc(ovl_obj(HOPPERS_LAST)->flags == 0, 0));
+    ovl_obj(FIREFLY)->flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
+    for (Mm1Obj *o = ovl_obj(EELS); o <= ovl_obj(EELS_LAST); o++) o->flags &= ~OBJ_ACTIVE;
+    for (Mm1Obj *o = ovl_obj(FROGBOTS); o <= ovl_obj(FROGBOTS_LAST); o++) o->flags &= ~OBJ_ACTIVE;
+    REGS(flags_zc(ovl_obj(FROGBOTS_LAST)->flags == 0, 0));
 }
 
 /* ---- the gates ---- */
@@ -573,10 +574,10 @@ static void volt_les_player(void)
     ovl_leaves_bx(ovl_header()->player.off);
 }
 
-/* ---- the flier ---- */
+/* ---- the bird ---- */
 
-/* place the flier 140h (plus the widescreen extension) right of the player, if it keeps coming */
-static void volt_flier_again(Mm1Obj *o)
+/* place the bird 140h (plus the widescreen extension) right of the player, if it keeps coming */
+static void volt_bird_again(Mm1Obj *o)
 {
     if (!(o->flags & OBJ_AGAIN)) return;
     Mm1Obj *pl = ovl_player();
@@ -587,21 +588,21 @@ static void volt_flier_again(Mm1Obj *o)
     ovl_leaves_ax(o->y);                            /* (as the original leaves it) */
 }
 
-/* the flier flies left 4 a frame, bobbing (up to 7 either way), and comes again at the right
+/* the bird flies left 4 a frame, bobbing (up to 7 either way), and comes again at the right
    when A0h (plus the widescreen extension) behind the player or destroyed */
-static void volt_flier_moves(Mm1Obj *o)
+static void volt_bird_moves(Mm1Obj *o)
 {
     ovl_queue(o, o->frame, QUEUE_BACK);
     if (ovl_frozen(&drops)) return;
     if (o->energy == 0) {
         if (ovl_burst(&drops, o)) {
             volt_les_player();
-            volt_flier_again(o);
+            volt_bird_again(o);
         }
         return;
     }
     uint8_t a = ++o->anim;
-    o->frame = !(a & 3) ? FR_FLIER + 2 * FRAME_SIZE : !(a & 2) ? FR_FLIER + FRAME_SIZE : FR_FLIER;
+    o->frame = !(a & 3) ? FR_BIRD + 2 * FRAME_SIZE : !(a & 2) ? FR_BIRD + FRAME_SIZE : FR_BIRD;
     o->x -= 4;
     if (!(a & 1)) {
         o->y += (uint16_t)o->vy;
@@ -615,23 +616,23 @@ static void volt_flier_moves(Mm1Obj *o)
     uint16_t behind = (uint16_t)(ovl_player()->x - 0xA0 - mm1_view_extra());
     ovl_leaves_ax(behind);                          /* (as the original leaves it) */
     if (behind >= o->x) {
-        volt_flier_again(o);
+        volt_bird_again(o);
         return;
     }
     if (ovl_hit_sonic_kills_obj(o, volt_hit(o, HIT_SHOTS))) ovl_beaten(o);
 }
 
-/* the flier */
-static void volt_flier_frame(void)
+/* the bird */
+static void volt_bird_frame(void)
 {
     OvlSaved s = ovl_enter();
-    Mm1Obj *o = ovl_obj(FLIER);
-    if (o->flags & OBJ_ACTIVE) volt_flier_moves(o);
-    ovl_loop_end(FLIER, FLIER);
+    Mm1Obj *o = ovl_obj(BIRD);
+    if (o->flags & OBJ_ACTIVE) volt_bird_moves(o);
+    ovl_loop_end(BIRD, BIRD);
     ovl_leave(s);
 }
 
-/* ---- the walkers ---- */
+/* ---- the eels ---- */
 
 /* hits on a tough enemy: explosions 2 units, else as ovl_hit_sonic_kills_obj. 1 if beaten */
 static int volt_tough_beaten(Mm1Obj *o, OvlHit h)
@@ -646,11 +647,11 @@ static int volt_tough_beaten(Mm1Obj *o, OvlHit h)
     return ovl_hit_sonic_kills_obj(o, h);
 }
 
-/* the walkers: walk, turning at walls, humming every 16 frames on screen */
-static void volt_walkers_frame(void)
+/* the eels: walk, turning at walls, humming every 16 frames on screen */
+static void volt_eels_frame(void)
 {
     OvlSaved s = ovl_enter();
-    for (Mm1Obj *o = ovl_obj(WALKERS); o <= ovl_obj(WALKERS_LAST); o++) {
+    for (Mm1Obj *o = ovl_obj(EELS); o <= ovl_obj(EELS_LAST); o++) {
         if (!(o->flags & OBJ_ACTIVE)) continue;
         Mm1Queued q = ovl_queue(o, o->frame, QUEUE_BACK);
         if (ovl_frozen(&drops)) continue;
@@ -661,7 +662,7 @@ static void volt_walkers_frame(void)
             ovl_sound(SND_HUM);
             sh_sound_at(SND_HUM, o->x);
         }
-        o->frame = (uint16_t)(FR_WALKER + (a & 4 ? FRAME_SIZE : 0) + (a & 8 ? 2 * FRAME_SIZE : 0));
+        o->frame = (uint16_t)(FR_EEL + (a & 4 ? FRAME_SIZE : 0) + (a & 8 ? 2 * FRAME_SIZE : 0));
         Mm1Move m = ovl_move_x(o, o->walk_speed);
         if (m.hit) {
             o->facing = ~o->facing;
@@ -670,11 +671,11 @@ static void volt_walkers_frame(void)
         o->x += m.move;
         if (volt_tough_beaten(o, volt_hit(o, HIT_SHOTS | HIT_THROUGH))) ovl_beaten(o);
     }
-    ovl_loop_end(WALKERS, WALKERS_LAST);
+    ovl_loop_end(EELS, EELS_LAST);
     ovl_leave(s);
 }
 
-/* ---- the runner and its bolts ---- */
+/* ---- the firefly and its bolts ---- */
 
 /* the bolts: after their wait they fly (a sound as they start), and are gone off screen */
 static void volt_bolts_fly(void)
@@ -698,8 +699,8 @@ static void volt_bolts_fly(void)
     }
 }
 
-/* the runner throws its four bolts, their speed across set by its height above the player */
-static void volt_runner_throws(Mm1Obj *o)
+/* the firefly throws its four bolts, their speed across set by its height above the player */
+static void volt_firefly_throws(Mm1Obj *o)
 {
     static const uint8_t wait[4] = { 1, 3, 5, 7 };
     static const int16_t vy[4] = { 0x0A, 0x0C, 0x0A, 6 };
@@ -718,12 +719,12 @@ static void volt_runner_throws(Mm1Obj *o)
     }
 }
 
-/* the runner loops right 12 a frame from run_start to run_end and stops to throw its bolts when
+/* the firefly loops right 12 a frame from run_start to run_end and stops to throw its bolts when
    the player is just ahead. Destroyed, it runs on unseen and comes back at run_start */
-static void volt_runner_moves(Mm1Obj *o)
+static void volt_firefly_moves(Mm1Obj *o)
 {
     int throwing = 0;
-    REGS(si = RUNNER);                              /* (as the original has it) */
+    REGS(si = FIREFLY);                             /* (as the original has it) */
     if (o->flags & OBJ_ACTIVE) {
         ovl_queue(o, o->frame, QUEUE_OPAQUE);
         if (ovl_frozen(&drops)) return;
@@ -738,13 +739,13 @@ static void volt_runner_moves(Mm1Obj *o)
     } else if (!(o->flags & OBJ_AGAIN)) return;
     uint16_t frame, step;
     if (throwing) {                                 /* stopped: throwing */
-        frame = parity_even(--o->count) ? FR_RUNNER : FR_RUNNER + FRAME_SIZE;
-        if (o->count == 0x0D) volt_runner_throws(o);
+        frame = parity_even(--o->count) ? FR_FIREFLY : FR_FIREFLY + FRAME_SIZE;
+        if (o->count == 0x0D) volt_firefly_throws(o);
         frame += 2 * FRAME_SIZE;
         step = 0;
     } else {
         step = 0x0C;
-        frame = ++o->anim & 1 ? FR_RUNNER + FRAME_SIZE : FR_RUNNER;
+        frame = ++o->anim & 1 ? FR_FIREFLY + FRAME_SIZE : FR_FIREFLY;
     }
     o->frame = frame;
     uint16_t x = (uint16_t)(o->x + step);
@@ -773,28 +774,28 @@ static void volt_runner_moves(Mm1Obj *o)
     for (Mm1Obj *b = ovl_obj(BOLTS); b <= ovl_obj(BOLTS_LAST); b++) b->flags &= ~OBJ_ACTIVE;
 }
 
-/* the runner and its bolts */
-static void volt_runner_frame(void)
+/* the firefly and its bolts */
+static void volt_firefly_frame(void)
 {
     OvlSaved s = ovl_enter();
     volt_bolts_fly();
-    volt_runner_moves(ovl_obj(RUNNER));
+    volt_firefly_moves(ovl_obj(FIREFLY));
     ovl_leave(s);
 }
 
 /* ---- the enemies the overlays share ---- */
 
-/* the hoppers */
-static void volt_hoppers_frame(void)
+/* the frogbots */
+static void volt_frogbots_frame(void)
 {
-    ovl_hoppers(&drops, HOPPERS, HOPPERS_LAST, MOVE_X, FR_HOPPER, FR_HOPPER_HOP);
+    ovl_frogbots(&drops, FROGBOTS, FROGBOTS_LAST, MOVE_X, FR_FROGBOT, FR_FROGBOT_HOP);
 }
 
-/* the swingers: their speeds swing, and they drift toward the player; one hit destroys them,
+/* the bees: their speeds swing, and they drift toward the player; one hit destroys them,
    and they come back */
-static void volt_swingers_frame(void)
+static void volt_bees_frame(void)
 {
-    ovl_swingers(&drops, SWINGERS, SWINGERS_LAST, FR_SWINGER);
+    ovl_bees(&drops, BEES, BEES_LAST, FR_BEE);
 }
 
 /* ---- the sparks ---- */
@@ -843,12 +844,12 @@ static void volt_sparks_frame(void)
     ovl_leave(s);
 }
 
-/* ---- the droppers, the boss, the items ---- */
+/* ---- the spyders, the boss, the items ---- */
 
-/* the droppers (ovl_droppers) */
-static void volt_droppers_frame(void)
+/* the spyders (ovl_spyders) */
+static void volt_spyders_frame(void)
 {
-    ovl_droppers(&drops, DROPPERS, DROPPERS_LAST, FR_DROPPER_WALK);
+    ovl_spyders(&drops, SPYDERS, SPYDERS_LAST, FR_SPYDER_WALK);
 }
 
 static const OvlVoltman voltman = { BOSS, SHIELD, FR_VOLTMAN, FR_VOLT_BOLT, 0, 0 };
@@ -873,13 +874,13 @@ static OvlFrame volt_stage_frame(uint8_t screen, uint16_t col, uint16_t row)
     volt_flash_vars()->cam_row = row;
     volt_rand_next();
     volt_tiles_flash();
-    volt_flier_frame();
-    volt_walkers_frame();
-    volt_runner_frame();
-    volt_hoppers_frame();
-    volt_swingers_frame();
+    volt_bird_frame();
+    volt_eels_frame();
+    volt_firefly_frame();
+    volt_frogbots_frame();
+    volt_bees_frame();
     volt_sparks_frame();
-    volt_droppers_frame();
+    volt_spyders_frame();
     volt_items_frame();
     return volt_boss_frame();
 }
@@ -893,7 +894,7 @@ static void volt_self_call(uint16_t event)
     C16(SELF_CALL) = event;
 }
 
-/* after a death before the runner: the first event again (its flags: xor ax, ax), the start */
+/* after a death before the firefly: the first event again (its flags: xor ax, ax), the start */
 static OvlStart volt_again_at_start(void)
 {
     volt_self_call(A_FIRST);
@@ -902,13 +903,13 @@ static OvlStart volt_again_at_start(void)
     return (OvlStart){ 2, 4 };
 }
 
-/* after a death past the runner's door: the event running ends, it runs again */
-static OvlStart volt_again_at_runner(void)
+/* after a death past the firefly's door: the event running ends, it runs again */
+static OvlStart volt_again_at_firefly(void)
 {
     Mm1Transition again;
     ovl_run_end(EVENT_END, &again);
-    volt_self_call(A_RUNNER);
-    volt_runner_starts(&again, NULL);
+    volt_self_call(A_FIREFLY);
+    volt_firefly_starts(&again, NULL);
     return (OvlStart){ 0xD8, 0x19 };
 }
 
@@ -929,7 +930,7 @@ static OvlStart volt_again_at_gate(void)
     return (OvlStart){ 0x3B, 0x2C };
 }
 
-/* a fresh start: gravity for items, sparks, hoppers and boss, flashing tiles off, the first
+/* a fresh start: gravity for items, sparks, frogbots and boss, flashing tiles off, the first
    event and its items */
 static void volt_setup(void)
 {
@@ -940,7 +941,7 @@ static void volt_setup(void)
     Mm1Obj *it = ovl_obj(ITEMS);
     for (Mm1Obj *o = it; o < ovl_obj(ITEMS_LAST); o++) o->phys |= PHYS_GRAVITY;
     for (Mm1Obj *o = ovl_obj(SPARKS); o <= ovl_obj(SPARKS_LAST); o++) o->phys |= PHYS_GRAVITY;
-    for (Mm1Obj *o = ovl_obj(HOPPERS); o <= ovl_obj(HOPPERS_LAST); o++) o->phys |= PHYS_GRAVITY;
+    for (Mm1Obj *o = ovl_obj(FROGBOTS); o <= ovl_obj(FROGBOTS_LAST); o++) o->phys |= PHYS_GRAVITY;
     ovl_obj(BOSS)->phys |= PHYS_GRAVITY;
     volt_flash_vars()->at = 0;
     volt_again_at_start();
@@ -1013,82 +1014,82 @@ void volt_end_first(void)
     ovl_end_regs(volt_first_ends);
 }
 
-// @lift 2FB0:0EFC far overlay=VOLT plain=volt_swingers_come
-void volt_swingers_event(void)
+// @lift 2FB0:0EFC far overlay=VOLT plain=volt_bees_come
+void volt_bees_event(void)
 {
-    ovl_event_regs(volt_swingers_come);
+    ovl_event_regs(volt_bees_come);
 }
 
-// @lift 2FB0:10A8 near overlay=VOLT plain=volt_swingers_end
-void volt_end_swingers(void)
+// @lift 2FB0:10A8 near overlay=VOLT plain=volt_bees_end
+void volt_end_bees(void)
 {
-    ovl_end_regs(volt_swingers_end);
+    ovl_end_regs(volt_bees_end);
 }
 
-// @lift 2FB0:10E6 far overlay=VOLT plain=volt_runner_starts
-void volt_runner_event(void)
+// @lift 2FB0:10E6 far overlay=VOLT plain=volt_firefly_starts
+void volt_firefly_event(void)
 {
-    ovl_event_regs(volt_runner_starts);
+    ovl_event_regs(volt_firefly_starts);
 }
 
-// @lift 2FB0:1196 near overlay=VOLT plain=volt_runner_ends
-void volt_end_runner(void)
+// @lift 2FB0:1196 near overlay=VOLT plain=volt_firefly_ends
+void volt_end_firefly(void)
 {
-    ovl_end_regs(volt_runner_ends);
+    ovl_end_regs(volt_firefly_ends);
 }
 
-// @lift 2FB0:11A4 far overlay=VOLT plain=volt_dropper_a_comes
-void volt_dropper_a(void)
+// @lift 2FB0:11A4 far overlay=VOLT plain=volt_spyder_a_comes
+void volt_spyder_a(void)
 {
-    ovl_event_regs(volt_dropper_a_comes);
+    ovl_event_regs(volt_spyder_a_comes);
 }
 
-// @lift 2FB0:11F6 far overlay=VOLT plain=volt_dropper_b_comes
-void volt_dropper_b(void)
+// @lift 2FB0:11F6 far overlay=VOLT plain=volt_spyder_b_comes
+void volt_spyder_b(void)
 {
-    ovl_event_regs(volt_dropper_b_comes);
+    ovl_event_regs(volt_spyder_b_comes);
 }
 
-// @lift 2FB0:123C far overlay=VOLT plain=volt_dropper_c_comes
-void volt_dropper_c(void)
+// @lift 2FB0:123C far overlay=VOLT plain=volt_spyder_c_comes
+void volt_spyder_c(void)
 {
-    ovl_event_regs(volt_dropper_c_comes);
+    ovl_event_regs(volt_spyder_c_comes);
 }
 
-// @lift 2FB0:1282 far overlay=VOLT plain=volt_dropper_d_comes
-void volt_dropper_d(void)
+// @lift 2FB0:1282 far overlay=VOLT plain=volt_spyder_d_comes
+void volt_spyder_d(void)
 {
-    ovl_event_regs(volt_dropper_d_comes);
+    ovl_event_regs(volt_spyder_d_comes);
 }
 
-// @lift 2FB0:12C8 near overlay=VOLT plain=volt_droppers_end
-void volt_end_droppers(void)
+// @lift 2FB0:12C8 near overlay=VOLT plain=volt_spyders_end
+void volt_end_spyders(void)
 {
-    ovl_end_regs(volt_droppers_end);
+    ovl_end_regs(volt_spyders_end);
 }
 
-// @lift 2FB0:12E1 far overlay=VOLT plain=volt_low_swingers_come
-void volt_swingers_low_event(void)
+// @lift 2FB0:12E1 far overlay=VOLT plain=volt_low_bees_come
+void volt_bees_low_event(void)
 {
-    ovl_event_regs(volt_low_swingers_come);
+    ovl_event_regs(volt_low_bees_come);
 }
 
-// @lift 2FB0:13EB far overlay=VOLT plain=volt_dropper_e_comes
-void volt_dropper_e(void)
+// @lift 2FB0:13EB far overlay=VOLT plain=volt_spyder_e_comes
+void volt_spyder_e(void)
 {
-    ovl_event_regs(volt_dropper_e_comes);
+    ovl_event_regs(volt_spyder_e_comes);
 }
 
-// @lift 2FB0:1431 far overlay=VOLT plain=volt_dropper_f_comes
-void volt_dropper_f(void)
+// @lift 2FB0:1431 far overlay=VOLT plain=volt_spyder_f_comes
+void volt_spyder_f(void)
 {
-    ovl_event_regs(volt_dropper_f_comes);
+    ovl_event_regs(volt_spyder_f_comes);
 }
 
-// @lift 2FB0:1477 near overlay=VOLT plain=volt_low_swingers_end
-void volt_end_swingers_low(void)
+// @lift 2FB0:1477 near overlay=VOLT plain=volt_low_bees_end
+void volt_end_bees_low(void)
 {
-    ovl_end_regs(volt_low_swingers_end);
+    ovl_end_regs(volt_low_bees_end);
 }
 
 // @lift 2FB0:14B1 far overlay=VOLT plain=volt_flash_second
@@ -1159,34 +1160,34 @@ void volt_collide(void)
     volt_hit(ovl_obj(si), ah);
 }
 
-// @lift 2FB0:1B02 near overlay=VOLT plain=volt_flier_frame
-void volt_flier(void)
+// @lift 2FB0:1B02 near overlay=VOLT plain=volt_bird_frame
+void volt_bird(void)
 {
-    volt_flier_frame();
+    volt_bird_frame();
 }
 
-// @lift 2FB0:1BF3 near overlay=VOLT plain=volt_walkers_frame
-void volt_walkers(void)
+// @lift 2FB0:1BF3 near overlay=VOLT plain=volt_eels_frame
+void volt_eels(void)
 {
-    volt_walkers_frame();
+    volt_eels_frame();
 }
 
-// @lift 2FB0:1CC0 near overlay=VOLT plain=volt_runner_frame
-void volt_runner(void)
+// @lift 2FB0:1CC0 near overlay=VOLT plain=volt_firefly_frame
+void volt_firefly(void)
 {
-    volt_runner_frame();
+    volt_firefly_frame();
 }
 
-// @lift 2FB0:1EEA near overlay=VOLT plain=volt_hoppers_frame
-void volt_hoppers(void)
+// @lift 2FB0:1EEA near overlay=VOLT plain=volt_frogbots_frame
+void volt_frogbots(void)
 {
-    volt_hoppers_frame();
+    volt_frogbots_frame();
 }
 
-// @lift 2FB0:1FE4 near overlay=VOLT plain=volt_swingers_frame
-void volt_swingers(void)
+// @lift 2FB0:1FE4 near overlay=VOLT plain=volt_bees_frame
+void volt_bees(void)
 {
-    volt_swingers_frame();
+    volt_bees_frame();
 }
 
 // @lift 2FB0:20AF near overlay=VOLT plain=volt_sparks_frame
@@ -1195,10 +1196,10 @@ void volt_sparks(void)
     volt_sparks_frame();
 }
 
-// @lift 2FB0:2168 near overlay=VOLT plain=volt_droppers_frame
-void volt_droppers(void)
+// @lift 2FB0:2168 near overlay=VOLT plain=volt_spyders_frame
+void volt_spyders(void)
 {
-    volt_droppers_frame();
+    volt_spyders_frame();
 }
 
 // @lift 2FB0:2204 near overlay=VOLT plain=volt_boss_frame
@@ -1228,10 +1229,10 @@ void volt_restart_start(void)
     ovl_restart_regs(volt_again_at_start);
 }
 
-// @lift 2FB0:25DD near overlay=VOLT plain=volt_again_at_runner
-void volt_restart_runner(void)
+// @lift 2FB0:25DD near overlay=VOLT plain=volt_again_at_firefly
+void volt_restart_firefly(void)
 {
-    ovl_restart_regs(volt_again_at_runner);
+    ovl_restart_regs(volt_again_at_firefly);
 }
 
 // @lift 2FB0:25FA near overlay=VOLT plain=volt_again_lower
@@ -1262,19 +1263,19 @@ const OvlRoutine ovl_volt_routines[] = {
     { .off = 0x0C87, .end = volt_end_nothing },
     { .off = 0x0C88, .event = volt_first },
     { .off = 0x0EBF, .end = volt_first_ends },
-    { .off = 0x0EFC, .event = volt_swingers_come },
-    { .off = 0x10A8, .end = volt_swingers_end },
-    { .off = 0x10E6, .event = volt_runner_starts },
-    { .off = 0x1196, .end = volt_runner_ends },
-    { .off = 0x11A4, .event = volt_dropper_a_comes },
-    { .off = 0x11F6, .event = volt_dropper_b_comes },
-    { .off = 0x123C, .event = volt_dropper_c_comes },
-    { .off = 0x1282, .event = volt_dropper_d_comes },
-    { .off = 0x12C8, .end = volt_droppers_end },
-    { .off = 0x12E1, .event = volt_low_swingers_come },
-    { .off = 0x13EB, .event = volt_dropper_e_comes },
-    { .off = 0x1431, .event = volt_dropper_f_comes },
-    { .off = 0x1477, .end = volt_low_swingers_end },
+    { .off = 0x0EFC, .event = volt_bees_come },
+    { .off = 0x10A8, .end = volt_bees_end },
+    { .off = 0x10E6, .event = volt_firefly_starts },
+    { .off = 0x1196, .end = volt_firefly_ends },
+    { .off = 0x11A4, .event = volt_spyder_a_comes },
+    { .off = 0x11F6, .event = volt_spyder_b_comes },
+    { .off = 0x123C, .event = volt_spyder_c_comes },
+    { .off = 0x1282, .event = volt_spyder_d_comes },
+    { .off = 0x12C8, .end = volt_spyders_end },
+    { .off = 0x12E1, .event = volt_low_bees_come },
+    { .off = 0x13EB, .event = volt_spyder_e_comes },
+    { .off = 0x1431, .event = volt_spyder_f_comes },
+    { .off = 0x1477, .end = volt_low_bees_end },
     { .off = 0x14B1, .event = volt_flash_second },
     { .off = 0x14E0, .end = volt_flash_ends },
     { .off = 0x14E8, .event = volt_lower },
@@ -1285,7 +1286,7 @@ const OvlRoutine ovl_volt_routines[] = {
     { .off = 0x19A9, .end = volt_boss_ends },
     { .off = 0x2595, .enemies = volt_stage_frame },
     { .off = 0x25C5, .restart = volt_again_at_start },
-    { .off = 0x25DD, .restart = volt_again_at_runner },
+    { .off = 0x25DD, .restart = volt_again_at_firefly },
     { .off = 0x25FA, .restart = volt_again_lower },
     { .off = 0x2612, .restart = volt_again_at_gate },
     { .off = 0x2625, .start = volt_start },

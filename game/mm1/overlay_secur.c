@@ -1,6 +1,7 @@
-/* overlay_secur.c - Mega Man (MM1): SECUR.BIN, the intro stage before the stage select. One
- * guard, a hatch that opens at the start, and the gate at the end that ends the stage.
- * Routines reached by offset are in the table at the end. Source: decomp/mm1/overlays/SECUR.ASM. */
+/* overlay_secur.c - Mega Man (MM1): SECUR.BIN, the intro stage before the stage select (the
+ * manual's "Security Bust"). One robot attack dog, a hatch that opens at the start, and the gate
+ * at the end that ends the stage. Routines reached by offset are in the table at the end.
+ * Source: decomp/mm1/overlays/SECUR.ASM. */
 #include "overlay.h"
 
 /* the overlay's objects and variables */
@@ -8,7 +9,7 @@
 #define ITEMS_DROPPED   0x0200
 #define ITEMS_LAST      0x028C
 #define HATCH           0x02A8          /* the hatch (only drawn) */
-#define GUARD           0x02C4          /* the guard */
+#define DOG             0x02C4          /* the robot attack dog */
 #define DOOR_TILES      0x02E0          /* map offsets of the door tiles, FFFFh at the end */
 #define DOOR_EVENTS     0x02EE          /* the routine for each */
 #define SEED            0x02FC
@@ -26,15 +27,15 @@
 #define SELF_CALL       0x0313          /* a far pointer to the overlay's own no_transition */
 
 /* routines the variables point at */
-enum { A_NO_TRANSITION = 0x0359, A_NOTHING = 0x035C, A_CALM_GUARD = 0x03E4 };
+enum { A_NO_TRANSITION = 0x0359, A_NOTHING = 0x035C, A_CALM_DOG = 0x03E4 };
 
 /* frames */
 #define FR_HATCH_SHUT   0x011C          /* and two more as it opens */
 #define FR_HATCH_OPEN   0x0140
-#define FR_GUARD_RUN    0x0152          /* to FR_GUARD_RUN_LAST */
-#define FR_GUARD_RUN_LAST 0x0188
-#define FR_GUARD_JUMP   0x019A
-#define guard_y         var[3]          /* the guard: the height he comes in at */
+#define FR_DOG_RUN      0x0152          /* to FR_DOG_RUN_LAST */
+#define FR_DOG_RUN_LAST 0x0188
+#define FR_DOG_JUMP     0x019A
+#define dog_y           var[3]          /* the dog: the height he comes in at */
 
 /* the gate at the end: its column, the row it starts at (going up), its tiles */
 #define GATE_AT_COL     0x00B8
@@ -51,7 +52,7 @@ static void event_end(Mm1Transition *t, uint16_t next)
     EVENT_END = next;
 }
 
-/* ---- random numbers, drops, the guard and the hatch ---- */
+/* ---- random numbers, drops, the dog and the hatch ---- */
 
 static uint16_t secur_rand_next(void)
 {
@@ -76,25 +77,25 @@ static void secur_hatch_draw(void)
     ovl_leave(s);
 }
 
-/* the guard comes in from the right of the screen, at his height */
-static void guard_comes(Mm1Obj *g)
+/* the dog comes in from the right of the screen, at his height */
+static void dog_comes(Mm1Obj *g)
 {
     g->flags |= OBJ_ACTIVE;
-    g->frame = FR_GUARD_RUN;
+    g->frame = FR_DOG_RUN;
     g->energy = 8;
     g->state = 0;
     g->vy = 0;
     g->x = (uint16_t)((CAM_TILE_X + 0x1C) << 4);
-    g->y = g->guard_y;
+    g->y = g->dog_y;
 }
 
 /* he runs at the player (4 a frame), facing him unless close, and jumps when near enough
    (0Eh across from behind, 8 from in front). Returns the move across */
-static int16_t guard_runs(Mm1Obj *g)
+static int16_t dog_runs(Mm1Obj *g)
 {
     if (parity_even(--g->anim)) {
         g->frame += FRAME_SIZE;
-        if (g->frame > FR_GUARD_RUN_LAST) g->frame = FR_GUARD_RUN;
+        if (g->frame > FR_DOG_RUN_LAST) g->frame = FR_DOG_RUN;
     }
     uint16_t px = ovl_player()->x;
     if (!((uint16_t)(px + 0x20) >= g->x && (uint16_t)(px - 0x20) < g->x)) g->facing = px > g->x ? 0 : 0xFF;
@@ -106,19 +107,19 @@ static int16_t guard_runs(Mm1Obj *g)
     g->state = OVL_IN_AIR;                          /* jump */
     g->vx = (int16_t)jump;
     g->vy = -0x0F;
-    g->frame = FR_GUARD_JUMP;
+    g->frame = FR_DOG_JUMP;
     return g->vx;
 }
 
-/* the guard: once woken, comes in from the right, runs and jumps at the player; eight hits */
-static void secur_guard_frame(void)
+/* the dog: once woken, comes in from the right, runs and jumps at the player; eight hits */
+static void secur_dog_frame(void)
 {
     OvlSaved s = ovl_enter();
-    Mm1Obj *g = ovl_obj(GUARD);
-    REGS(si = GUARD);                               /* (as the original has it) */
+    Mm1Obj *g = ovl_obj(DOG);
+    REGS(si = DOG);                                 /* (as the original has it) */
     if (!(g->flags & OBJ_ACTIVE)) {
         if (!(g->flags & OBJ_AGAIN)) goto done;     /* not woken */
-        guard_comes(g);
+        dog_comes(g);
     }
     ovl_queue(g, g->frame, QUEUE_FRONT);
     if (ovl_frozen(&drops)) goto done;
@@ -128,7 +129,7 @@ static void secur_guard_frame(void)
         else if (parity_even(t)) g->frame -= FRAME_SIZE;
         goto done;
     }
-    int16_t step = (g->state & OVL_IN_AIR) ? g->vx : guard_runs(g);
+    int16_t step = (g->state & OVL_IN_AIR) ? g->vx : dog_runs(g);
     if (g->facing & 0x80) step = (int16_t)-step;
     g->x += ovl_move_x(g, step).move;
     g->y += ovl_move_y(g, 0, 0, PULL_JUMP).move;
@@ -155,7 +156,7 @@ static OvlFrame secur_frame(uint8_t screen, uint16_t col, uint16_t row)
     CAM_TILE_Y = row;
     secur_rand_next();
     secur_hatch_draw();
-    secur_guard_frame();
+    secur_dog_frame();
     return (OvlFrame){ STAGE_DONE != 0, (uint16_t)(ovl_left.ax_high << 8 | STAGE_DONE), ovl_left.bx_word };
 }
 
@@ -181,11 +182,11 @@ static OvlStart secur_restart_at(void)
     return (OvlStart){ 1, 2 };
 }
 
-/* the stage starts afresh: gravity for the items and the guard, the hatch shut */
+/* the stage starts afresh: gravity for the items and the dog, the hatch shut */
 static void secur_setup(void)
 {
     for (Mm1Obj *it = ovl_obj(ITEMS); it <= ovl_obj(ITEMS_LAST); it++) it->phys |= PHYS_GRAVITY;
-    ovl_obj(GUARD)->phys |= PHYS_GRAVITY;
+    ovl_obj(DOG)->phys |= PHYS_GRAVITY;
     STAGE_DONE = 0;
     Mm1Obj *h = ovl_obj(HATCH);
     h->x = 0xC4;
@@ -247,16 +248,16 @@ static void secur_hatch_event(Mm1Transition *t, const OvlCamera *cam)
     h->frame += FRAME_SIZE;
 }
 
-/* event: the guard wakes up, unless he is about already. No transition */
-static void secur_guard_event(Mm1Transition *t, const OvlCamera *cam)
+/* event: the dog wakes up, unless he is about already. No transition */
+static void secur_dog_event(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
-    Mm1Obj *g = ovl_obj(GUARD);
+    Mm1Obj *g = ovl_obj(DOG);
     if (!(g->flags & OBJ_ACTIVE)) {
-        event_end(t, A_CALM_GUARD);
+        event_end(t, A_CALM_DOG);
         g->flags |= OBJ_AGAIN;
         g->damage = 4;
-        g->guard_y = 0x92;
+        g->dog_y = 0x92;
     }
     ovl_answer(t, 0);
     REGS(flags_zc(1, 0));
@@ -271,11 +272,11 @@ static void secur_ends_event(Mm1Transition *t, const OvlCamera *cam)
     REGS(flags_zc(1, 0));
 }
 
-/* the end of the guard's event: he is not to come any more (if he is not about yet) */
-static void secur_guard_calms(Mm1Transition *t)
+/* the end of the dog's event: he is not to come any more (if he is not about yet) */
+static void secur_dog_calms(Mm1Transition *t)
 {
     (void)t;
-    Mm1Obj *g = ovl_obj(GUARD);
+    Mm1Obj *g = ovl_obj(DOG);
     g->flags &= ~OBJ_AGAIN;
     REGS(flags_zc(g->flags == 0, 0));
 }
@@ -353,10 +354,10 @@ void secur_draw_hatch(void)
     secur_hatch_draw();
 }
 
-// @lift 2FB0:056C near overlay=SECUR plain=secur_guard_frame
-void secur_update_guard(void)
+// @lift 2FB0:056C near overlay=SECUR plain=secur_dog_frame
+void secur_update_dog(void)
 {
-    secur_guard_frame();
+    secur_dog_frame();
 }
 
 // @lift 2FB0:0685 near overlay=SECUR plain=secur_items_frame
@@ -421,10 +422,10 @@ void secur_open_hatch(void)
     ovl_event_regs(secur_hatch_event);
 }
 
-// @lift 2FB0:03AB far overlay=SECUR plain=secur_guard_event
-void secur_wake_guard(void)
+// @lift 2FB0:03AB far overlay=SECUR plain=secur_dog_event
+void secur_wake_dog(void)
 {
-    ovl_event_regs(secur_guard_event);
+    ovl_event_regs(secur_dog_event);
 }
 
 // @lift 2FB0:03D5 far overlay=SECUR plain=secur_ends_event
@@ -433,10 +434,10 @@ void secur_end_event(void)
     ovl_event_regs(secur_ends_event);
 }
 
-// @lift 2FB0:03E4 near overlay=SECUR plain=secur_guard_calms
-void secur_calm_guard(void)
+// @lift 2FB0:03E4 near overlay=SECUR plain=secur_dog_calms
+void secur_calm_dog(void)
 {
-    ovl_end_regs(secur_guard_calms);
+    ovl_end_regs(secur_dog_calms);
 }
 
 // @lift 2FB0:03EB far overlay=SECUR plain=secur_gate_event
@@ -453,9 +454,9 @@ const OvlRoutine ovl_secur_routines[] = {
     { .off = 0x0359, .event = secur_none },
     { .off = 0x035C, .end = secur_end_nothing },
     { .off = 0x035D, .event = secur_hatch_event },
-    { .off = 0x03AB, .event = secur_guard_event },
+    { .off = 0x03AB, .event = secur_dog_event },
     { .off = 0x03D5, .event = secur_ends_event },
-    { .off = 0x03E4, .end = secur_guard_calms },
+    { .off = 0x03E4, .end = secur_dog_calms },
     { .off = 0x03EB, .event = secur_gate_event },
     { .off = 0x0721, .enemies = secur_frame },
     { .off = 0x0742, .restart = secur_restart_at },

@@ -72,12 +72,12 @@ static void mm1_ctx_frame(EngContext *c)
     memset(c, 0, sizeof *c);
     c->screen = m1ctx_screen;
     if (m1ctx_screen != ENG_CTX_STAGE) return;
-    static const struct { uint8_t bit; const char *name; int no; } stages[] = {
-        { STAGE_SONIC, "sonic", 1 }, { STAGE_VOLT, "volt", 2 }, { STAGE_DYNA, "dyna", 3 },
-        { STAGE_INTRO, "intro", 0 }, { STAGE_WILY, "wily", 0 },
+    static const struct { uint8_t bit; const char *name, *master; int no; } stages[] = {
+        { STAGE_SONIC, "sonic", "sonicman", 1 }, { STAGE_VOLT, "volt", "voltman", 2 },
+        { STAGE_DYNA, "dyna", "dynaman", 3 }, { STAGE_INTRO, "intro", NULL, 0 }, { STAGE_WILY, "wily", NULL, 0 },
     };
     for (int i = 0; i < 5; i++)
-        if (stage_now == stages[i].bit) { c->stage = stages[i].name; c->stage_no = stages[i].no; }
+        if (stage_now == stages[i].bit) { c->stage = stages[i].name; c->master = stages[i].master; c->stage_no = stages[i].no; }
     if (!c->stage) c->stage = "unknown";
     c->boss = m1ctx_games - m1ctx_boss_at < CTX_BOSS_RECENT;
     if (boss_state & BOSS_BEATEN) c->screen = ENG_CTX_STAGE_CLEAR;

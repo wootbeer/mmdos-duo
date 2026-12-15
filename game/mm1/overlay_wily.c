@@ -1,5 +1,6 @@
 /* overlay_wily.c - Mega Man (MM1): WILEY.BIN, Dr. Wily's stage: enemies from the other stages, a
- * sniper and a turret, the three bosses again behind gates, and Wily's machine (two bodies).
+ * sniper and a turret, the three bosses again behind gates, and in the Core Room Crorq, "the
+ * King Kong of the computer world" (two bodies).
  * Routines reached by offset are in the table at the end. Source: decomp/mm1/overlays/WILEY.ASM. */
 #include "overlay.h"
 
@@ -7,18 +8,18 @@
 #define ITEMS           0x04A0          /* items: 04A0-04F4 dropped, to 059C placed */
 #define ITEMS_DROPPED   0x04F4
 #define ITEMS_LAST      0x059C
-#define HOPPERS         0x05B8          /* four hoppers */
-#define HOPPERS_LAST    0x060C
+#define FROGBOTS        0x05B8          /* four Frogbots */
+#define FROGBOTS_LAST   0x060C
 #define SONICMAN        0x0628
 #define WAVES           0x0644          /* his three sonic waves */
-#define SWINGERS        0x0698          /* three swingers */
-#define SWINGERS_LAST   0x06D0
-#define DROPPERS        0x06EC          /* three droppers */
-#define DROPPERS_LAST   0x0724
+#define BEES            0x0698          /* three Sentry Bees */
+#define BEES_LAST       0x06D0
+#define SPYDERS         0x06EC          /* three Spyders */
+#define SPYDERS_LAST    0x0724
 #define VOLTMAN         0x0740
 #define SHIELD          0x075C          /* his shield's four bolts (also the explosion's pieces, drawn) */
-#define CARRIER         0x0804          /* flies across with a bomb */
-#define CARRIER_BOMB    0x0820          /* its bomb, then the four pieces it bursts into */
+#define ASSEMBLER       0x0804          /* the Assembler: flies across with a bomb */
+#define ASSEMBLER_BOMB  0x0820          /* its bomb, then the four pieces it bursts into */
 #define VENTS           0x0890          /* four vents */
 #define VENTS_LAST      0x08E4
 #define VENT_SHOTS      0x0900          /* two lots of three */
@@ -28,7 +29,7 @@
 #define SHOTS_LAST      0x0A18
 #define TURRET          0x0A34
 #define SNIPER          0x0A50
-#define MACHINE         0x0A6C          /* Wily's machine */
+#define CRORQ           0x0A6C          /* Crorq, Wily's machine */
 /* tables */
 #define DOOR_TILES      0x0A88          /* map offsets of the door tiles, FFFFh at the end */
 #define DOOR_EVENTS     0x0AC4          /* the routine for each */
@@ -37,9 +38,9 @@
 #define NEXT_DROP       0x0B02          /* the item slot the next drop goes in */
 #define EVENT_END       C16(0x0B04)     /* routine that ends the event running now */
 #define RESTART         C16(0x0B06)     /* routine that sets things up again after a death */
-#define WILY_DONE       C8(0x0B08)      /* set when the machine's pieces have flown: the end */
-#define WILY_PHASE      C8(0x0B09)      /* how often the machine has been beaten (0-2) */
-#define BURST_TIME      C16(0x0B0A)     /* the machine bursting: counts down from 30h */
+#define WILY_DONE       C8(0x0B08)      /* set when Crorq's pieces have flown: the end */
+#define WILY_PHASE      C8(0x0B09)      /* how often Crorq has been beaten (0-2) */
+#define BURST_TIME      C16(0x0B0A)     /* Crorq bursting: counts down from 30h */
 #define BURST_FRAME     CS16(0x0B0C)    /* the pieces' frame, 2 to 0 round */
 #define PIECES          0x0B0E          /* the eight pieces (WilyPieces) */
 #define PENDING_AT      0x0B4E          /* door tile that runs next with none touched (1-4) */
@@ -51,28 +52,28 @@
 #define GATE_ROW_AT     0x0B54
 #define GATE_COL        C16(GATE_COL_AT)
 #define GATE_ROW        C16(GATE_ROW_AT)
-#define HOPPER_MOVE     0x0B56          /* a hopper's move this frame: across, up */
+#define FROGBOT_MOVE    0x0B56          /* a frogbot's move this frame: across, up */
 #define CAM_TILE_X      C16(0x0B5A)     /* the camera's tile, as the game gave it to the enemies */
 #define CAM_TILE_Y      C16(0x0B5C)
 
 /* routines the variables point at */
 enum { A_NO_TRANSITION = 0x0BAD, A_NOTHING = 0x0BB0, A_END_FIRST = 0x0E4F, A_END_SONIC = 0x10C1,
-       A_END_MIDDLE = 0x12EA, A_END_VOLT = 0x15A7, A_END_CARRIER = 0x1758, A_END_DYNA = 0x19CB,
+       A_END_MIDDLE = 0x12EA, A_END_VOLT = 0x15A7, A_END_ASSEMBLER = 0x1758, A_END_DYNA = 0x19CB,
        A_END_GUNS = 0x1BF5, A_END_WILY = 0x1E19, A_RESTART_START = 0x3121, A_RESTART_WILY = 0x3134 };
 
 /* frames */
-#define FR_HOPPER       0x011C          /* standing, hopping */
-#define FR_HOPPER_HOP   0x012E
+#define FR_FROGBOT      0x011C          /* standing, hopping */
+#define FR_FROGBOT_HOP  0x012E
 #define FR_SONICMAN_A   0x0188          /* falling (two frames), rising */
 #define FR_SONICMAN_B   0x019A
 #define FR_SONICMAN_RISE 0x01AC
-#define FR_SWINGER      0x01BE
-#define FR_DROPPER      0x01E2          /* falling; walking (and +12h) */
-#define FR_DROPPER_WALK 0x01F4
+#define FR_BEE          0x01BE
+#define FR_SPYDER       0x01E2          /* falling; walking (and +12h) */
+#define FR_SPYDER_WALK 0x01F4
 #define FR_VOLTMAN      0x0218
 #define FR_BOLT         0x024E
-#define FR_CARRIER      0x02BA
-#define FR_CARRIER_BOMB 0x02DE
+#define FR_ASSEMBLER    0x02BA
+#define FR_ASSEMBLER_BOMB 0x02DE
 #define FR_VENT         0x0338
 #define FR_VENT_SHOT    0x0380
 #define FR_DYNA_BOMB    0x03A4
@@ -82,11 +83,11 @@ enum { A_NO_TRANSITION = 0x0BAD, A_NOTHING = 0x0BB0, A_END_FIRST = 0x0E4F, A_END
 #define FR_TURRET_OPEN  0x03FE
 #define FR_SNIPER       0x0410          /* crouched, standing */
 #define FR_SNIPER_UP    0x0422
-#define FR_MACHINE      0x0434          /* walking, to FR_MACHINE_LAST */
-#define FR_MACHINE_LAST 0x046A
-#define FR_MACHINE_TOP  0x047C          /* the upper part: the first body's, the second's */
-#define FR_MACHINE_TOP2 0x048E
-/* enemy vars: hopper limits, the droppers' floor, the swingers' swing and return, the carrier's
+#define FR_CRORQ        0x0434          /* walking, to FR_CRORQ_LAST */
+#define FR_CRORQ_LAST 0x046A
+#define FR_CRORQ_TOP    0x047C          /* the upper part: the first body's, the second's */
+#define FR_CRORQ_TOP2 0x048E
+/* enemy vars: frogbot limits, the spyders' floor, the bees' swing and return, the assembler's
    return */
 #define lim_right       var[0]
 #define lim_left        var[1]
@@ -96,10 +97,10 @@ enum { A_NO_TRANSITION = 0x0BAD, A_NOTHING = 0x0BB0, A_END_FIRST = 0x0E4F, A_END
 #define swing_y         var[3]
 #define again_at        var[1]
 
-#define SND_HIT_MACHINE 7               /* the machine beaten */
+#define SND_HIT_CRORQ 7                 /* Crorq beaten */
 #define SND_SHOT        SND_THROW       /* the guns fire */
 
-/* the machine's explosion: eight pieces' places and (fixed) speeds */
+/* Crorq's explosion: eight pieces' places and (fixed) speeds */
 GAME_VIEW_BEGIN
 typedef struct GAME_VIEW WilyPieces { uint16_t x[8], y[8]; int16_t vx[8], vy[8]; } WilyPieces;
 GAME_VIEW_END
@@ -366,8 +367,8 @@ static void wily_first_gate_event(Mm1Transition *t, const OvlCamera *cam)
     ovl_gate_step(&wily_gate_first, t);
 }
 
-/* hopper o at x (if it is not about already) */
-static void wily_hopper_wakes(Mm1Obj *o, uint16_t x)
+/* frogbot o at x (if it is not about already) */
+static void wily_frogbot_wakes(Mm1Obj *o, uint16_t x)
 {
     if (o->flags & OBJ_ACTIVE) return;
     o->flags |= OBJ_ACTIVE;
@@ -375,7 +376,7 @@ static void wily_hopper_wakes(Mm1Obj *o, uint16_t x)
     o->energy = 1;
     o->damage = 4;
     o->facing = 0xFF;
-    o->frame = FR_HOPPER;
+    o->frame = FR_FROGBOT;
     o->x = x;
     o->y = 0x7C;
     o->lim_left = 0xF0;
@@ -384,32 +385,32 @@ static void wily_hopper_wakes(Mm1Obj *o, uint16_t x)
     o->vy = 0;
 }
 
-/* events: the four hoppers, one each */
-static void wily_hopper_a_wakes(Mm1Transition *t, const OvlCamera *cam)
+/* events: the four frogbots, one each */
+static void wily_frogbot_a_wakes(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
-    wily_hopper_wakes(ovl_obj(HOPPERS), 0x220);
+    wily_frogbot_wakes(ovl_obj(FROGBOTS), 0x220);
     wily_no_more(t);
 }
 
-static void wily_hopper_b_wakes(Mm1Transition *t, const OvlCamera *cam)
+static void wily_frogbot_b_wakes(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
-    wily_hopper_wakes(ovl_obj(HOPPERS) + 1, 0x3C0);
+    wily_frogbot_wakes(ovl_obj(FROGBOTS) + 1, 0x3C0);
     wily_no_more(t);
 }
 
-static void wily_hopper_c_wakes(Mm1Transition *t, const OvlCamera *cam)
+static void wily_frogbot_c_wakes(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
-    wily_hopper_wakes(ovl_obj(HOPPERS) + 2, 0x560);
+    wily_frogbot_wakes(ovl_obj(FROGBOTS) + 2, 0x560);
     wily_no_more(t);
 }
 
-static void wily_hopper_d_wakes(Mm1Transition *t, const OvlCamera *cam)
+static void wily_frogbot_d_wakes(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
-    wily_hopper_wakes(ovl_obj(HOPPERS_LAST), 0x6E0);
+    wily_frogbot_wakes(ovl_obj(FROGBOTS_LAST), 0x6E0);
     wily_no_more(t);
 }
 
@@ -421,11 +422,11 @@ static void wily_sniper_first_comes(Mm1Transition *t, const OvlCamera *cam)
     wily_no_more(t);
 }
 
-/* the end of the first part: the hoppers, the sniper and its shots go */
+/* the end of the first part: the frogbots, the sniper and its shots go */
 static void wily_first_ends(Mm1Transition *t)
 {
     (void)t;
-    for (Mm1Obj *o = ovl_obj(HOPPERS); o <= ovl_obj(HOPPERS_LAST); o++) o->flags &= ~OBJ_ACTIVE;
+    for (Mm1Obj *o = ovl_obj(FROGBOTS); o <= ovl_obj(FROGBOTS_LAST); o++) o->flags &= ~OBJ_ACTIVE;
     ovl_obj(SNIPER)->flags &= ~OBJ_ACTIVE;
     wily_end_shots();
 }
@@ -472,8 +473,8 @@ static void wily_sonic_ends(Mm1Transition *t)
     wily_exit_ends(&wily_exit_sonic, t);
 }
 
-/* event: three swingers */
-static void wily_swingers_come(Mm1Transition *t, const OvlCamera *cam)
+/* event: three bees */
+static void wily_bees_come(Mm1Transition *t, const OvlCamera *cam)
 {
     static const struct { uint16_t x, y; int16_t vx, vy, sx, sy; } at[3] = {
         { 0x9C0, 0x1C0, 6, 6, -2, 2 },
@@ -483,11 +484,11 @@ static void wily_swingers_come(Mm1Transition *t, const OvlCamera *cam)
     (void)cam;
     wily_event_end(t, A_END_MIDDLE);
     for (int k = 0; k < 3; k++) {
-        Mm1Obj *o = ovl_obj(SWINGERS) + k;
+        Mm1Obj *o = ovl_obj(BEES) + k;
         o->flags |= OBJ_ACTIVE | OBJ_AGAIN;
         o->energy = 1;
         o->damage = 1;
-        o->frame = FR_SWINGER;
+        o->frame = FR_BEE;
         o->x = at[k].x;
         o->y = at[k].y;
         o->vx = at[k].vx;
@@ -508,58 +509,58 @@ static void wily_sniper_down_comes(Mm1Transition *t, const OvlCamera *cam)
     wily_no_more(t);
 }
 
-/* dropper o at x (if it is not about already) */
-static void wily_dropper_wakes(Mm1Obj *o, uint16_t x)
+/* spyder o at x (if it is not about already) */
+static void wily_spyder_wakes(Mm1Obj *o, uint16_t x)
 {
     if (o->flags & OBJ_ACTIVE) return;
     o->flags |= OBJ_ACTIVE;
     o->energy = 1;
     o->damage = 2;
-    o->frame = FR_DROPPER;
+    o->frame = FR_SPYDER;
     o->x = x;
     o->y = 0x198;
     o->vx = 4;
     o->drop_floor = 0x1F8;
 }
 
-/* events: the three droppers, one each */
-static void wily_dropper_a_wakes(Mm1Transition *t, const OvlCamera *cam)
+/* events: the three spyders, one each */
+static void wily_spyder_a_wakes(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
-    wily_dropper_wakes(ovl_obj(DROPPERS), 0x360);
+    wily_spyder_wakes(ovl_obj(SPYDERS), 0x360);
     wily_no_more(t);
 }
 
-static void wily_dropper_b_wakes(Mm1Transition *t, const OvlCamera *cam)
+static void wily_spyder_b_wakes(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
-    wily_dropper_wakes(ovl_obj(DROPPERS) + 1, 0x460);
+    wily_spyder_wakes(ovl_obj(SPYDERS) + 1, 0x460);
     wily_no_more(t);
 }
 
-static void wily_dropper_c_wakes(Mm1Transition *t, const OvlCamera *cam)
+static void wily_spyder_c_wakes(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
-    wily_dropper_wakes(ovl_obj(DROPPERS_LAST), 0x540);
+    wily_spyder_wakes(ovl_obj(SPYDERS_LAST), 0x540);
     wily_no_more(t);
 }
 
-/* the end of the middle part: the swingers stop returning; droppers, sniper and shots go */
+/* the end of the middle part: the bees stop returning; spyders, sniper and shots go */
 static void wily_middle_ends(Mm1Transition *t)
 {
     (void)t;
-    for (Mm1Obj *o = ovl_obj(SWINGERS); o <= ovl_obj(SWINGERS_LAST); o++) o->flags &= ~OBJ_AGAIN;
-    for (Mm1Obj *o = ovl_obj(DROPPERS); o <= ovl_obj(DROPPERS_LAST); o++) o->flags &= ~OBJ_ACTIVE;
+    for (Mm1Obj *o = ovl_obj(BEES); o <= ovl_obj(BEES_LAST); o++) o->flags &= ~OBJ_AGAIN;
+    for (Mm1Obj *o = ovl_obj(SPYDERS); o <= ovl_obj(SPYDERS_LAST); o++) o->flags &= ~OBJ_ACTIVE;
     ovl_obj(SNIPER)->flags &= ~OBJ_ACTIVE;
     wily_end_shots();
 }
 
-/* Voltman's gate's first step: the swingers go; he comes in again without his shield (with
+/* Voltman's gate's first step: the bees go; he comes in again without his shield (with
    two items) */
 static void wily_voltman_comes(Mm1Transition *t)
 {
     wily_event_end(t, A_END_VOLT);
-    for (Mm1Obj *o = ovl_obj(SWINGERS); o <= ovl_obj(SWINGERS_LAST); o++) o->flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
+    for (Mm1Obj *o = ovl_obj(BEES); o <= ovl_obj(BEES_LAST); o++) o->flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
     Mm1Obj *b = ovl_obj(VOLTMAN);
     b->flags |= OBJ_ACTIVE;
     b->energy = 0x20;
@@ -606,24 +607,24 @@ static void wily_volt_ends(Mm1Transition *t)
     wily_exit_ends(&wily_exit_volt, t);
 }
 
-/* event: the carrier with its bomb, flying left */
-static void wily_carrier_comes(Mm1Transition *t, const OvlCamera *cam)
+/* event: the assembler with its bomb, flying left */
+static void wily_assembler_comes(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
-    wily_event_end(t, A_END_CARRIER);
-    Mm1Obj *c = ovl_obj(CARRIER), *b = ovl_obj(CARRIER_BOMB);
+    wily_event_end(t, A_END_ASSEMBLER);
+    Mm1Obj *c = ovl_obj(ASSEMBLER), *b = ovl_obj(ASSEMBLER_BOMB);
     c->flags |= OBJ_ACTIVE | OBJ_AGAIN;
     c->energy = 2;
     c->damage = 2;
     c->facing = 0xFF;
-    c->frame = FR_CARRIER;
+    c->frame = FR_ASSEMBLER;
     c->x = 0x280;
     c->y = 0x260;
     c->vx = -8;
     c->again_at = 0x1E0;
     b->flags |= OBJ_ACTIVE;
     b->damage = 4;
-    b->frame = FR_CARRIER_BOMB;
+    b->frame = FR_ASSEMBLER_BOMB;
     b->x = 0x280;
     b->y = 0x26C;
     b->vx = -8;
@@ -631,7 +632,7 @@ static void wily_carrier_comes(Mm1Transition *t, const OvlCamera *cam)
     wily_no_more(t);
 }
 
-/* event: the sniper below the carrier (the event before ended, but its end routine kept) */
+/* event: the sniper below the assembler (the event before ended, but its end routine kept) */
 static void wily_sniper_low_comes(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
@@ -657,11 +658,11 @@ static void wily_vents_come(Mm1Transition *t, const OvlCamera *cam)
     wily_no_more(t);
 }
 
-/* the end of that part: the carrier stops coming again, the vents, the sniper and the shots go */
-static void wily_carrier_ends(Mm1Transition *t)
+/* the end of that part: the assembler stops coming again, the vents, the sniper and the shots go */
+static void wily_assembler_ends(Mm1Transition *t)
 {
     (void)t;
-    ovl_obj(CARRIER)->flags &= ~OBJ_AGAIN;
+    ovl_obj(ASSEMBLER)->flags &= ~OBJ_AGAIN;
     for (Mm1Obj *o = ovl_obj(VENTS); o <= ovl_obj(VENTS_LAST); o++) o->flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
     ovl_obj(SNIPER)->flags &= ~OBJ_ACTIVE;
     wily_end_shots();
@@ -782,15 +783,15 @@ static void wily_last_gate_event(Mm1Transition *t, const OvlCamera *cam)
     if (!ovl_gate_step(&wily_gate_wily, t)) REGS(flags_zc(1, 0));
 }
 
-/* the gate into Wily's room's first step: his machine comes in (and its shots) */
-static void wily_machine_comes(void)
+/* the gate into Wily's room's first step: his crorq comes in (and its shots) */
+static void wily_crorq_comes(void)
 {
-    Mm1Obj *m = ovl_obj(MACHINE);
+    Mm1Obj *m = ovl_obj(CRORQ);
     m->flags |= OBJ_ACTIVE;
     m->energy = 0x20;
     m->damage = 8;
     m->facing = 0;
-    m->frame = FR_MACHINE;
+    m->frame = FR_CRORQ;
     m->x = 0x220;
     m->y = 0x3B4;
     m->var[1] = 0x140;                              /* (never read) */
@@ -799,22 +800,22 @@ static void wily_machine_comes(void)
     wily_gate_starts(0x32, 0x3B);
 }
 
-/* event: the gate into Wily's room. His machine comes in (and its shots). Past it, 0 */
-static void wily_machine_gate_event(Mm1Transition *t, const OvlCamera *cam)
+/* event: the gate into Wily's room. His crorq comes in (and its shots). Past it, 0 */
+static void wily_crorq_gate_event(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
     if (EVENT_STEP == 0) {
-        wily_machine_comes();
+        wily_crorq_comes();
         return;
     }
     if (!ovl_gate_step(&wily_gate_wily, t)) REGS(flags_zc(1, 0));
 }
 
-/* the end of Wily's part: the machine and the shots go */
+/* the end of Wily's part: Crorq and the shots go */
 static void wily_wily_ends(Mm1Transition *t)
 {
     (void)t;
-    ovl_obj(MACHINE)->flags &= ~OBJ_ACTIVE;
+    ovl_obj(CRORQ)->flags &= ~OBJ_ACTIVE;
     wily_end_shots();
 }
 
@@ -827,9 +828,9 @@ static OvlHit wily_hit(Mm1Obj *o, uint8_t kind)
 
 /* ---- the enemies ---- */
 
-static void wily_hoppers_frame(void)
+static void wily_frogbots_frame(void)
 {
-    ovl_hoppers(&wily_drops, HOPPERS, HOPPERS_LAST, HOPPER_MOVE, FR_HOPPER, FR_HOPPER_HOP);
+    ovl_frogbots(&wily_drops, FROGBOTS, FROGBOTS_LAST, FROGBOT_MOVE, FR_FROGBOT, FR_FROGBOT_HOP);
 }
 
 static const OvlSonicman wily_sonicman_vars = { SONICMAN, WAVES, FR_SONICMAN_RISE, FR_SONICMAN_A, FR_SONICMAN_B,
@@ -841,14 +842,14 @@ static void wily_sonicman_frame(void)
     ovl_sonicman(&wily_drops, &wily_sonicman_vars);
 }
 
-static void wily_swingers_frame(void)
+static void wily_bees_frame(void)
 {
-    ovl_swingers(&wily_drops, SWINGERS, SWINGERS_LAST, FR_SWINGER);
+    ovl_bees(&wily_drops, BEES, BEES_LAST, FR_BEE);
 }
 
-static void wily_droppers_frame(void)
+static void wily_spyders_frame(void)
 {
-    ovl_droppers(&wily_drops, DROPPERS, DROPPERS_LAST, FR_DROPPER_WALK);
+    ovl_spyders(&wily_drops, SPYDERS, SPYDERS_LAST, FR_SPYDER_WALK);
 }
 
 static const OvlVoltman wily_voltman_vars = { VOLTMAN, SHIELD, FR_VOLTMAN, FR_BOLT, PENDING_AT, 2 };
@@ -859,11 +860,11 @@ static void wily_voltman_frame(void)
     ovl_voltman(&wily_drops, &wily_voltman_vars);
 }
 
-static const OvlCarrier wily_carrier_vars = { CARRIER, CARRIER_BOMB, FR_CARRIER, FR_CARRIER_BOMB };
+static const OvlAssembler wily_assembler_vars = { ASSEMBLER, ASSEMBLER_BOMB, FR_ASSEMBLER, FR_ASSEMBLER_BOMB };
 
-static void wily_carrier_frame(void)
+static void wily_assembler_frame(void)
 {
-    ovl_carrier(&wily_drops, &wily_carrier_vars);
+    ovl_assembler(&wily_drops, &wily_assembler_vars);
 }
 
 static const OvlVents wily_vents_vars = { VENTS, VENTS_LAST, VENT_SHOTS, FR_VENT, 0x40, FR_VENT_SHOT };
@@ -972,8 +973,8 @@ static void wily_turret_aims(Mm1Obj *o)
     }
 }
 
-/* the turret: hit only while open. Explosions and Sonic kill it, buster 1 unit, Volt and Dyna
-   nothing */
+/* the turret: hit only while open. Explosions and Sonic kill it, plasma cannon 1 unit, Volt and
+   Dyna nothing */
 static void wily_turret_frame(void)
 {
     OvlSaved s = ovl_enter();
@@ -1006,7 +1007,7 @@ static void wily_shots_frame(void)
     ovl_leave(s);
 }
 
-/* the machine bursting (30h frames): eight pieces fly out, drawn with the explosion's frames (in
+/* Crorq bursting (30h frames): eight pieces fly out, drawn with the explosion's frames (in
    Voltman's first shield slot). After the second beating, Wily is beaten when they are done */
 static void wily_explosion_frame(void)
 {
@@ -1016,8 +1017,8 @@ static void wily_explosion_frame(void)
         goto done;
     }
     WilyPieces *p = wily_pieces();
-    if (BURST_TIME == 0x30) {                       /* they start where the machine is */
-        Mm1Obj *m = ovl_obj(MACHINE);
+    if (BURST_TIME == 0x30) {                       /* they start where Crorq is */
+        Mm1Obj *m = ovl_obj(CRORQ);
         for (int k = 0; k < 8; k++) {
             p->x[k] = m->x;
             p->y[k] = m->y;
@@ -1038,14 +1039,14 @@ done:
     ovl_leave(s);
 }
 
-/* the machine walks 3 a frame toward the player within 100h-340h, and every 40h frames fires
+/* Crorq walks 3 a frame toward the player within 100h-340h, and every 40h frames fires
    three shots (down, straight, up) */
-static void wily_machine_walks(Mm1Obj *m)
+static void wily_crorq_walks(Mm1Obj *m)
 {
     uint16_t frame = m->frame;                      /* the next frame every 4 */
     if ((++m->anim & 3) == 0) {
         frame += FRAME_SIZE;
-        if (frame > FR_MACHINE_LAST) frame = FR_MACHINE;
+        if (frame > FR_CRORQ_LAST) frame = FR_CRORQ;
     }
     m->frame = frame;
     uint16_t px = ovl_player()->x;
@@ -1066,9 +1067,9 @@ static void wily_machine_walks(Mm1Obj *m)
     if (t == 0x3F) { wily_fire(&s[2], mx, my, vx, -2); ovl_sound(SND_SHOT); sh_sound_at(SND_SHOT, mx); }
 }
 
-/* hits on the machine: explosions 4, buster 1, Sonic 6 (second body 2), Volt and Dyna 2 (then
+/* hits on Crorq: explosions 4, plasma cannon 1, Sonic 6 (second body 2), Volt and Dyna 2 (then
    8). 1 if beaten. ah, cl, al and cx are left as the original counts them */
-static int wily_machine_hurt(Mm1Obj *m, OvlHit h)
+static int wily_crorq_hurt(Mm1Obj *m, OvlHit h)
 {
     uint8_t n = h.hits;
     if (n == 0) return 0;
@@ -1080,7 +1081,7 @@ static int wily_machine_hurt(Mm1Obj *m, OvlHit h)
         REGS(cl = n);                               /* (as the original leaves it) */
         if (n == 0) return 0;
     }
-    uint8_t dmg = 1;                                /* the buster */
+    uint8_t dmg = 1;                                /* the plasma cannon */
     uint8_t arm = (uint8_t)(h.arm - 1);
     if (!(arm & 0x80)) {
         dmg = WILY_PHASE == 0 ? 6 : 2;              /* Sonic */
@@ -1099,24 +1100,24 @@ static int wily_machine_hurt(Mm1Obj *m, OvlHit h)
     return left != 0;
 }
 
-/* Wily's machine and its energy bar. Beaten once, it bursts and returns as the stronger second
+/* Wily's crorq and its energy bar. Beaten once, it bursts and returns as the stronger second
    body with full energy; the second time it is gone */
-static void wily_machine_frame(void)
+static void wily_crorq_frame(void)
 {
     OvlSaved s = ovl_enter();
-    Mm1Obj *m = ovl_obj(MACHINE);
-    REGS(si = MACHINE);                             /* (as the original has it) */
+    Mm1Obj *m = ovl_obj(CRORQ);
+    REGS(si = CRORQ);                               /* (as the original has it) */
     if (!(m->flags & OBJ_ACTIVE)) goto done;
     ovl_queue(m, m->frame, QUEUE_BACK | QUEUE_OPAQUE);
-    uint16_t top = WILY_PHASE == 0 ? FR_MACHINE_TOP : FR_MACHINE_TOP2;
+    uint16_t top = WILY_PHASE == 0 ? FR_CRORQ_TOP : FR_CRORQ_TOP2;
     mm1_frame(OVL_SEG, top)->spr_y = mm1_frame(OVL_SEG, m->frame)->spr_y;  /* the upper part goes with the body */
     ovl_queue(m, top, QUEUE_BACK | QUEUE_OPAQUE);
     ovl_draw_bar(BAR_BOSS, m->energy, 0x0A);
     if (ovl_frozen(&wily_drops)) goto done;
-    wily_machine_walks(m);
-    if (wily_machine_hurt(m, wily_hit(m, HIT_SHOTS | HIT_THROUGH))) {     /* beaten: it bursts */
-        ovl_sound(SND_HIT_MACHINE);
-        sh_sound_at(SND_HIT_MACHINE, m->x);
+    wily_crorq_walks(m);
+    if (wily_crorq_hurt(m, wily_hit(m, HIT_SHOTS | HIT_THROUGH))) {       /* beaten: it bursts */
+        ovl_sound(SND_HIT_CRORQ);
+        sh_sound_at(SND_HIT_CRORQ, m->x);
         m->energy = 0x20;
         BURST_TIME = 0x30;
         if (++WILY_PHASE >= 2) m->flags &= ~OBJ_ACTIVE;
@@ -1138,17 +1139,17 @@ static OvlFrame wily_stage_frame(uint8_t screen, uint16_t col, uint16_t row)
     CAM_TILE_X = col;
     CAM_TILE_Y = row;
     wily_rand_next();
-    wily_hoppers_frame();
+    wily_frogbots_frame();
     wily_sonicman_frame();
-    wily_swingers_frame();
-    wily_droppers_frame();
+    wily_bees_frame();
+    wily_spyders_frame();
     wily_voltman_frame();
-    wily_carrier_frame();
+    wily_assembler_frame();
     wily_vents_frame();
     wily_dynaman_frame();
     wily_sniper_frame();
     wily_turret_frame();
-    wily_machine_frame();
+    wily_crorq_frame();
     wily_shots_frame();
     wily_explosion_frame();
     wily_items_frame();
@@ -1177,10 +1178,10 @@ static OvlStart wily_again_in_room(void)
 static void wily_setup(void)
 {
     for (Mm1Obj *o = ovl_obj(ITEMS); o <= ovl_obj(ITEMS_LAST); o++) o->phys |= PHYS_GRAVITY;
-    for (Mm1Obj *o = ovl_obj(HOPPERS); o <= ovl_obj(HOPPERS_LAST); o++) o->phys |= PHYS_GRAVITY;
+    for (Mm1Obj *o = ovl_obj(FROGBOTS); o <= ovl_obj(FROGBOTS_LAST); o++) o->phys |= PHYS_GRAVITY;
     for (int k = 0; k < 3; k++) ovl_obj(WAVES)[k].phys |= PHYS_GRAVITY;
     ovl_obj(VOLTMAN)->phys |= PHYS_GRAVITY;
-    for (int k = 0; k < 4; k++) ovl_obj(CARRIER_BOMB)[k].phys |= PHYS_GRAVITY;
+    for (int k = 0; k < 4; k++) ovl_obj(ASSEMBLER_BOMB)[k].phys |= PHYS_GRAVITY;
     for (int k = 0; k < 6; k++) ovl_obj(VENT_SHOTS)[k].phys |= PHYS_GRAVITY;
     ovl_obj(DYNAMAN)->phys |= PHYS_GRAVITY;
     ovl_obj(DYNA_BOMB)->phys |= PHYS_GRAVITY;
@@ -1237,28 +1238,28 @@ void wily_first_gate(void)
     ovl_event_regs(wily_first_gate_event);
 }
 
-// @lift 2FB0:0C89 far overlay=WILEY plain=wily_hopper_a_wakes
-void wily_hopper_a(void)
+// @lift 2FB0:0C89 far overlay=WILEY plain=wily_frogbot_a_wakes
+void wily_frogbot_a(void)
 {
-    ovl_event_regs(wily_hopper_a_wakes);
+    ovl_event_regs(wily_frogbot_a_wakes);
 }
 
-// @lift 2FB0:0CE3 far overlay=WILEY plain=wily_hopper_b_wakes
-void wily_hopper_b(void)
+// @lift 2FB0:0CE3 far overlay=WILEY plain=wily_frogbot_b_wakes
+void wily_frogbot_b(void)
 {
-    ovl_event_regs(wily_hopper_b_wakes);
+    ovl_event_regs(wily_frogbot_b_wakes);
 }
 
-// @lift 2FB0:0D3D far overlay=WILEY plain=wily_hopper_c_wakes
-void wily_hopper_c(void)
+// @lift 2FB0:0D3D far overlay=WILEY plain=wily_frogbot_c_wakes
+void wily_frogbot_c(void)
 {
-    ovl_event_regs(wily_hopper_c_wakes);
+    ovl_event_regs(wily_frogbot_c_wakes);
 }
 
-// @lift 2FB0:0D97 far overlay=WILEY plain=wily_hopper_d_wakes
-void wily_hopper_d(void)
+// @lift 2FB0:0D97 far overlay=WILEY plain=wily_frogbot_d_wakes
+void wily_frogbot_d(void)
 {
-    ovl_event_regs(wily_hopper_d_wakes);
+    ovl_event_regs(wily_frogbot_d_wakes);
 }
 
 // @lift 2FB0:0DF1 far overlay=WILEY plain=wily_sniper_first_comes
@@ -1291,10 +1292,10 @@ void wily_end_sonic(void)
     ovl_end_regs(wily_sonic_ends);
 }
 
-// @lift 2FB0:10DB far overlay=WILEY plain=wily_swingers_come
-void wily_swingers_event(void)
+// @lift 2FB0:10DB far overlay=WILEY plain=wily_bees_come
+void wily_bees_event(void)
 {
-    ovl_event_regs(wily_swingers_come);
+    ovl_event_regs(wily_bees_come);
 }
 
 // @lift 2FB0:11C8 far overlay=WILEY plain=wily_sniper_down_comes
@@ -1303,22 +1304,22 @@ void wily_sniper_down(void)
     ovl_event_regs(wily_sniper_down_comes);
 }
 
-// @lift 2FB0:122A far overlay=WILEY plain=wily_dropper_a_wakes
-void wily_dropper_a(void)
+// @lift 2FB0:122A far overlay=WILEY plain=wily_spyder_a_wakes
+void wily_spyder_a(void)
 {
-    ovl_event_regs(wily_dropper_a_wakes);
+    ovl_event_regs(wily_spyder_a_wakes);
 }
 
-// @lift 2FB0:126A far overlay=WILEY plain=wily_dropper_b_wakes
-void wily_dropper_b(void)
+// @lift 2FB0:126A far overlay=WILEY plain=wily_spyder_b_wakes
+void wily_spyder_b(void)
 {
-    ovl_event_regs(wily_dropper_b_wakes);
+    ovl_event_regs(wily_spyder_b_wakes);
 }
 
-// @lift 2FB0:12AA far overlay=WILEY plain=wily_dropper_c_wakes
-void wily_dropper_c(void)
+// @lift 2FB0:12AA far overlay=WILEY plain=wily_spyder_c_wakes
+void wily_spyder_c(void)
 {
-    ovl_event_regs(wily_dropper_c_wakes);
+    ovl_event_regs(wily_spyder_c_wakes);
 }
 
 // @lift 2FB0:12EA near overlay=WILEY plain=wily_middle_ends
@@ -1345,10 +1346,10 @@ void wily_end_volt(void)
     ovl_end_regs(wily_volt_ends);
 }
 
-// @lift 2FB0:15C1 far overlay=WILEY plain=wily_carrier_comes
-void wily_carrier_event(void)
+// @lift 2FB0:15C1 far overlay=WILEY plain=wily_assembler_comes
+void wily_assembler_event(void)
 {
-    ovl_event_regs(wily_carrier_comes);
+    ovl_event_regs(wily_assembler_comes);
 }
 
 // @lift 2FB0:163A far overlay=WILEY plain=wily_sniper_low_comes
@@ -1363,10 +1364,10 @@ void wily_vents_event(void)
     ovl_event_regs(wily_vents_come);
 }
 
-// @lift 2FB0:1758 near overlay=WILEY plain=wily_carrier_ends
-void wily_end_carrier(void)
+// @lift 2FB0:1758 near overlay=WILEY plain=wily_assembler_ends
+void wily_end_assembler(void)
 {
-    ovl_end_regs(wily_carrier_ends);
+    ovl_end_regs(wily_assembler_ends);
 }
 
 // @lift 2FB0:178F far overlay=WILEY plain=wily_dyna_gate_event
@@ -1430,10 +1431,10 @@ void wily_last_gate(void)
     ovl_event_regs(wily_last_gate_event);
 }
 
-// @lift 2FB0:1CEE far overlay=WILEY plain=wily_machine_gate_event
-void wily_machine_gate(void)
+// @lift 2FB0:1CEE far overlay=WILEY plain=wily_crorq_gate_event
+void wily_crorq_gate(void)
 {
-    ovl_event_regs(wily_machine_gate_event);
+    ovl_event_regs(wily_crorq_gate_event);
 }
 
 // @lift 2FB0:1E19 near overlay=WILEY plain=wily_wily_ends
@@ -1456,10 +1457,10 @@ void wily_collide(void)
     wily_hit(ovl_obj(si), ah);
 }
 
-// @lift 2FB0:1EB8 near overlay=WILEY plain=wily_hoppers_frame
-void wily_hoppers(void)
+// @lift 2FB0:1EB8 near overlay=WILEY plain=wily_frogbots_frame
+void wily_frogbots(void)
 {
-    wily_hoppers_frame();
+    wily_frogbots_frame();
 }
 
 // @lift 2FB0:1FB2 near overlay=WILEY plain=wily_sonicman_frame
@@ -1468,16 +1469,16 @@ void wily_sonicman(void)
     wily_sonicman_frame();
 }
 
-// @lift 2FB0:21F4 near overlay=WILEY plain=wily_swingers_frame
-void wily_swingers(void)
+// @lift 2FB0:21F4 near overlay=WILEY plain=wily_bees_frame
+void wily_bees(void)
 {
-    wily_swingers_frame();
+    wily_bees_frame();
 }
 
-// @lift 2FB0:22BF near overlay=WILEY plain=wily_droppers_frame
-void wily_droppers(void)
+// @lift 2FB0:22BF near overlay=WILEY plain=wily_spyders_frame
+void wily_spyders(void)
 {
-    wily_droppers_frame();
+    wily_spyders_frame();
 }
 
 // @lift 2FB0:235B near overlay=WILEY plain=wily_voltman_frame
@@ -1486,10 +1487,10 @@ void wily_voltman(void)
     wily_voltman_frame();
 }
 
-// @lift 2FB0:2671 near overlay=WILEY plain=wily_carrier_frame
-void wily_carrier(void)
+// @lift 2FB0:2671 near overlay=WILEY plain=wily_assembler_frame
+void wily_assembler(void)
 {
-    wily_carrier_frame();
+    wily_assembler_frame();
 }
 
 // @lift 2FB0:28C1 near overlay=WILEY plain=wily_vents_frame
@@ -1528,10 +1529,10 @@ void wily_explosion(void)
     wily_explosion_frame();
 }
 
-// @lift 2FB0:2EB7 near overlay=WILEY plain=wily_machine_frame
-void wily_machine(void)
+// @lift 2FB0:2EB7 near overlay=WILEY plain=wily_crorq_frame
+void wily_crorq(void)
 {
-    wily_machine_frame();
+    wily_crorq_frame();
 }
 
 // @lift 2FB0:3040 near overlay=WILEY plain=wily_items_frame
@@ -1577,28 +1578,28 @@ const OvlRoutine ovl_wily_routines[] = {
     { .off = 0x0BAD, .event = wily_none },
     { .off = 0x0BB0, .end = wily_end_nothing },
     { .off = 0x0BB1, .event = wily_first_gate_event },
-    { .off = 0x0C89, .event = wily_hopper_a_wakes },
-    { .off = 0x0CE3, .event = wily_hopper_b_wakes },
-    { .off = 0x0D3D, .event = wily_hopper_c_wakes },
-    { .off = 0x0D97, .event = wily_hopper_d_wakes },
+    { .off = 0x0C89, .event = wily_frogbot_a_wakes },
+    { .off = 0x0CE3, .event = wily_frogbot_b_wakes },
+    { .off = 0x0D3D, .event = wily_frogbot_c_wakes },
+    { .off = 0x0D97, .event = wily_frogbot_d_wakes },
     { .off = 0x0DF1, .event = wily_sniper_first_comes },
     { .off = 0x0E4F, .end = wily_first_ends },
     { .off = 0x0E80, .event = wily_sonic_gate_event },
     { .off = 0x0FFA, .event = wily_sonic_exit_event },
     { .off = 0x10C1, .end = wily_sonic_ends },
-    { .off = 0x10DB, .event = wily_swingers_come },
+    { .off = 0x10DB, .event = wily_bees_come },
     { .off = 0x11C8, .event = wily_sniper_down_comes },
-    { .off = 0x122A, .event = wily_dropper_a_wakes },
-    { .off = 0x126A, .event = wily_dropper_b_wakes },
-    { .off = 0x12AA, .event = wily_dropper_c_wakes },
+    { .off = 0x122A, .event = wily_spyder_a_wakes },
+    { .off = 0x126A, .event = wily_spyder_b_wakes },
+    { .off = 0x12AA, .event = wily_spyder_c_wakes },
     { .off = 0x12EA, .end = wily_middle_ends },
     { .off = 0x1327, .event = wily_volt_gate_event },
     { .off = 0x14C8, .event = wily_volt_exit_event },
     { .off = 0x15A7, .end = wily_volt_ends },
-    { .off = 0x15C1, .event = wily_carrier_comes },
+    { .off = 0x15C1, .event = wily_assembler_comes },
     { .off = 0x163A, .event = wily_sniper_low_comes },
     { .off = 0x1695, .event = wily_vents_come },
-    { .off = 0x1758, .end = wily_carrier_ends },
+    { .off = 0x1758, .end = wily_assembler_ends },
     { .off = 0x178F, .event = wily_dyna_gate_event },
     { .off = 0x1904, .event = wily_dyna_exit_event },
     { .off = 0x19CB, .end = wily_dyna_ends },
@@ -1609,7 +1610,7 @@ const OvlRoutine ovl_wily_routines[] = {
     { .off = 0x1B9F, .event = wily_guns_c_turn },
     { .off = 0x1BF5, .end = wily_guns_end },
     { .off = 0x1C14, .event = wily_last_gate_event },
-    { .off = 0x1CEE, .event = wily_machine_gate_event },
+    { .off = 0x1CEE, .event = wily_crorq_gate_event },
     { .off = 0x1E19, .end = wily_wily_ends },
     { .off = 0x30DC, .enemies = wily_stage_frame },
     { .off = 0x3121, .restart = wily_again_at_start },

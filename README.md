@@ -79,6 +79,9 @@ Mega Man 3 call the EXE `MM.EXE`: that works too.
 | Game slowdown | F1, F2 | |
 | Full screen | F11, Alt+Enter | |
 
+On the weapon screen, a weapon's letter picks it. In Mega Man 3 those are P, B, S, W, O, L and T:
+the manual says C for the Bit Cannon and B for the Blade Launcher, but the game takes B and L.
+
 Keys and buttons can be changed in the settings (Controls). On a touch screen there's a d-pad at
 the bottom left, jump, fire and weapon at the bottom right, and Menu, Enter and Esc at the top
 right. Android's Back button opens the settings.

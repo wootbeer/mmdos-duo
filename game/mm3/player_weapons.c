@@ -1,4 +1,4 @@
-/* player_weapons.c - Mega Man 3: firing the Mega Buster and the six weapons, moving the
+/* player_weapons.c - Mega Man 3: firing the Plasma Cannon and the six weapons, moving the
  * shots, shots breaking blocks, items, and enemies touching the player or being shot.
  * Where the original's registers come from a loop's last turn, the wrapper runs the loop. */
 #include "player.h"
@@ -9,13 +9,13 @@
    phys bits and animation */
 typedef struct { uint8_t cost, three, phys; uint16_t anim; int16_t vy[3]; } Weapon;
 static const Weapon weapons[7] = {
-    { 0, 0, 0, ANIM_BUSTER, { 0 } },            /* the Mega Buster: any free slot, free */
-    { 3, 0, 0, ANIM_SHOT1, { 0 } },
-    { 3, 0, 0, ANIM_SHOT2, { 0 } },             /* swings back and forth */
-    { 2, 1, PHYS_GRAVITY, ANIM_SHOT3, { -6, -3, 0 } },     /* three, falling */
-    { 2, 0, 0, ANIM_SHOT4, { 0 } },
-    { 4, 1, 0, ANIM_SHOT5, { 0, -2, -4 } },     /* three, spreading up */
-    { 2, 0, 0, ANIM_SHOT6, { 0 } },
+    { 0, 0, 0, ANIM_PLASMA, { 0 } },            /* the Plasma Cannon: any free slot, free */
+    { 3, 0, 0, ANIM_SHOT1, { 0 } },             /* the Bit Cannon */
+    { 3, 0, 0, ANIM_SHOT2, { 0 } },             /* the Shark Boomerang: swings back and forth */
+    { 2, 1, PHYS_GRAVITY, ANIM_SHOT3, { -6, -3, 0 } },     /* the Water Shooter: three, falling */
+    { 2, 0, 0, ANIM_SHOT4, { 0 } },             /* the Oil Stream */
+    { 4, 1, 0, ANIM_SHOT5, { 0, -2, -4 } },     /* the Blade Launcher: three, spreading up */
+    { 2, 0, 0, ANIM_SHOT6, { 0 } },             /* the Torch Arm */
 };
 static int weapon_index(void) { return weapon < 6 ? weapon : 6; }
 
@@ -59,7 +59,7 @@ static void shot_box(Mm3Obj *s)
 enum { SHOT_NO_ROOM = 0, SHOT_FIRED = 1, SHOT_NO_ENERGY = -1 };
 
 /* fire the current weapon from the player into shot slot k (a free one). The weapons other
-   than the Mega Buster need the first slot (the three-shot ones all three) and energy */
+   than the Plasma Cannon need the first slot (the three-shot ones all three) and energy */
 static int weapon_shoot(Mm3Obj *p, int k)
 {
     int w = weapon_index();

@@ -488,9 +488,9 @@ void ovl_update_items(uint16_t first, uint16_t drops_last, uint16_t last, uint16
     ovl_leave(s);
 }
 
-/* ---- the hoppers ---- */
+/* ---- the frogbots ---- */
 
-void ovl_hoppers(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t move_x, uint16_t stand, uint16_t hop)
+void ovl_frogbots(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t move_x, uint16_t stand, uint16_t hop)
 {
     OvlSaved s = ovl_enter();
     for (uint16_t off = first; off <= last; off += OBJ_SIZE) {

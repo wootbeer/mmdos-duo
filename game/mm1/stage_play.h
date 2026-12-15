@@ -52,7 +52,9 @@
 #define energy_tanks    V8(0x1212)
 #define bosses_beaten   V8(0x1213)      /* 1 Sonicman, 2 Voltman, 4 Dynaman, 40h the intro stage */
 #define stage_now       V8(0x1214)      /* the same bits: which stage is played (80h Wily) */
-#define weapon          V16(0x1215)     /* 0 the buster, 1 Sonic, 2 Volt, 3 Dyna */
+#define weapon          V16(0x1215)     /* 0 the Plasma Cannon, 1 Sonic (the Sonic Wave), 2 Volt
+                                           (the Electric Force Field), 3 Dyna (the Nuclear
+                                           Detonator): the manual's names */
 #define weapon_energy(w) V8(0x1217 + (w))  /* weapons 1-3 (index 0-2), 20h = full */
 #define weapon_colour(w) V8(0x121A + (w))
 #define boss_state      V8(0x121D)      /* 80h: the boss is beaten */

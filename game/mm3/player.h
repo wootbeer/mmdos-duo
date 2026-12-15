@@ -33,7 +33,8 @@
 #define auto_move_dy    VS16(0x53A9)
 #define lives           V8(0x53AB)
 #define energy_tanks    V8(0x53AC)
-#define weapon          V16(0x53AD)     /* 0 Mega Buster, 1..6 */
+#define weapon          V16(0x53AD)     /* 0 the Plasma Cannon; 1..6 Bit Cannon, Shark Boomerang,
+                                           Water Shooter, Oil Stream, Blade Launcher, Torch Arm */
 #define weapon_energy(w) V8(0x53AF + (w) - 1)   /* w = 1..6 */
 #define weapon_color(w)  V8(0x53B5 + (w) - 1)
 #define cheats          V8(0x593C)      /* CHEAT_* */
@@ -94,7 +95,7 @@
 #define walk_anim(i)    V16(0x10AD + 2 * (i))  /* five steps; each one's shooting frame follows it */
 #define slide_anim(i)   V16(0x10B7 + 2 * (i))  /* four */
 /* the shots' */
-#define ANIM_BUSTER     0x0CD1
+#define ANIM_PLASMA     0x0CD1
 #define ANIM_SHOT1      0x0BC3
 #define ANIM_SHOT2      0x0BE7
 #define ANIM_SHOT3      0x0C1D

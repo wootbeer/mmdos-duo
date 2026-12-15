@@ -1,4 +1,4 @@
-# Mega Man 3: stage 1, then the boss routine at 87EA put in object slot 0 next to the player, who fires at it. Its energy is set to 1 and it is beaten
+# Mega Man 3: stage 1, then the boss routine at 87EA (Shark Man) put in object slot 0 next to the player, who fires at it. Its energy is set to 1 and it is beaten
 # The boss door is kept out of play from 1700; after the boss is beaten it comes back touched, so it shuts for good
 30 tap right
 40 tap down

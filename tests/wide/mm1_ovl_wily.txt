@@ -3,10 +3,10 @@
 # Wily's stage (WILEY.BIN) played through (overlay tests). The setup screen as mm1_loop_setup_vga
 # with the N, D cheat (invincible); the intro and the three robot masters taken as beaten
 # (bosses_beaten 1213h = 47h), so Space goes straight to Wily's stage. Right along the top
-# (the first gate, the hoppers, the sniper), down into Sonicman's room (his gate), beaten with
+# (the first gate, the frogbots, the sniper), down into Sonicman's room (his gate), beaten with
 # the Volt weapon (1215h = 2, its energy 1218h kept full): his exit gate. Up the ladder, down the
-# shaft (the swingers), left past the sniper and the droppers to Voltman's gate (leftwards),
-# beaten with Sonic (1217h); his exit, down the shaft on the left (the carrier), right with jumps
+# shaft (the sentry bees), left past the sniper and the spyders to Voltman's gate (leftwards),
+# beaten with Sonic (1217h); his exit, down the shaft on the left (the assembler), right with jumps
 # (the snipers, the vents) to Dynaman (Volt again; his bomb lands: door tile 4), his exit, down
 # (the turret), left (the sniper and turret moving), the last gate, Wily's gate. Esc, F10, P: a
 # death, so the restart at Wily's gate; his machine again, with Dyna, Sonic, then Volt for the

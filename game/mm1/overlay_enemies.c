@@ -3,7 +3,7 @@
  * "(as the original leaves it)" marks ah/bx leftovers kept for OvlLeft. */
 #include "overlay.h"
 
-#define SND_BOMB        5               /* the carrier's bomb bursts */
+#define SND_BOMB        5               /* the assembler's bomb bursts */
 #define WAVE_FRAME      0x0140          /* Sonicman's waves without a table: 140h-176h */
 #define WAVE_FRAME_LAST 0x0176
 #define BAR_SONICMAN    0x0D            /* the bosses' bar colours */
@@ -54,15 +54,16 @@ static int boss_blast(Mm1Obj *o, uint8_t units)
     return e <= (int8_t)units;
 }
 
-/* the units a boss loses to the buster, Sonic, and Volt/Dyna, and whether each hurts at all */
+/* the units a boss loses to the plasma cannon, Sonic, and Volt/Dyna, and whether each hurts at all
+   */
 typedef struct { uint8_t units[3], hurts[3]; } BossDamage;
 
 /* boss o takes n shots of weapon arm: 1 if beaten. ah, al and cx are left as the original
    counts them */
 static int boss_shot(Mm1Obj *o, uint8_t n, uint8_t arm, const BossDamage *t)
 {
-    int k = arm == W_BUSTER ? 0 : arm == W_SONIC ? 1 : 2;
-    ovl_leaves_ah(arm == W_BUSTER ? 0xFF : (uint8_t)(arm - 2));
+    int k = arm == W_PLASMA ? 0 : arm == W_SONIC ? 1 : 2;
+    ovl_leaves_ah(arm == W_PLASMA ? 0xFF : (uint8_t)(arm - 2));
     REGS(ch = 0; al = t->units[k]);
     if (!t->hurts[k]) return 0;
     int beaten = 0;
@@ -90,7 +91,7 @@ int ovl_hit_sonic_kills_obj(Mm1Obj *o, OvlHit h)
     }
     int beaten = 0;
     uint8_t left = h.hits;
-    for (;;) {                                      /* the buster: a unit a hit */
+    for (;;) {                                      /* the plasma cannon: a unit a hit */
         if ((int8_t)o->energy-- <= 1) { beaten = 1; break; }
         if (--left == 0) break;
     }
@@ -98,9 +99,9 @@ int ovl_hit_sonic_kills_obj(Mm1Obj *o, OvlHit h)
     return beaten;
 }
 
-/* ---- the swingers and the droppers ---- */
+/* ---- the bees and the spyders ---- */
 
-void ovl_swingers(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t frame)
+void ovl_bees(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t frame)
 {
     OvlSaved s = ovl_enter();
     for (Mm1Obj *o = ovl_obj(first); o <= ovl_obj(last); o++) {
@@ -129,7 +130,7 @@ void ovl_swingers(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t fra
     ovl_leave(s);
 }
 
-void ovl_droppers(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t frame)
+void ovl_spyders(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t frame)
 {
     OvlSaved s = ovl_enter();
     for (Mm1Obj *o = ovl_obj(first); o <= ovl_obj(last); o++) {
@@ -150,10 +151,10 @@ void ovl_droppers(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t fra
     ovl_leave(s);
 }
 
-/* ---- the carrier ---- */
+/* ---- the assembler ---- */
 
 /* the bomb (b, three pieces after it) bursts where it landed: it and the pieces fly up and apart */
-static void bomb_bursts(const OvlCarrier *c, Mm1Obj *b)
+static void bomb_bursts(const OvlAssembler *c, Mm1Obj *b)
 {
     static const int16_t vx[4] = { -8, -2, 2, 8 };
     for (int k = 0; k < 4; k++) {
@@ -172,7 +173,7 @@ static void bomb_bursts(const OvlCarrier *c, Mm1Obj *b)
 }
 
 /* the bomb and its pieces: 1 if the bomb burst (the rest are not moved this frame) */
-static int carrier_bomb(const OvlDrops *d, const OvlCarrier *c)
+static int assembler_bomb(const OvlDrops *d, const OvlAssembler *c)
 {
     for (Mm1Obj *p = ovl_obj(c->bomb); p <= ovl_obj(c->bomb) + 3; p++) {
         if (!(p->flags & OBJ_ACTIVE)) continue;
@@ -210,16 +211,16 @@ static int carrier_bomb(const OvlDrops *d, const OvlCarrier *c)
     return 0;
 }
 
-/* the carrier flies until A0h past the player (half a screen, plus the widescreen extension).
-   The buster takes a unit a hit; Sonic and explosions kill it and drop its bomb. */
-static void carrier_flies(const OvlDrops *d, const OvlCarrier *c, Mm1Obj *o)
+/* the assembler flies until A0h past the player (half a screen, plus the widescreen extension).
+   The plasma cannon takes a unit a hit; Sonic and explosions kill it and drop its bomb. */
+static void assembler_flies(const OvlDrops *d, const OvlAssembler *c, Mm1Obj *o)
 {
-    REGS(si = c->carrier);                      /* (as the original has it) */
+    REGS(si = c->assembler);                    /* (as the original has it) */
     if (!(o->flags & OBJ_ACTIVE)) return;
     ovl_queue(o, o->frame, QUEUE_OPAQUE);
     if (ovl_frozen(d)) return;
     if (o->energy == 0) { ovl_burst(d, o); return; }
-    o->frame = ++o->anim & 1 ? c->frame_carrier : c->frame_carrier + FRAME_SIZE;
+    o->frame = ++o->anim & 1 ? c->frame_assembler : c->frame_assembler + FRAME_SIZE;
     o->x += (uint16_t)o->vx;
     uint16_t x = ovl_player()->x, past = (uint16_t)(0xA0 + mm1_view_extra());
     int ahead;
@@ -247,12 +248,12 @@ static void carrier_flies(const OvlDrops *d, const OvlCarrier *c, Mm1Obj *o)
     }
 }
 
-void ovl_carrier(const OvlDrops *d, const OvlCarrier *c)
+void ovl_assembler(const OvlDrops *d, const OvlAssembler *c)
 {
     OvlSaved s = ovl_enter();
-    Mm1Obj *o = ovl_obj(c->carrier), *b = ovl_obj(c->bomb);
-    carrier_bomb(d, c);
-    carrier_flies(d, c, o);
+    Mm1Obj *o = ovl_obj(c->assembler), *b = ovl_obj(c->bomb);
+    assembler_bomb(d, c);
+    assembler_flies(d, c, o);
     uint8_t all = o->flags;
     for (int k = 0; k < 4; k++) all |= b[k].flags;
     REGS(al = all);                             /* (as the original leaves it) */
@@ -672,7 +673,7 @@ static void dynaman_bomb(const OvlDrops *d, const OvlDynaman *b)
         if (h.hits & HIT_BLAST) { REGS(flags_zc(0, 0)); return; }
         uint8_t arm = (uint8_t)(h.arm - 2);
         ovl_leaves_ah(arm);                         /* (as the original leaves it) */
-        if (arm & 0x80) { REGS(flags_zc(0, 0)); return; }  /* the buster, Sonic: nothing */
+        if (arm & 0x80) { REGS(flags_zc(0, 0)); return; }  /* the plasma cannon, Sonic: nothing */
     }
     bomb->flags &= ~OBJ_ACTIVE;
     bomb->anim = 0x24;                              /* it comes again after a while */

@@ -28,6 +28,7 @@ extern const char *const eng_ctx_names[ENG_CTX_COUNT];  /* "setup", "title", ...
 typedef struct {
     int screen;             /* ENG_CTX_* */
     const char *stage;      /* in a stage: its name ("sewer", "volt", "wily"), else NULL */
+    const char *master;     /* its Robot Master, another name for it ("bitman"), else NULL */
     int stage_no;           /* the robot master's stage 1..6 (MM3) or 1..3 (MM1); 0 else */
     int part;               /* Wily's stage: its part, from 1; 0 else */
     int boss;               /* a boss is being fought */

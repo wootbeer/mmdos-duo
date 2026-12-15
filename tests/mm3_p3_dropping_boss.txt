@@ -1,4 +1,4 @@
-# Mega Man 3: stage 1, then the boss routine at 8638 put in object slot 0 next to the player, who fires at it: it drops flashing shots (A85B, A89B)
+# Mega Man 3: stage 1, then the boss routine at 8638 (Bit Man) put in object slot 0 next to the player, who fires at it: it drops flashing shots (A85B, A89B)
 30 tap right
 40 tap down
 50 tap down

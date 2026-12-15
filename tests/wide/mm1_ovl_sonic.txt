@@ -2,12 +2,12 @@
 # widescreen = 2 and --pokes (tools/wide.py). Play differs from the original's, so its traces are its own.
 # Sonicman's stage (SONIC.BIN) through its events (overlay tests). The setup screen with the N, D
 # cheat (invincible), the intro taken as beaten (bosses_beaten 1213h = 40h), lives 1211h = 5;
-# Sonicman picked. Right and down the first shaft (the first event: chasers, hoppers), fire and
+# Sonicman picked. Right and down the first shaft (the first event: batvires, frogbots), fire and
 # jump at them. Then the player is moved (pokes of his x 0A17h, y 0A19h) to fall through the
-# second and third events' doors, walks left along the corridor past the three hoppers' doors
+# second and third events' doors, walks left along the corridor past the three frogbots' doors
 # and down the shaft at its end (the fourth event), and dies (Esc, F10, P): the restart there.
 # Right along the bottom, firing; moved to the fifth event's door, dies again: its restart; up
-# the ladder and left. Moved to the big walker's door (the tiles that come and go), then onto
+# the ladder and left. Moved to the eel's door (the tiles that come and go), then onto
 # the first gate's door: through it and the boss's gate; a death (the restart at the gate), the
 # boss's gate again and Sonicman beaten with the Volt weapon (1215h = 2, 1218h kept full).
 30 tap right

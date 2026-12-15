@@ -1,9 +1,9 @@
 # Voltman's stage (VOLT.BIN) through its events (overlay tests). The setup screen with the N, D
 # cheat (invincible), the intro taken as beaten (bosses_beaten 1213h = 40h), Voltman picked,
-# lives 1211h = 5. Right along the top, firing and jumping (the flier, the walkers, the first
-# swingers' door). Then the player is moved (pokes of his x 0A17h, y 0A19h) onto the runner's
+# lives 1211h = 5. Right along the top, firing and jumping (the bird, the eels, the first
+# sentry bees' door). Then the player is moved (pokes of his x 0A17h, y 0A19h) onto the firefly's
 # door and dies (Esc, F10, P): the restart there; left along that corridor. Moved onto the four
-# droppers' doors, the lower swingers', the two right-facing droppers', the tiles that come and
+# spyders' doors, the lower sentry bees', the two right-facing spyders', the tiles that come and
 # go and the lower part's door; a death: the restart in the lower part, left along the bottom.
 # Moved before the first gate: through it and the boss's gate; a death (the restart at the gate),
 # the boss's gate again and Voltman beaten with Sonic (1215h = 1, 1217h kept full).

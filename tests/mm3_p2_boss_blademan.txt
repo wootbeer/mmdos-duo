@@ -1,4 +1,4 @@
-# Mega Man 3: stage 1, then the boss routine at 87EA put in object slot 0 next to the player, who fires at it. Fight
+# Mega Man 3: stage 1, then the boss routine at 8DCC (Blade Man) put in object slot 0 next to the player, who fires at it. Fight
 30 tap right
 40 tap down
 50 tap down
@@ -14,8 +14,8 @@
 1450 tap enter
 2200 down right
 2500 tap j
-2300 pokew 2805 87EA
-2300 pokew 2807 A00
+2300 pokew 2805 8DCC
+2300 pokew 2807 9C0
 2300 pokew 2809 1F0
 2300 poke 2812 40
 2304 tap left

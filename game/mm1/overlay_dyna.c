@@ -1,4 +1,5 @@
-/* overlay_dyna.c - Mega Man (MM1): DYNA.BIN, Dynaman's stage: door events that bring enemies in,
+/* overlay_dyna.c - Mega Man (MM1): DYNA.BIN, Dynaman's stage, the Blistering Foundry (the
+ * manual's names here: Drill Press, Army Ant, Assembler): door events that bring enemies in,
  * tiles that come and go, a gate and the boss, whose bomb the game blows up where it lands.
  * Routines reached by offset are in the table at the end. Source: decomp/mm1/overlays/DYNA.ASM. */
 #include "overlay.h"
@@ -7,7 +8,7 @@
 #define ITEMS           0x03A4          /* items: 03A4-03F8 dropped, to 0484 placed */
 #define ITEMS_DROPPED   0x03F8
 #define ITEMS_LAST      0x0484
-#define CARRIER         0x04A0          /* flies across with a bomb */
+#define ASSEMBLER       0x04A0          /* the Assembler: flies across with a bomb */
 #define BOMB            0x04BC          /* its bomb, then the four pieces it bursts into */
 #define PIECES_LAST     0x0510
 #define ROCKS           0x052C          /* four rocks rolling down */
@@ -22,12 +23,12 @@
 #define DRIPS_LAST      0x0874
 #define FLAMES          0x0890          /* three flames */
 #define FLAMES_LAST     0x08C8
-#define PISTONS         0x08E4          /* three pistons */
-#define PISTONS_LAST    0x091C
+#define DRILLS          0x08E4          /* three Drill Presses */
+#define DRILLS_LAST     0x091C
 #define JETS            0x0938          /* three jets */
 #define JETS_LAST       0x0970
-#define WALKERS         0x098C          /* five walkers */
-#define WALKERS_LAST    0x09FC
+#define ANTS            0x098C          /* five Army Ants */
+#define ANTS_LAST       0x09FC
 #define BOSS_BOMB       0x0A18          /* Dynaman's bomb */
 #define BOSS            0x0A34          /* Dynaman */
 /* tables */
@@ -55,13 +56,13 @@
 /* routines the variables point at */
 enum { A_NO_TRANSITION = 0x0B7C, A_NOTHING = 0x0B7F, A_FIRST = 0x0B80, A_END_FIRST = 0x0C1B,
        A_ROCKS = 0x0C22, A_NOTHING_ROCKS = 0x0D25, A_END_FLASH = 0x0D9A, A_END_VENTS = 0x0EC8,
-       A_END_DRIPS = 0x10E8, A_END_CARRIER = 0x11AA, A_HAZARDS = 0x11B1, A_END_HAZARDS = 0x1386,
-       A_END_WALKERS = 0x14D5, A_GATE_NOTHING = 0x15C9, A_END_BOSS = 0x16FD,
+       A_END_DRIPS = 0x10E8, A_END_ASSEMBLER = 0x11AA, A_HAZARDS = 0x11B1, A_END_HAZARDS = 0x1386,
+       A_END_ANTS = 0x14D5, A_GATE_NOTHING = 0x15C9, A_END_BOSS = 0x16FD,
        A_RESTART_START = 0x2211, A_RESTART_ROCKS = 0x2229, A_RESTART_HAZARDS = 0x2241,
        A_RESTART_GATE = 0x2259 };
 
 /* frames */
-#define FR_CARRIER      0x011C
+#define FR_ASSEMBLER    0x011C
 #define FR_BOMB         0x0140
 #define FR_ROCK         0x019A
 #define FR_VENT         0x01AC
@@ -71,25 +72,25 @@ enum { A_NO_TRANSITION = 0x0B7C, A_NOTHING = 0x0B7F, A_FIRST = 0x0B80, A_END_FIR
 #define FR_DRIP         0x023C          /* growing, through two more */
 #define FR_DRIP_FALL    0x0272          /* falling (also the cranes' drops) */
 #define FR_FLAME        0x0284          /* low: waiting */
-#define FR_PISTON       0x02CC          /* three, round */
-#define FR_PISTON_LAST  0x02F0
+#define FR_DRILL        0x02CC          /* three, round */
+#define FR_DRILL_LAST   0x02F0
 #define FR_JET          0x0302          /* waiting; firing FR_JET_FIRE to FR_JET_LAST */
 #define FR_JET_FIRE     0x0314
 #define FR_JET_LAST     0x0338
-#define FR_WALKER       0x034A          /* and the next */
+#define FR_ANT          0x034A          /* and the next */
 #define FR_BOSS_BOMB    0x036E
 #define FR_DYNAMAN      0x0380
 
 /* the objects' own words */
-#define carrier_again   var[1]          /* the carrier comes again this far across from the player */
+#define assembler_again var[1]          /* the assembler comes again this far across from the player */
 #define rock_top_x      var[1]          /* a rock starts again from here */
 #define rock_top_y      var[3]
 #define rock_bottom     var[2]          /* when it is down past this */
 #define drip_y          var[3]          /* a drip grows from the ceiling here */
 #define drip_again      timer           /* and again this long after it splashed */
-#define piston_top      var[3]
-#define piston_bottom   var[2]
-#define walk_right      var[0]          /* a walker turns back at these */
+#define drill_top       var[3]
+#define drill_bottom    var[2]
+#define walk_right      var[0]          /* an ant turns back at these */
 #define walk_left       var[1]
 
 /* Mm1Obj.flags of a rock: it came back to the top and has not landed on screen yet */
@@ -184,19 +185,19 @@ static void dyna_place_item(int k, uint16_t frame, uint16_t x, uint16_t y)
     it->y = y;
 }
 
-/* the carrier with its bomb; once gone it returns `again` across from the player */
-static void dyna_carrier_comes(uint8_t face, uint16_t x, uint16_t y, int16_t vx, int16_t again)
+/* the assembler with its bomb; once gone it returns `again` across from the player */
+static void dyna_assembler_comes(uint8_t face, uint16_t x, uint16_t y, int16_t vx, int16_t again)
 {
-    Mm1Obj *c = ovl_obj(CARRIER), *b = ovl_obj(BOMB);
+    Mm1Obj *c = ovl_obj(ASSEMBLER), *b = ovl_obj(BOMB);
     c->flags |= OBJ_ACTIVE | OBJ_AGAIN;
     c->energy = 2;
     c->damage = 2;
     c->facing = face;
-    c->frame = FR_CARRIER;
+    c->frame = FR_ASSEMBLER;
     c->x = x;
     c->y = y;
     c->vx = vx;
-    c->carrier_again = (uint16_t)again;
+    c->assembler_again = (uint16_t)again;
     b->flags |= OBJ_ACTIVE;
     b->damage = 4;
     b->frame = FR_BOMB;
@@ -206,36 +207,36 @@ static void dyna_carrier_comes(uint8_t face, uint16_t x, uint16_t y, int16_t vx,
     b->vy = 0;
 }
 
-/* event at the start (run by the restart too): the carrier, and an item. No transition */
+/* event at the start (run by the restart too): the assembler, and an item. No transition */
 static void dyna_first(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
     dyna_event_end(t, A_END_FIRST);
     RESTART = A_RESTART_START;
-    dyna_carrier_comes(0xFF, 0x1E0, 0xA0, -8, 0x280);
+    dyna_assembler_comes(0xFF, 0x1E0, 0xA0, -8, 0x280);
     dyna_place_item(4, IT_KIND3, 0xA90, 0x1E0);
     dyna_no_more(t);
 }
 
-/* the carrier stops coming again */
-static void dyna_carrier_stops(void)
+/* the assembler stops coming again */
+static void dyna_assembler_stops(void)
 {
-    Mm1Obj *c = ovl_obj(CARRIER);
+    Mm1Obj *c = ovl_obj(ASSEMBLER);
     c->flags &= ~OBJ_AGAIN;
     REGS(flags_zc(c->flags == 0, 0));
 }
 
-/* the end of the first event, and of the carrier's later one: the carrier stops coming again */
+/* the end of the first event, and of the assembler's later one: the assembler stops coming again */
 static void dyna_first_ends(Mm1Transition *t)
 {
     (void)t;
-    dyna_carrier_stops();
+    dyna_assembler_stops();
 }
 
-static void dyna_carrier_ends(Mm1Transition *t)
+static void dyna_assembler_ends(Mm1Transition *t)
 {
     (void)t;
-    dyna_carrier_stops();
+    dyna_assembler_stops();
 }
 
 /* event: four rocks rolling down the slope, again and again from the top (run by the restart
@@ -358,26 +359,26 @@ static void dyna_drips_end(Mm1Transition *t)
     REGS(flags_zc(ovl_obj(DRIPS_LAST)->flags == 0, 0));
 }
 
-/* event: the carrier again, flying right. No transition */
-static void dyna_carrier_returns(Mm1Transition *t, const OvlCamera *cam)
+/* event: the assembler again, flying right. No transition */
+static void dyna_assembler_returns(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
-    dyna_event_end(t, A_END_CARRIER);
-    dyna_carrier_comes(0, 0x390, 0x3A0, 6, -0x1E0);
+    dyna_event_end(t, A_END_ASSEMBLER);
+    dyna_assembler_comes(0, 0x390, 0x3A0, 6, -0x1E0);
     dyna_no_more(t);
 }
 
-/* event: three flames, three pistons, three jets, and two items (run by the restart too). No
+/* event: three flames, three drills, three jets, and two items (run by the restart too). No
    transition */
 static void dyna_hazards_come(Mm1Transition *t, const OvlCamera *cam)
 {
     static const uint16_t flames[3][2] = { { 0x148, 0x10 }, { 0x1E8, 4 }, { 0x288, 0x0A } };
-    static const uint16_t pistons[3][2] = { { 0x328, 2 }, { 0x3C8, 0x0E }, { 0x468, 8 } };
+    static const uint16_t drills[3][2] = { { 0x328, 2 }, { 0x3C8, 0x0E }, { 0x468, 8 } };
     static const uint16_t jets[3][2] = { { 0x50E, 2 }, { 0x5AE, 0x0C }, { 0x64E, 6 } };
     (void)cam;
     dyna_event_end(t, A_END_HAZARDS);
     RESTART = A_RESTART_HAZARDS;
-    Mm1Obj *f = ovl_obj(FLAMES), *p = ovl_obj(PISTONS), *j = ovl_obj(JETS);
+    Mm1Obj *f = ovl_obj(FLAMES), *p = ovl_obj(DRILLS), *j = ovl_obj(JETS);
     for (int k = 0; k < 3; k++) {
         f[k].flags |= OBJ_ACTIVE;
         f[k].damage = 4;
@@ -389,12 +390,12 @@ static void dyna_hazards_come(Mm1Transition *t, const OvlCamera *cam)
     for (int k = 0; k < 3; k++) {
         p[k].flags |= OBJ_ACTIVE;
         p[k].damage = 4;
-        p[k].frame = FR_PISTON;
-        p[k].x = pistons[k][0];
+        p[k].frame = FR_DRILL;
+        p[k].x = drills[k][0];
         p[k].y = 0x484;
-        p[k].piston_top = 0x484;
-        p[k].piston_bottom = 0x4A8;
-        p[k].count = (uint8_t)pistons[k][1];
+        p[k].drill_top = 0x484;
+        p[k].drill_bottom = 0x4A8;
+        p[k].count = (uint8_t)drills[k][1];
     }
     for (int k = 0; k < 3; k++) {
         j[k].flags |= OBJ_ACTIVE;
@@ -417,18 +418,18 @@ static void dyna_hazards_end(Mm1Transition *t)
     REGS(flags_zc(ovl_obj(JETS_LAST)->flags == 0, 0));
 }
 
-/* event: five walkers. No transition */
-static void dyna_walkers_come(Mm1Transition *t, const OvlCamera *cam)
+/* event: five ants. No transition */
+static void dyna_ants_come(Mm1Transition *t, const OvlCamera *cam)
 {
     static const uint16_t at[5][2] = { { 0x880, 0x37A }, { 0x8A8, 0x3BA }, { 0x838, 0x3FA }, { 0x890, 0x43A }, { 0x858, 0x47A } };
     (void)cam;
-    dyna_event_end(t, A_END_WALKERS);
-    Mm1Obj *w = ovl_obj(WALKERS);
+    dyna_event_end(t, A_END_ANTS);
+    Mm1Obj *w = ovl_obj(ANTS);
     for (int k = 0; k < 5; k++) {
         w[k].flags |= OBJ_ACTIVE;
         w[k].energy = 1;
         w[k].damage = 2;
-        w[k].frame = FR_WALKER;
+        w[k].frame = FR_ANT;
         w[k].x = at[k][0];
         w[k].y = at[k][1];
         w[k].walk_left = k & 1 ? 0x810 : 0x830;
@@ -438,11 +439,11 @@ static void dyna_walkers_come(Mm1Transition *t, const OvlCamera *cam)
 }
 
 /* the end of that */
-static void dyna_walkers_end(Mm1Transition *t)
+static void dyna_ants_end(Mm1Transition *t)
 {
     (void)t;
-    for (Mm1Obj *o = ovl_obj(WALKERS); o <= ovl_obj(WALKERS_LAST); o++) o->flags &= ~OBJ_ACTIVE;
-    REGS(flags_zc(ovl_obj(WALKERS_LAST)->flags == 0, 0));
+    for (Mm1Obj *o = ovl_obj(ANTS); o <= ovl_obj(ANTS_LAST); o++) o->flags &= ~OBJ_ACTIVE;
+    REGS(flags_zc(ovl_obj(ANTS_LAST)->flags == 0, 0));
 }
 
 /* ---- the gates ---- */
@@ -546,18 +547,18 @@ static OvlHit dyna_hit(Mm1Obj *o, uint8_t kind)
     return ovl_collide_obj(o, kind);
 }
 
-/* ---- the walkers ---- */
+/* ---- the ants ---- */
 
-/* the walkers: walk 4 a frame, turning at walls and at walk_right, walk_left; one hit kills */
-static void dyna_walkers_frame(void)
+/* the ants: walk 4 a frame, turning at walls and at walk_right, walk_left; one hit kills */
+static void dyna_ants_frame(void)
 {
     OvlSaved s = ovl_enter();
-    for (Mm1Obj *o = ovl_obj(WALKERS); o <= ovl_obj(WALKERS_LAST); o++) {
+    for (Mm1Obj *o = ovl_obj(ANTS); o <= ovl_obj(ANTS_LAST); o++) {
         if (!(o->flags & OBJ_ACTIVE)) continue;
         ovl_queue(o, o->frame, QUEUE_FRONT);
         if (ovl_frozen(&drops)) continue;
         if (o->energy == 0) { ovl_burst(&drops, o); continue; }
-        o->frame = ++o->anim & 2 ? FR_WALKER + FRAME_SIZE : FR_WALKER;
+        o->frame = ++o->anim & 2 ? FR_ANT + FRAME_SIZE : FR_ANT;
         Mm1Move m = ovl_move_x(o, o->facing & 0x80 ? -4 : 4);
         if (m.hit) o->facing = ~o->facing;
         o->x += m.move;
@@ -565,21 +566,21 @@ static void dyna_walkers_frame(void)
         else if (o->x <= o->walk_left) o->facing = 0;
         if (dyna_hit(o, HIT_SHOTS | HIT_THROUGH).hits) ovl_beaten(o);
     }
-    ovl_loop_end(WALKERS, WALKERS_LAST);
+    ovl_loop_end(ANTS, ANTS_LAST);
     ovl_leave(s);
 }
 
 /* ---- the enemies the overlays share ---- */
 
-static const OvlCarrier carrier = { CARRIER, BOMB, FR_CARRIER, FR_BOMB };
+static const OvlAssembler assembler = { ASSEMBLER, BOMB, FR_ASSEMBLER, FR_BOMB };
 
-/* the carrier and its bomb (ovl_carrier) */
-static void dyna_carrier_frame(void)
+/* the assembler and its bomb (ovl_assembler) */
+static void dyna_assembler_frame(void)
 {
-    ovl_carrier(&drops, &carrier);
+    ovl_assembler(&drops, &assembler);
 }
 
-/* ---- flames, cranes, pistons, drips ---- */
+/* ---- flames, cranes, drills, drips ---- */
 
 /* the flames: wait their count, then flare up and die down (FLAME_FRAMES, last to first) */
 static void dyna_flames_frame(void)
@@ -641,18 +642,18 @@ static void dyna_cranes_frame(void)
     ovl_leave(s);
 }
 
-/* the pistons: wait at the top (their count, then 0Ch), go down 4 a frame and back up */
-static void dyna_pistons_frame(void)
+/* the drills: wait at the top (their count, then 0Ch), go down 4 a frame and back up */
+static void dyna_drills_frame(void)
 {
     OvlSaved s = ovl_enter();
-    for (Mm1Obj *o = ovl_obj(PISTONS); o <= ovl_obj(PISTONS_LAST); o++) {
+    for (Mm1Obj *o = ovl_obj(DRILLS); o <= ovl_obj(DRILLS_LAST); o++) {
         if (!(o->flags & OBJ_ACTIVE)) continue;
         ovl_queue(o, o->frame, QUEUE_FRONT);
         if (ovl_frozen(&drops)) continue;
         o->frame += FRAME_SIZE;
-        if (o->frame > FR_PISTON_LAST) o->frame = FR_PISTON;
+        if (o->frame > FR_DRILL_LAST) o->frame = FR_DRILL;
         int moves = 1;
-        if (o->y == o->piston_top) {                /* at the top: waiting */
+        if (o->y == o->drill_top) {                 /* at the top: waiting */
             if (--o->count != 0) moves = 0;
             else {
                 o->count = 0x0C;
@@ -661,11 +662,11 @@ static void dyna_pistons_frame(void)
         }
         if (moves) {
             o->y += (uint16_t)o->vy;
-            if (o->y >= o->piston_bottom) o->vy = (int16_t)-o->vy;
+            if (o->y >= o->drill_bottom) o->vy = (int16_t)-o->vy;
         }
         dyna_hit(o, HIT_SHOTS | HIT_THROUGH);
     }
-    ovl_loop_end(PISTONS, PISTONS_LAST);
+    ovl_loop_end(DRILLS, DRILLS_LAST);
     ovl_leave(s);
 }
 
@@ -813,11 +814,11 @@ static OvlFrame dyna_stage_frame(uint8_t screen, uint16_t col, uint16_t row)
     dyna_flash_vars()->cam_row = row;
     dyna_rand_next();
     dyna_tiles_flash();
-    dyna_walkers_frame();
-    dyna_carrier_frame();
+    dyna_ants_frame();
+    dyna_assembler_frame();
     dyna_flames_frame();
     dyna_cranes_frame();
-    dyna_pistons_frame();
+    dyna_drills_frame();
     dyna_drips_frame();
     dyna_vents_frame();
     dyna_rocks_frame();
@@ -939,7 +940,7 @@ void dyna_first_event(void)
 }
 
 // @lift 2FB0:0C1B near overlay=DYNA plain=dyna_first_ends
-void dyna_end_carrier(void)
+void dyna_end_assembler(void)
 {
     ovl_end_regs(dyna_first_ends);
 }
@@ -992,16 +993,16 @@ void dyna_end_drips(void)
     ovl_end_regs(dyna_drips_end);
 }
 
-// @lift 2FB0:1131 far overlay=DYNA plain=dyna_carrier_returns
-void dyna_carrier_event(void)
+// @lift 2FB0:1131 far overlay=DYNA plain=dyna_assembler_returns
+void dyna_assembler_event(void)
 {
-    ovl_event_regs(dyna_carrier_returns);
+    ovl_event_regs(dyna_assembler_returns);
 }
 
-// @lift 2FB0:11AA near overlay=DYNA plain=dyna_carrier_ends
-void dyna_end_carrier_b(void)
+// @lift 2FB0:11AA near overlay=DYNA plain=dyna_assembler_ends
+void dyna_end_assembler_b(void)
 {
-    ovl_end_regs(dyna_carrier_ends);
+    ovl_end_regs(dyna_assembler_ends);
 }
 
 // @lift 2FB0:11B1 far overlay=DYNA plain=dyna_hazards_come
@@ -1016,16 +1017,16 @@ void dyna_end_hazards(void)
     ovl_end_regs(dyna_hazards_end);
 }
 
-// @lift 2FB0:13BD far overlay=DYNA plain=dyna_walkers_come
-void dyna_walkers_event(void)
+// @lift 2FB0:13BD far overlay=DYNA plain=dyna_ants_come
+void dyna_ants_event(void)
 {
-    ovl_event_regs(dyna_walkers_come);
+    ovl_event_regs(dyna_ants_come);
 }
 
-// @lift 2FB0:14D5 near overlay=DYNA plain=dyna_walkers_end
-void dyna_end_walkers(void)
+// @lift 2FB0:14D5 near overlay=DYNA plain=dyna_ants_end
+void dyna_end_ants(void)
 {
-    ovl_end_regs(dyna_walkers_end);
+    ovl_end_regs(dyna_ants_end);
 }
 
 // @lift 2FB0:14F4 far overlay=DYNA plain=dyna_gate_event
@@ -1079,16 +1080,16 @@ void dyna_collide(void)
     dyna_hit(ovl_obj(si), ah);
 }
 
-// @lift 2FB0:186C near overlay=DYNA plain=dyna_walkers_frame
-void dyna_walkers(void)
+// @lift 2FB0:186C near overlay=DYNA plain=dyna_ants_frame
+void dyna_ants(void)
 {
-    dyna_walkers_frame();
+    dyna_ants_frame();
 }
 
-// @lift 2FB0:1911 near overlay=DYNA plain=dyna_carrier_frame
-void dyna_carrier(void)
+// @lift 2FB0:1911 near overlay=DYNA plain=dyna_assembler_frame
+void dyna_assembler(void)
 {
-    dyna_carrier_frame();
+    dyna_assembler_frame();
 }
 
 // @lift 2FB0:1B61 near overlay=DYNA plain=dyna_flames_frame
@@ -1103,10 +1104,10 @@ void dyna_cranes(void)
     dyna_cranes_frame();
 }
 
-// @lift 2FB0:1C89 near overlay=DYNA plain=dyna_pistons_frame
-void dyna_pistons(void)
+// @lift 2FB0:1C89 near overlay=DYNA plain=dyna_drills_frame
+void dyna_drills(void)
 {
-    dyna_pistons_frame();
+    dyna_drills_frame();
 }
 
 // @lift 2FB0:1CF5 near overlay=DYNA plain=dyna_drips_frame
@@ -1202,12 +1203,12 @@ const OvlRoutine ovl_dyna_routines[] = {
     { .off = 0x0EC8, .end = dyna_vents_end },
     { .off = 0x0F11, .event = dyna_drips_come },
     { .off = 0x10E8, .end = dyna_drips_end },
-    { .off = 0x1131, .event = dyna_carrier_returns },
-    { .off = 0x11AA, .end = dyna_carrier_ends },
+    { .off = 0x1131, .event = dyna_assembler_returns },
+    { .off = 0x11AA, .end = dyna_assembler_ends },
     { .off = 0x11B1, .event = dyna_hazards_come },
     { .off = 0x1386, .end = dyna_hazards_end },
-    { .off = 0x13BD, .event = dyna_walkers_come },
-    { .off = 0x14D5, .end = dyna_walkers_end },
+    { .off = 0x13BD, .event = dyna_ants_come },
+    { .off = 0x14D5, .end = dyna_ants_end },
     { .off = 0x14F4, .event = dyna_gate_event },
     { .off = 0x15C9, .end = dyna_gate_ends },
     { .off = 0x15CA, .event = dyna_boss_gate_event },

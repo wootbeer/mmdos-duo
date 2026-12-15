@@ -1,24 +1,26 @@
-/* robot_masters.c - Mega Man 3: the eight boss handlers. The boss is in object slot 0, its
- * shots in the slots after it. */
+/* robot_masters.c - Mega Man 3: the eight boss handlers: the six Robot Masters (Bit Man, Shark
+ * Man, Wave Man, Oil Man, Blade Man, Torch Man), then Wily's castle's last two, the Doc Bot
+ * (DOCBOT.VFR) and Dr. Wily's machine (DOCWILLE.VFR). The castle fights the six again first.
+ * The boss is in object slot 0, its shots in the slots after it. */
 #include "enemy.h"
 
 #define BOSS_FRAMES     0x1107
-#define BOSS2_FRAMES    0x10D1          /* the runner's and the twin's */
+#define BOSS2_FRAMES    0x10D1          /* the Doc Bot's and Wily's */
 #define BOSS_HEALTH     0x20
 #define BOSS_BAR        0x0BF5          /* the energy bar's screen column */
 #define BOSS_SHOTS      8               /* the boss's slot and its shots' */
-#define RAIN_DROP_ANIM  0x1185          /* the rain's drops (not after the boss's frames) */
+#define BITMAN_DROPS    0x1185          /* Bit Man's drops (not after the boss's frames) */
 /* damage tables */
-#define RAIN_DAMAGE     0x19E8
-#define JUMPER_A_DAMAGE 0x19EF
-#define JUMPER_B_DAMAGE 0x19FD
-#define JUMPER_C_DAMAGE 0x1A04
-#define JUMPER_D_DAMAGE 0x1A0B
-#define SPRAYER_DAMAGE  0x19F6
-#define RUNNER_DAMAGE   0x1A12
-#define TWIN_DAMAGE     0x1A19          /* the first round; the second: */
-#define TWIN2_DAMAGE    0x1A20
-#define SOUND_BOSS_BEATEN 9             /* also the rain falling, and the twin's second round */
+#define BITMAN_DAMAGE   0x19E8
+#define SHARKMAN_DAMAGE 0x19EF
+#define WAVEMAN_DAMAGE  0x19F6
+#define OILMAN_DAMAGE   0x19FD
+#define BLADEMAN_DAMAGE 0x1A04
+#define TORCHMAN_DAMAGE 0x1A0B
+#define DOCBOT_DAMAGE   0x1A12
+#define WILY_DAMAGE     0x1A19          /* the first round; the second: */
+#define WILY2_DAMAGE    0x1A20
+#define SOUND_BOSS_BEATEN 9             /* also Bit Man's drops falling, and Wily's second round */
 
 /* ---- shared steps ---- */
 
@@ -127,9 +129,9 @@ static int random_five_in_eight(void)
 
 /* ---- the bosses ---- */
 
-/* walks to and fro; on reaching a wall it turns, drops a row of five shots from above and
+/* Bit Man: walks to and fro; on reaching a wall it turns, drops a row of five shots from above and
    waits (count); a flashing shot ahead as the wait ends. Can't be hurt while waiting */
-static int rain_frame(Mm3Obj *o)
+static int bitman_frame(Mm3Obj *o)
 {
     if (!(o->flags & OBJ_ACTIVE)) {
         if (!(o->flags & OBJ_PRESENT)) return ENDED_TEST(0);
@@ -177,7 +179,7 @@ static int rain_frame(Mm3Obj *o)
             uint16_t x = o->x, y = o->y - 0x80;
             for (int k = 0; k < 5; k++) {
                 x += apart;
-                shot_drop_charged(o, SLOT(k + 2), x, y, RAIN_DROP_ANIM);
+                shot_drop_charged(o, SLOT(k + 2), x, y, BITMAN_DROPS);
             }
             enemy_sound(SOUND_BOSS_BEATEN);
             sh_sound_at(SOUND_BOSS_BEATEN, o->x);
@@ -187,18 +189,19 @@ static int rain_frame(Mm3Obj *o)
     uint8_t hits = enemy_touched(o, TOUCH_SHOOTABLE);
     if (!hits) return ENDED_TEST(0);
     if (o->count) return ENDED(0, 0);
-    if (enemy_damage(o, RAIN_DAMAGE, hits)) return boss_defeated();
+    if (enemy_damage(o, BITMAN_DAMAGE, hits)) return boss_defeated();
     return ENDED_BY_STEP;
 }
 
 #if GAME_LIFT
-// @lift 8638 near plain=rain_frame
-/* object type 27. si = the object; cx, di kept */
-void boss_rain_run(void) { ENEMY_RUN(rain_frame(obj_at(si))); }
+// @lift 8638 near plain=bitman_frame
+/* object type 27: Bit Man. si = the object; cx, di kept */
+void boss_bitman_run(void) { ENEMY_RUN(bitman_frame(obj_at(si))); }
 #endif /* GAME_LIFT */
 
-/* the four that jump about at random and, between jumps, sometimes wind up and fire:
-   wind_up = the wait before, fire_at = the count that fires, attack = how */
+/* Shark Man, Oil Man, Blade Man and Torch Man: the four that jump about at random and, between
+   jumps, sometimes wind up and fire: wind_up = the wait before, fire_at = the count that fires,
+   attack = how */
 enum { FIRE_LEVEL, FIRE_ONE, FIRE_THREE };
 static int jumper_frame(Mm3Obj *o, uint8_t wind_up, uint8_t fire_at, int attack, uint16_t table)
 {
@@ -260,26 +263,26 @@ static int jumper_frame(Mm3Obj *o, uint8_t wind_up, uint8_t fire_at, int attack,
 }
 
 #if GAME_LIFT
-// @lift 87EA near plain=boss_jumper_a_run_frame
-/* object type 28: jumps about; drops a mine when the player is level with it */
-void boss_jumper_a_run(void) { ENEMY_RUN(jumper_frame(obj_at(si), 0x0E, 10, FIRE_LEVEL, JUMPER_A_DAMAGE)); }
+// @lift 87EA near plain=boss_sharkman_run_frame
+/* object type 28: Shark Man. Jumps about; drops a mine when the player is level with it */
+void boss_sharkman_run(void) { ENEMY_RUN(jumper_frame(obj_at(si), 0x0E, 10, FIRE_LEVEL, SHARKMAN_DAMAGE)); }
 
-// @lift 8BE6 near plain=boss_jumper_b_run_frame
-/* object type 30: jumps about; fires one shot ahead */
-void boss_jumper_b_run(void) { ENEMY_RUN(jumper_frame(obj_at(si), 0x0E, 10, FIRE_ONE, JUMPER_B_DAMAGE)); }
+// @lift 8BE6 near plain=boss_oilman_run_frame
+/* object type 30: Oil Man. Jumps about; fires one shot ahead */
+void boss_oilman_run(void) { ENEMY_RUN(jumper_frame(obj_at(si), 0x0E, 10, FIRE_ONE, OILMAN_DAMAGE)); }
 
-// @lift 8DCC near plain=boss_jumper_c_run_frame
-/* object type 31: jumps about; fires a fan of three shots */
-void boss_jumper_c_run(void) { ENEMY_RUN(jumper_frame(obj_at(si), 0x14, 0x10, FIRE_THREE, JUMPER_C_DAMAGE)); }
+// @lift 8DCC near plain=boss_blademan_run_frame
+/* object type 31: Blade Man. Jumps about; fires a fan of three shots */
+void boss_blademan_run(void) { ENEMY_RUN(jumper_frame(obj_at(si), 0x14, 0x10, FIRE_THREE, BLADEMAN_DAMAGE)); }
 
-// @lift 8FD7 near plain=boss_jumper_d_run_frame
-/* object type 32: as type 30 with another damage table */
-void boss_jumper_d_run(void) { ENEMY_RUN(jumper_frame(obj_at(si), 0x0E, 10, FIRE_ONE, JUMPER_D_DAMAGE)); }
+// @lift 8FD7 near plain=boss_torchman_run_frame
+/* object type 32: Torch Man. As Oil Man, with another damage table */
+void boss_torchman_run(void) { ENEMY_RUN(jumper_frame(obj_at(si), 0x0E, 10, FIRE_ONE, TORCHMAN_DAMAGE)); }
 #endif /* GAME_LIFT */
 
-/* jumps about; at the top of a jump it may stop in the air and throw a spray of seven falling
-   shots */
-static int sprayer_frame(Mm3Obj *o)
+/* Wave Man: jumps about; at the top of a jump it may stop in the air and throw a spray of seven
+   falling shots */
+static int waveman_frame(Mm3Obj *o)
 {
     static const int16_t spray[7] = { 8, 5, 2, 1, -1, -2, -4 };
     if (!(o->flags & OBJ_ACTIVE)) {
@@ -304,13 +307,13 @@ static int sprayer_frame(Mm3Obj *o)
         if (o->count > 10) return ENDED(0, 0);
         if (o->count == 10)
             for (int k = 0; k < 7; k++) bouncer_launch_charged(o, SLOT(k + 1), spray[k], -6, SHOT_ANIM(4));
-        return boss_hits(o, SPRAYER_DAMAGE);
+        return boss_hits(o, WAVEMAN_DAMAGE);
     }
     if (o->state & STATE_ENEMY_AIR) {
         if (o->vy == 0 && !shot_busy(o)                 /* at the top of the jump */
             && random_five_in_eight() && !outside_view(o, 0x28, 0x118)) {
             o->count = 0x0E;
-            return boss_hits(o, SPRAYER_DAMAGE);
+            return boss_hits(o, WAVEMAN_DAMAGE);
         }
     } else {
         obj_face_player(o);
@@ -318,18 +321,18 @@ static int sprayer_frame(Mm3Obj *o)
         if ((++o->step & 3) == 0) boss_jump_start(o);
     }
     boss_jump_move(o);
-    return boss_hits(o, SPRAYER_DAMAGE);
+    return boss_hits(o, WAVEMAN_DAMAGE);
 }
 
 #if GAME_LIFT
-// @lift 89C4 near plain=sprayer_frame
-/* object type 29: jumps about and sprays */
-void boss_sprayer_run(void) { ENEMY_RUN(sprayer_frame(obj_at(si))); }
+// @lift 89C4 near plain=waveman_frame
+/* object type 29: Wave Man */
+void boss_waveman_run(void) { ENEMY_RUN(waveman_frame(obj_at(si))); }
 #endif /* GAME_LIFT */
 
-/* runs at the player, turning when it gets past him or hits a wall, and now and then fires
-   three shots */
-static int runner_frame(Mm3Obj *o)
+/* the Doc Bot: runs at the player, turning when it gets past him or hits a wall, and now and then
+   fires three shots */
+static int docbot_frame(Mm3Obj *o)
 {
     if (!(o->flags & OBJ_ACTIVE)) {
         if (!(o->flags & OBJ_PRESENT)) return ENDED_TEST(0);
@@ -367,18 +370,19 @@ static int runner_frame(Mm3Obj *o)
         shot_put_charged(o, SLOT(2), speed, 2, SHOT_ANIM(4));
         shot_put_charged(o, SLOT(3), speed, -2, SHOT_ANIM(4));
     }
-    return boss_hits(o, RUNNER_DAMAGE);
+    return boss_hits(o, DOCBOT_DAMAGE);
 }
 
 #if GAME_LIFT
-// @lift 91BD near plain=runner_frame
-/* object type 33: a runner */
-void boss_runner_run(void) { ENEMY_RUN(runner_frame(obj_at(si))); }
+// @lift 91BD near plain=docbot_frame
+/* object type 33: the Doc Bot */
+void boss_docbot_run(void) { ENEMY_RUN(docbot_frame(obj_at(si))); }
 #endif /* GAME_LIFT */
 
-/* hovers, bobbing, and drops shots from four points in turn (each point's count, in slots 1-4);
-   beaten the first time, it comes back for a second round (count) with full energy */
-static int twin_frame(Mm3Obj *o)
+/* Dr. Wily's machine: hovers, bobbing, and drops shots from four points in turn (each point's
+   count, in slots 1-4); beaten the first time, it comes back for a second round (count) with full
+   energy */
+static int wily_frame(Mm3Obj *o)
 {
     static const int16_t drop_x[4] = { -0x70, 0x78, -0x40, 0x48 };
     static const uint8_t drop_start[4] = { 0x3C, 0x0F, 0x1E, 0x2D };
@@ -417,7 +421,7 @@ static int twin_frame(Mm3Obj *o)
     }
     uint8_t hits = enemy_touched(o, TOUCH_SHOOTABLE);
     if (!hits) return ENDED_TEST(0);
-    if (!enemy_damage(o, o->count == 0 ? TWIN_DAMAGE : TWIN2_DAMAGE, hits)) return ENDED_BY_STEP;
+    if (!enemy_damage(o, o->count == 0 ? WILY_DAMAGE : WILY2_DAMAGE, hits)) return ENDED_BY_STEP;
     enemy_sound(SOUND_BOSS_BEATEN);
     sh_sound_at(SOUND_BOSS_BEATEN, o->x);
     o->health = BOSS_HEALTH;
@@ -427,26 +431,26 @@ static int twin_frame(Mm3Obj *o)
 }
 
 #if GAME_LIFT
-// @lift 9364 near plain=twin_frame
-/* object type 34: the twin */
-void boss_twin_run(void) { ENEMY_RUN(twin_frame(obj_at(si))); }
+// @lift 9364 near plain=wily_frame
+/* object type 34: Dr. Wily's machine */
+void boss_wily_run(void) { ENEMY_RUN(wily_frame(obj_at(si))); }
 #endif /* GAME_LIFT */
 
 #if !GAME_LIFT
 /* the client's handlers, by the routine's address (platform_contact.c runs them) */
-static int boss_jumper_a_run_frame(Mm3Obj *o) { return jumper_frame(o, 0x0E, 10, FIRE_LEVEL, JUMPER_A_DAMAGE); }
-static int boss_jumper_b_run_frame(Mm3Obj *o) { return jumper_frame(o, 0x0E, 10, FIRE_ONE, JUMPER_B_DAMAGE); }
-static int boss_jumper_c_run_frame(Mm3Obj *o) { return jumper_frame(o, 0x14, 0x10, FIRE_THREE, JUMPER_C_DAMAGE); }
-static int boss_jumper_d_run_frame(Mm3Obj *o) { return jumper_frame(o, 0x0E, 10, FIRE_ONE, JUMPER_D_DAMAGE); }
+static int boss_sharkman_run_frame(Mm3Obj *o) { return jumper_frame(o, 0x0E, 10, FIRE_LEVEL, SHARKMAN_DAMAGE); }
+static int boss_oilman_run_frame(Mm3Obj *o) { return jumper_frame(o, 0x0E, 10, FIRE_ONE, OILMAN_DAMAGE); }
+static int boss_blademan_run_frame(Mm3Obj *o) { return jumper_frame(o, 0x14, 0x10, FIRE_THREE, BLADEMAN_DAMAGE); }
+static int boss_torchman_run_frame(Mm3Obj *o) { return jumper_frame(o, 0x0E, 10, FIRE_ONE, TORCHMAN_DAMAGE); }
 const Mm3Handler mm3_masters_handlers[] = {
-    { 0x8638, rain_frame },
-    { 0x87EA, boss_jumper_a_run_frame },
-    { 0x8BE6, boss_jumper_b_run_frame },
-    { 0x8DCC, boss_jumper_c_run_frame },
-    { 0x8FD7, boss_jumper_d_run_frame },
-    { 0x89C4, sprayer_frame },
-    { 0x91BD, runner_frame },
-    { 0x9364, twin_frame },
+    { 0x8638, bitman_frame },
+    { 0x87EA, boss_sharkman_run_frame },
+    { 0x8BE6, boss_oilman_run_frame },
+    { 0x8DCC, boss_blademan_run_frame },
+    { 0x8FD7, boss_torchman_run_frame },
+    { 0x89C4, waveman_frame },
+    { 0x91BD, docbot_frame },
+    { 0x9364, wily_frame },
     { 0, 0 },
 };
 #endif

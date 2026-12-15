@@ -5,7 +5,7 @@
 
 /* the shots' frames */
 enum {
-    FR_BUSTER = 0x08AF, FR_SONIC = 0x08C1, FR_SONIC_UP = 0x08F7, FR_SONIC_DOWN = 0x092D,
+    FR_PLASMA = 0x08AF, FR_SONIC = 0x08C1, FR_SONIC_UP = 0x08F7, FR_SONIC_DOWN = 0x092D,
     FR_VOLT = 0x0963, FR_VOLT_LAST = 0x0987, FR_DYNA = 0x0999, FR_DYNA2 = 0x09AB,
 };
 #define blast_frame(i)  V16(0x0B76 + 2 * (i))      /* the explosion's frames, by its time (0-9) */
@@ -144,22 +144,22 @@ static void shot_put(Mm1Obj *s, Mm1ShotStart st)
     s->x = st.x;
 }
 
-/* fire the current weapon into free shot slot k (others than the buster only use the first).
-   Sonic: 3 units, bounces. Volt: a shield, released by firing again. Dyna: a bomb, 4 units,
-   set off by firing again. */
+/* fire the current weapon into free shot slot k (others than the plasma cannon only use the first).
+   Sonic (the Sonic Wave): 3 units, bounces. Volt (the Electric Force Field): a shield, released
+   by firing again. Dyna (the Nuclear Detonator): a bomb, 4 units, set off by firing again. */
 Mm1Fire mm1_weapon_fire(int k)
 {
     Mm1Obj *p = mm1_player(), *s = mm1_shot(0);
     Mm1Fire f = { 0 };
     f.slot = (int8_t)k;
     switch (weapon) {
-    case 0:                                         /* the buster */
+    case 0:                                         /* the plasma cannon */
         s = mm1_shot(k);
         s->flags |= OBJ_ACTIVE;
         s->phys = 0;
         f.start = shot_start(p, 0x0C);
         shot_put(s, f.start);
-        s->frame = FR_BUSTER;
+        s->frame = FR_PLASMA;
         f.how = FIRE_SHOT;
         break;
     case 1:                                         /* Sonic */
@@ -224,7 +224,7 @@ Mm1Fire mm1_weapon_fire(int k)
 }
 
 #if GAME_LIFT
-/* ax as fire_weapon has it from the start: the weapon less 1 (the buster), 2 (Sonic) or 3 */
+/* ax as fire_weapon has it from the start: the weapon less 1 (the plasma cannon), 2 (Sonic) or 3 */
 static uint16_t fire_ax(void)
 {
     return (uint16_t)(weapon - (weapon == 0 ? 1 : weapon == 1 ? 2 : 3));
@@ -347,13 +347,13 @@ typedef struct {
 /* the shot is gone */
 static void shot_end(Mm1Obj *s) { s->flags &= ~OBJ_ACTIVE; }
 
-/* a buster shot: flies straight, gone off the screen or at a block */
-static ShotFrame buster_frame(Mm1Obj *s)
+/* a plasma cannon shot: flies straight, gone off the screen or at a block */
+static ShotFrame plasma_frame(Mm1Obj *s)
 {
     ShotFrame t = { 0 };
     if (!(s->flags & OBJ_ACTIVE)) return t;
     t.end = SF_OFF;
-    t.q = mm1_sprite_queue(SEG_CODE0, s, FR_BUSTER, 0);
+    t.q = mm1_sprite_queue(SEG_CODE0, s, FR_PLASMA, 0);
     if (t.q.got != QS_QUEUED) { shot_end(s); return t; }
     t.end = SF_MAP;
     t.hit = mm1_shot_hits_block(s, s->x, s->y);
@@ -460,7 +460,7 @@ static ShotFrame dyna_frame(Mm1Obj *s)
 void mm1_shots_frame(void)
 {
     switch (weapon) {
-    case 0: for (int k = 0; k < SHOT_COUNT; k++) buster_frame(mm1_shot(k)); break;
+    case 0: for (int k = 0; k < SHOT_COUNT; k++) plasma_frame(mm1_shot(k)); break;
     case 1: sonic_frame(mm1_shot(0)); break;
     case 2: volt_frame(mm1_shot(0)); break;
     default: dyna_frame(mm1_shot(0)); break;
@@ -482,9 +482,9 @@ void update_shots(void)
     if (weapon == 0) {
         for (si = SHOT0; si <= SHOT_LAST; si += OBJ_SIZE) {
             Mm1Obj *s = mm1_cobj(si);
-            ShotFrame t = buster_frame(s);
+            ShotFrame t = plasma_frame(s);
             if (t.end == SF_IDLE) continue;
-            if (!(t.end >= SF_MAP && t.hit.how >= BH_REFUSED)) { mm1_queue_regs(&t.q); di = FR_BUSTER; }
+            if (!(t.end >= SF_MAP && t.hit.how >= BH_REFUSED)) { mm1_queue_regs(&t.q); di = FR_PLASMA; }
             if (t.end == SF_OFF) continue;
             block_regs(&t.hit, s);
             if (t.end == SF_ON) ax = (uint16_t)s->vx;
@@ -549,7 +549,7 @@ void mm1_item_take(uint8_t n)
     case 3: e = &mm1_player()->energy; add = 0x0A; break;
     case 4: e = &mm1_player()->energy; add = 2; break;
     default:
-        if (weapon == 0) break;                     /* the buster has no energy */
+        if (weapon == 0) break;                     /* the plasma cannon has no energy */
         e = &weapon_energy(weapon - 1);
         add = n == 5 ? 0x0A : 2;
         break;

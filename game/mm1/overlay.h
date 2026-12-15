@@ -64,7 +64,7 @@ enum { IT_KIND1 = 0x32, IT_KIND2 = 0x44, IT_KIND3 = 0x56, IT_KIND4 = 0x7A, IT_KI
 /* what shots did (collide_with_player's cl): how many hit, or HIT_BLAST a piece of an explosion */
 #define HIT_BLAST       0x80
 /* the weapons (the game's weapon; ah after collide_with_player) */
-enum { W_BUSTER, W_SONIC, W_VOLT, W_DYNA };
+enum { W_PLASMA, W_SONIC, W_VOLT, W_DYNA };
 /* move_object_y's pull (added to the fall each frame): items 3, jumping enemies 2, others 1 */
 #define PULL_ITEM       3
 #define PULL_JUMP       2
@@ -185,11 +185,12 @@ void ovl_beaten(Mm1Obj *o);
 /* the items in slots first..last: drawn, falling, taken. Those up to drops_last were dropped by
    enemies: they blink and time out. Nothing moves during a screen transition. */
 void ovl_update_items(uint16_t first, uint16_t drops_last, uint16_t last, uint16_t screen_var);
-/* the hoppers: after a random wait, hop toward the player (8 across, 0Dh up a frame), turning at
+/* the frogbots: after a random wait, hop toward the player (8 across, 0Dh up a frame), turning at
    their limits (var[0] right, var[1] left) and at walls; one hit kills. move_x, +2: the
    overlay's variables for this frame's move */
-void ovl_hoppers(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t move_x, uint16_t stand, uint16_t hop);
-/* a breakable block: map offset, energy, damage from the buster, Sonic and Volt (Dyna as Volt) */
+void ovl_frogbots(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t move_x, uint16_t stand, uint16_t hop);
+/* a breakable block: map offset, energy, damage from the plasma cannon, Sonic and Volt (Dyna as
+   Volt) */
 GAME_VIEW_BEGIN
 typedef struct GAME_VIEW OvlBlock { uint16_t at; int8_t energy; uint8_t damage[3]; } OvlBlock;
 GAME_VIEW_END
@@ -228,18 +229,19 @@ typedef struct { uint16_t step, col, row; uint8_t open_even, open_odd, open_odd2
 int ovl_gate_step(const Gate *g, Mm1Transition *t);
 
 /* ---- overlay_enemies.c: enemies in more than one overlay (Wily's stage has copies) ---- */
-/* the swingers: speeds swing by var[1] and var[3] (turning at 10 either way) while they drift
+/* the bees: speeds swing by var[1] and var[3] (turning at 10 either way) while they drift
    2 a frame toward the player; one hit kills; they come back var[0] across */
-void ovl_swingers(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t frame);
-/* the droppers: fall 8 a frame to their floor (var[2]), then walk 4 a frame, turning at walls;
+void ovl_bees(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t frame);
+/* the spyders: fall 8 a frame to their floor (var[2]), then walk 4 a frame, turning at walls;
    one hit kills */
-void ovl_droppers(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t frame);
-/* the carrier and its bomb (frames: the carrier's, +12h; the bomb's, then the pieces' four) */
-typedef struct { uint16_t carrier, bomb, frame_carrier, frame_bomb; } OvlCarrier;
-/* The carrier holds its bomb until over the player (same 80h-pixel stretch); the bomb falls and
-   bursts into four spinning pieces. The carrier is gone A0h past the player. The buster takes a
-   unit a hit; Sonic and explosions kill it (dropping the bomb). It comes back var[1] across. */
-void ovl_carrier(const OvlDrops *d, const OvlCarrier *c);
+void ovl_spyders(const OvlDrops *d, uint16_t first, uint16_t last, uint16_t frame);
+/* the assembler and its bomb (frames: the assembler's, +12h; the bomb's, then the pieces' four) */
+typedef struct { uint16_t assembler, bomb, frame_assembler, frame_bomb; } OvlAssembler;
+/* The assembler holds its bomb until over the player (same 80h-pixel stretch); the bomb falls and
+   bursts into four spinning pieces. The assembler is gone A0h past the player. The plasma cannon
+   takes a unit a hit; Sonic and explosions kill it (dropping the bomb). It comes back var[1]
+   across. */
+void ovl_assembler(const OvlDrops *d, const OvlAssembler *c);
 /* vents; their shots (two sets of three); the first of four growing frames; the wait after a
    throw; the shots' frame */
 typedef struct { uint16_t first, last, shots, frame; uint8_t again; uint16_t frame_shot; } OvlVents;
@@ -257,7 +259,7 @@ typedef struct {
     uint16_t pending; uint8_t tile;
 } OvlSonicman;
 /* Sonicman rises and falls, aiming at the player at the top, and throws three waves at
-   throw_y. Damage: explosions 10h, buster 1, Sonic 0, Volt and Dyna 2 */
+   throw_y. Damage: explosions 10h, plasma cannon 1, Sonic 0, Volt and Dyna 2 */
 OvlFrame ovl_sonicman(const OvlDrops *d, const OvlSonicman *b);
 typedef struct {
     uint16_t boss, shield;                      /* Voltman, his four bolts and two side shots */
@@ -266,19 +268,19 @@ typedef struct {
 } OvlVoltman;
 /* Voltman waits behind his shield, jumps at random, then throws the shield and two shots; on
    landing he makes a new shield after a while. The shield blocks all hits. Damage: explosions 2,
-   buster 1, Sonic 6 */
+   plasma cannon 1, Sonic 6 */
 OvlFrame ovl_voltman(const OvlDrops *d, const OvlVoltman *b);
 typedef struct {
     uint16_t boss, bomb, frame_stand;           /* Dynaman (+12h jumping) and his bomb */
     uint16_t pending; uint8_t landed_tile, beaten_tile;   /* beaten_tile 0: his own stage */
 } OvlDynaman;
 /* Dynaman jumps at random (up 7-13, across 4-7 toward the player). Damage: explosions 0,
-   buster 2, Sonic 1, Volt and Dyna 6. When low enough (y up to 480h) he drops a bomb; landed,
+   plasma cannon 2, Sonic 1, Volt and Dyna 6. When low enough (y up to 480h) he drops a bomb; landed,
    door tile landed_tile makes the game blow it up, and it returns after 24h frames. Volt and
    Dyna destroy it. */
 OvlFrame ovl_dynaman(const OvlDrops *d, const OvlDynaman *b);
-/* hits on enemy o: buster 1 unit, Sonic and explosions kill, Volt and Dyna nothing. 1 if beaten.
-   Leaves ah and cx as the original counts them down */
+/* hits on enemy o: plasma cannon 1 unit, Sonic and explosions kill, Volt and Dyna nothing. 1 if
+   beaten. Leaves ah and cx as the original counts them down */
 int ovl_hit_sonic_kills_obj(Mm1Obj *o, OvlHit h);
 
 /* ---- the registers (the rig's REGS lines and wrappers) ---- */

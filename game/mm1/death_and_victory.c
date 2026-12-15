@@ -274,10 +274,10 @@ void mm1_boss_beaten(void)
 
 /* ---- the weapon menu ---- */
 
-/* The weapon menu (Esc): P the buster, S/V/D a weapon got, E uses an energy tank, F10 empties
-   the player's energy (!), F4 recalibrates the joystick. F10 and F4 repeat until another key,
-   since the last key seen stays. Returns the weapon chosen; the shots are gone.
-   The client also closes it on a second Esc (gamepad Y), since the original needs a letter key. */
+/* The weapon menu (Esc): P the plasma cannon, S/V/D a weapon got, E uses an energy tank, F10
+   empties the player's energy (!), F4 recalibrates the joystick. F10 and F4 repeat until another
+   key, since the last key seen stays. Returns the weapon chosen; the shots are gone. The client
+   also closes it on a second Esc (gamepad Y), since the original needs a letter key. */
 #if !GAME_LIFT
 /* the client: switch to the next (dir 1) or previous (-1) weapon got, clearing the shots as the
    weapon menu does */
@@ -322,7 +322,7 @@ uint16_t mm1_weapon_choose(void)
         if (bosses_beaten & bars[i].boss)
             mm1_vid_screen_bar(0xFC, (uint16_t)(0x0D + i), weapon_energy(bars[i].index), bars[i].colour);
 
-    /* the choice: the buster, or a weapon got */
+    /* the choice: the plasma cannon, or a weapon got */
     static const struct { uint8_t key, boss; } choices[4] = {
         { KEY_P_UP, 0 }, { KEY_S_UP, STAGE_SONIC }, { KEY_V_UP, STAGE_VOLT }, { KEY_D_UP, STAGE_DYNA },
     };

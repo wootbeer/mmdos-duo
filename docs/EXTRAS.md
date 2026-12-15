@@ -84,9 +84,11 @@ A key is `<game>.<screen>`, or `<screen>` for both games. The most specific one 
 
 - Screens: `setup`, `title`, `stage_select`, `wily_intro`, `stage`, `boss`, `stage_clear`,
   `death`, `weapon_get`, `weapon_menu`, `pause`, `game_over`, `ending`
-- Stages, by name or number: Mega Man `sonic`, `volt`, `dyna` (1 to 3), `intro`, `wily`;
-  Mega Man 3 `oilrig`, `ocean`, `tanker`, `refinery`, `sewer`, `city` (1 to 6), `wily` (parts 1
-  to 8)
+- Stages, by name, Robot Master or number: Mega Man `sonic` / `sonicman` (1), `volt` /
+  `voltman` (2), `dyna` / `dynaman` (3), `intro`, `wily`; Mega Man 3 `oilrig` / `bitman` (1),
+  `ocean` / `sharkman` (2), `tanker` / `waveman` (3), `refinery` / `oilman` (4), `sewer` /
+  `blademan` (5), `city` / `torchman` (6), `wily` (parts 1 to 8: the six Robot Masters again,
+  then the Doc Bot, then Dr. Wily)
 - A value is a file name, with an optional loop `@start` or `@start-end` in seconds, `none` for
   silence, or `keep` to keep what is playing
 

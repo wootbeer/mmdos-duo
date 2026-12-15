@@ -1,6 +1,7 @@
-/* overlay_sonic.c - Mega Man (MM1): SONIC.BIN, Sonicman's stage: door events that bring enemies
- * in and out, breakable blocks, tiles that come and go, two gates and the boss. Routines reached
- * by offset are in the table at the end. Source: decomp/mm1/overlays/SONIC.ASM. */
+/* overlay_sonic.c - Mega Man (MM1): SONIC.BIN, Sonicman's stage, the Seething Underground Sewer
+ * (the manual's names here: Batvire, Frogbot, Sewer Rat, Piranha, Eel-ectric): door events that
+ * bring enemies in and out, breakable blocks, tiles that come and go, two gates and the boss.
+ * Routines reached by offset are in the table at the end. Source: decomp/mm1/overlays/SONIC.ASM. */
 #include "overlay.h"
 
 /* the map: 200 tiles a row, 76 rows. Events write 13h to close a way, 9Ch (top row) and 9Eh to
@@ -13,15 +14,15 @@
 #define ITEMS           0x02BA          /* items: 02BA-030E dropped, to 039A placed */
 #define ITEMS_DROPPED   0x030E
 #define ITEMS_LAST      0x039A
-#define HOPPERS         0x0442          /* three that hop at the player */
-#define HOPPERS_LAST    0x047A
-#define WALKERS         0x0496          /* four that walk to and fro and stop */
-#define WALKERS_LAST    0x04EA
-#define SWOOPERS        0x0506          /* three that come in from the right, in waves */
-#define SWOOPERS_LAST   0x053E
-#define CHASERS         0x055A          /* three that chase the player inside a box */
-#define CHASERS_LAST    0x0592
-#define BIG_WALKER      0x05AE          /* a big one that walks to and fro */
+#define FROGBOTS        0x0442          /* three Frogbots: hop at the player */
+#define FROGBOTS_LAST   0x047A
+#define RATS            0x0496          /* four Sewer Rats: walk to and fro and stop */
+#define RATS_LAST       0x04EA
+#define PIRANHAS        0x0506          /* three Piranhas: come in from the right, in waves */
+#define PIRANHAS_LAST   0x053E
+#define BATVIRES        0x055A          /* three Batvires: chase the player inside a box */
+#define BATVIRES_LAST   0x0592
+#define EEL             0x05AE          /* a big Eel-ectric: walks to and fro */
 #define BOSS            0x05CA          /* Sonicman */
 #define WAVES           0x05E6          /* his three sonic waves */
 /* tables */
@@ -62,21 +63,21 @@ enum { A_NO_TRANSITION = 0x0865, A_NOTHING = 0x0868, A_END_FIRST = 0x09A3, A_END
 /* frames */
 #define FR_SPAWNED_BIG  0x0140          /* what the second lot of spawners sends */
 #define FR_SPAWNED      0x011C          /* what the others send */
-#define FR_WALKER       0x019A          /* walking (and FR_WALKER_B), standing */
-#define FR_WALKER_B     0x01AC
-#define FR_WALKER_STAND 0x01BE
-#define FR_HOPPER       0x01D0          /* standing, hopping */
-#define FR_HOPPER_HOP   0x01E2
-#define FR_SWOOPER      0x01F4          /* and FR_SWOOPER_B, flapping */
-#define FR_SWOOPER_B    0x0206
-#define FR_CHASER       0x0218          /* and FR_CHASER_B */
-#define FR_CHASER_B     0x022A
-#define FR_BIG_WALKER   0x023C          /* and three more as it walks */
+#define FR_RAT          0x019A          /* walking (and FR_RAT_B), standing */
+#define FR_RAT_B        0x01AC
+#define FR_RAT_STAND 0x01BE
+#define FR_FROGBOT      0x01D0          /* standing, hopping */
+#define FR_FROGBOT_HOP  0x01E2
+#define FR_PIRANHA      0x01F4          /* and FR_PIRANHA_B, flapping */
+#define FR_PIRANHA_B    0x0206
+#define FR_BATVIRE      0x0218          /* and FR_BATVIRE_B */
+#define FR_BATVIRE_B    0x022A
+#define FR_EEL          0x023C          /* and three more as it walks */
 #define FR_SONICMAN_A   0x0284          /* falling (two frames), rising */
 #define FR_SONICMAN_B   0x0296
 #define FR_SONICMAN_RISE 0x02A8
-/* enemy vars: the limits where hoppers, walkers and chasers turn (swoopers vanish at lim_left);
-   the chasers' box top and bottom. Chasers start at (vx, vy); swoopers come in at height vy */
+/* enemy vars: the limits where frogbots, rats and batvires turn (piranhas vanish at lim_left);
+   the batvires' box top and bottom. Batvires start at (vx, vy); piranhas come in at height vy */
 #define lim_right       var[0]
 #define lim_left        var[1]
 #define lim_bottom      var[2]
@@ -152,43 +153,43 @@ static void sonic_end_nothing(Mm1Transition *t)
 
 /* ---- what the events set up ---- */
 
-/* a hopper: energy 1, standing at x, y, turning back at left and right */
-static void sonic_arm_hopper(Mm1Obj *o, uint16_t x, uint16_t y, uint16_t left, uint16_t right)
+/* a frogbot: energy 1, standing at x, y, turning back at left and right */
+static void sonic_arm_frogbot(Mm1Obj *o, uint16_t x, uint16_t y, uint16_t left, uint16_t right)
 {
     o->flags |= OBJ_ACTIVE;
     o->state = 0;
     o->vy = 0;
     o->energy = 1;
     o->damage = 4;
-    o->frame = FR_HOPPER;
+    o->frame = FR_FROGBOT;
     o->x = x;
     o->y = y;
     o->lim_left = left;
     o->lim_right = right;
 }
 
-/* a walker: energy 2, at x, y, turning back at left and right */
-static void sonic_arm_walker(Mm1Obj *o, uint16_t x, uint16_t y, uint16_t left, uint16_t right)
+/* a rat: energy 2, at x, y, turning back at left and right */
+static void sonic_arm_rat(Mm1Obj *o, uint16_t x, uint16_t y, uint16_t left, uint16_t right)
 {
     o->flags |= OBJ_ACTIVE;
     o->energy = 2;
     o->damage = 6;
-    o->frame = FR_WALKER;
+    o->frame = FR_RAT;
     o->x = x;
     o->y = y;
     o->lim_left = left;
     o->lim_right = right;
 }
 
-/* a chaser: starts at x, y after delay frames, returns at least wait frames after it dies, and
+/* a batvire: starts at x, y after delay frames, returns at least wait frames after it dies, and
    stays inside its box */
-static void sonic_arm_chaser(Mm1Obj *o, uint8_t delay, uint8_t wait, uint16_t x, uint16_t y,
+static void sonic_arm_batvire(Mm1Obj *o, uint8_t delay, uint8_t wait, uint16_t x, uint16_t y,
                              uint16_t left, uint16_t right, uint16_t top, uint16_t bottom)
 {
     o->flags |= OBJ_AGAIN;
     o->energy = 1;
     o->damage = 4;
-    o->frame = FR_CHASER;
+    o->frame = FR_BATVIRE;
     o->anim = delay;
     o->count = wait;
     o->vx = (int16_t)x;
@@ -199,13 +200,13 @@ static void sonic_arm_chaser(Mm1Obj *o, uint8_t delay, uint8_t wait, uint16_t x,
     o->lim_bottom = bottom;
 }
 
-/* a swooper: after delay frames it comes in at height y, flying at speed vx, gone left of 30h */
-static void sonic_arm_swooper(Mm1Obj *o, uint8_t delay, int16_t vx, uint16_t y)
+/* a piranha: after delay frames it comes in at height y, flying at speed vx, gone left of 30h */
+static void sonic_arm_piranha(Mm1Obj *o, uint8_t delay, int16_t vx, uint16_t y)
 {
     o->flags |= OBJ_AGAIN;
     o->energy = 4;
     o->damage = 4;
-    o->frame = FR_SWOOPER;
+    o->frame = FR_PIRANHA;
     o->facing = 0xFF;
     o->count = delay;
     o->vx = vx;
@@ -234,16 +235,16 @@ static void sonic_spawners_off(int first, int last)
     for (int k = first; k <= last; k++) sonic_spawner((uint16_t)(SPAWNERS + k * sizeof(SonicSpawner)))->flags &= ~SPAWN_ON;
 }
 
-/* event at the start: two chasers and two hoppers. No transition */
+/* event at the start: two batvires and two frogbots. No transition */
 static void sonic_first_lot(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
     sonic_event_end(t, A_END_FIRST);
     RESTART = A_RESTART_START;
-    sonic_arm_chaser(ovl_obj(CHASERS), 0x1E, 0x18, 0xB0, 0x168, 0xB0, 0x318, 0x168, 0x1D8);
-    sonic_arm_chaser(ovl_obj(CHASERS) + 1, 0x32, 6, 0x250, 0x168, 0xB0, 0x318, 0x168, 0x1D8);
-    sonic_arm_hopper(ovl_obj(HOPPERS), 0xAA, 0x1DC, 0xAA, 0x2B0);
-    sonic_arm_hopper(ovl_obj(HOPPERS) + 1, 0x258, 0x1DC, 0xAA, 0x2B0);
+    sonic_arm_batvire(ovl_obj(BATVIRES), 0x1E, 0x18, 0xB0, 0x168, 0xB0, 0x318, 0x168, 0x1D8);
+    sonic_arm_batvire(ovl_obj(BATVIRES) + 1, 0x32, 6, 0x250, 0x168, 0xB0, 0x318, 0x168, 0x1D8);
+    sonic_arm_frogbot(ovl_obj(FROGBOTS), 0xAA, 0x1DC, 0xAA, 0x2B0);
+    sonic_arm_frogbot(ovl_obj(FROGBOTS) + 1, 0x258, 0x1DC, 0xAA, 0x2B0);
     ovl_answer(t, 0);
     REGS(flags_zc(1, 0));
 }
@@ -255,7 +256,7 @@ static void sonic_first_lot(Mm1Transition *t, const OvlCamera *cam)
    there get their energy back */
 static void sonic_first_ends(Mm1Transition *t)
 {
-    Mm1Obj *c = ovl_obj(CHASERS), *h = ovl_obj(HOPPERS);
+    Mm1Obj *c = ovl_obj(BATVIRES), *h = ovl_obj(FROGBOTS);
     c[0].flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
     c[1].flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
     h[0].flags &= ~OBJ_ACTIVE;
@@ -270,13 +271,13 @@ static void sonic_first_ends(Mm1Transition *t)
     ovl_answer(t, 0x9E9C);                          /* (as the original leaves it: ax) */
 }
 
-/* second event: three spawners and a walker. No transition (bx the last spawner's thing) */
+/* second event: three spawners and a rat. No transition (bx the last spawner's thing) */
 static void sonic_second_lot(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
     sonic_event_end(t, A_END_SECOND);
     sonic_arm_spawners(t, 0, 2, FR_SPAWNED_BIG, 4);
-    sonic_arm_walker(ovl_obj(WALKERS), 0x3F8, 0x1DB, 0x3E8, 0x528);
+    sonic_arm_rat(ovl_obj(RATS), 0x3F8, 0x1DB, 0x3E8, 0x528);
     ovl_answer(t, 0);
     REGS(flags_zc(1, 0));
 }
@@ -285,7 +286,7 @@ static void sonic_second_lot(Mm1Transition *t, const OvlCamera *cam)
 static void sonic_second_ends(Mm1Transition *t)
 {
     sonic_spawners_off(0, 2);
-    Mm1Obj *w = ovl_obj(WALKERS);
+    Mm1Obj *w = ovl_obj(RATS);
     w->flags &= ~OBJ_ACTIVE;
     REGS(flags_zc(w->flags == 0, 0));
     SONIC_TILE(76, 21) = SONIC_TILE(66, 25) = SONIC_TILE(84, 25) = 1;
@@ -296,29 +297,29 @@ static void sonic_second_ends(Mm1Transition *t)
     REGS(al = 1);
 }
 
-/* third event: five spawners and three walkers. No transition */
+/* third event: five spawners and three rats. No transition */
 static void sonic_third_lot(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
     sonic_event_end(t, A_END_THIRD);
     sonic_arm_spawners(t, 3, 7, FR_SPAWNED, 6);
-    Mm1Obj *w = ovl_obj(WALKERS);
-    sonic_arm_walker(w, 0x44C, 0x28B, 0x438, 0x488);
-    sonic_arm_walker(w + 1, 0x578, 0x2DB, 0x548, 0x5F8);
-    sonic_arm_walker(w + 2, 0x44C, 0x2EB, 0x438, 0x498);
+    Mm1Obj *w = ovl_obj(RATS);
+    sonic_arm_rat(w, 0x44C, 0x28B, 0x438, 0x488);
+    sonic_arm_rat(w + 1, 0x578, 0x2DB, 0x548, 0x5F8);
+    sonic_arm_rat(w + 2, 0x44C, 0x2EB, 0x438, 0x498);
     ovl_answer(t, 0);
     REGS(flags_zc(1, 0));
 }
 
-/* a door tile wakes a hopper (unless already active), its wait at 5. No transition */
-static void sonic_wake_hopper(Mm1Transition *t, Mm1Obj *o, uint16_t x, uint16_t y)
+/* a door tile wakes a frogbot (unless already active), its wait at 5. No transition */
+static void sonic_wake_frogbot(Mm1Transition *t, Mm1Obj *o, uint16_t x, uint16_t y)
 {
     if (!(o->flags & OBJ_ACTIVE)) {
         o->flags |= OBJ_ACTIVE;
         o->anim = 5;
         o->energy = 1;
         o->damage = 4;
-        o->frame = FR_HOPPER;
+        o->frame = FR_FROGBOT;
         o->x = x;
         o->y = y;
         o->lim_left = 0xD8;
@@ -330,23 +331,23 @@ static void sonic_wake_hopper(Mm1Transition *t, Mm1Obj *o, uint16_t x, uint16_t 
     REGS(flags_zc(1, 0));
 }
 
-/* events: the first, second, third hopper */
-static void sonic_hopper_a_wakes(Mm1Transition *t, const OvlCamera *cam)
+/* events: the first, second, third frogbot */
+static void sonic_frogbot_a_wakes(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
-    sonic_wake_hopper(t, ovl_obj(HOPPERS), 0x298, 0x31B);
+    sonic_wake_frogbot(t, ovl_obj(FROGBOTS), 0x298, 0x31B);
 }
 
-static void sonic_hopper_b_wakes(Mm1Transition *t, const OvlCamera *cam)
+static void sonic_frogbot_b_wakes(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
-    sonic_wake_hopper(t, ovl_obj(HOPPERS) + 1, 0x1B8, 0x31B);
+    sonic_wake_frogbot(t, ovl_obj(FROGBOTS) + 1, 0x1B8, 0x31B);
 }
 
-static void sonic_hopper_c_wakes(Mm1Transition *t, const OvlCamera *cam)
+static void sonic_frogbot_c_wakes(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
-    sonic_wake_hopper(t, ovl_obj(HOPPERS) + 2, 0xD8, 0x31B);
+    sonic_wake_frogbot(t, ovl_obj(FROGBOTS) + 2, 0xD8, 0x31B);
 }
 
 /* the ladder down (map offsets, top to bottom) */
@@ -361,14 +362,14 @@ static void sonic_ladder_closes(Mm1Transition *t, const OvlCamera *cam)
     REGS(flags_zc(1, 0));
 }
 
-/* the end of the third event: its enemies and the hoppers go, the map and the ladder come back,
+/* the end of the third event: its enemies and the frogbots go, the map and the ladder come back,
    five blocks get their energy back */
 static void sonic_third_ends(Mm1Transition *t)
 {
     sonic_spawners_off(3, 7);
-    for (Mm1Obj *w = ovl_obj(WALKERS); w <= ovl_obj(WALKERS) + 2; w++) w->flags &= ~OBJ_ACTIVE;
-    for (Mm1Obj *h = ovl_obj(HOPPERS); h <= ovl_obj(HOPPERS_LAST); h++) h->flags &= ~OBJ_ACTIVE;
-    REGS(flags_zc(ovl_obj(HOPPERS_LAST)->flags == 0, 0));
+    for (Mm1Obj *w = ovl_obj(RATS); w <= ovl_obj(RATS) + 2; w++) w->flags &= ~OBJ_ACTIVE;
+    for (Mm1Obj *h = ovl_obj(FROGBOTS); h <= ovl_obj(FROGBOTS_LAST); h++) h->flags &= ~OBJ_ACTIVE;
+    REGS(flags_zc(ovl_obj(FROGBOTS_LAST)->flags == 0, 0));
     SONIC_TILE(92, 48) = 0x9C;
     SONIC_TILE(92, 49) = 0x9E;
     SONIC_TILE(104, 58) = SONIC_TILE(105, 58) = SONIC_TILE(106, 58) = 0x9C;
@@ -379,30 +380,30 @@ static void sonic_third_ends(Mm1Transition *t)
     ovl_answer(t, 0x1608);                          /* (as the original leaves it: ax) */
 }
 
-/* fourth event: five spawners, four walkers, three swoopers; two tiles closed. No transition */
+/* fourth event: five spawners, four rats, three piranhas; two tiles closed. No transition */
 static void sonic_fourth_lot(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
     sonic_event_end(t, A_END_FOURTH);
     RESTART = A_RESTART_FOURTH;
     sonic_arm_spawners(t, 8, 12, FR_SPAWNED, 6);
-    Mm1Obj *w = ovl_obj(WALKERS);
-    sonic_arm_walker(w, 0x190, 0x3FB, 0x178, 0x218);
-    /* the second walker: the original sets the third's damage here, not its own */
+    Mm1Obj *w = ovl_obj(RATS);
+    sonic_arm_rat(w, 0x190, 0x3FB, 0x178, 0x218);
+    /* the second rat: the original sets the third's damage here, not its own */
     w[1].flags |= OBJ_ACTIVE;
     w[1].energy = 2;
     w[2].damage = 6;
-    w[1].frame = FR_WALKER;
+    w[1].frame = FR_RAT;
     w[1].x = 0x4B0;
     w[1].y = 0x3FB;
     w[1].lim_left = 0x488;
     w[1].lim_right = 0x508;
-    sonic_arm_walker(w + 2, 0x7D0, 0x3FB, 0x7C8, 0x838);
-    sonic_arm_walker(w + 3, 0x8FC, 0x3FB, 0x8D8, 0x958);
-    Mm1Obj *s = ovl_obj(SWOOPERS);
-    sonic_arm_swooper(s, 0x2A, -4, 0x418);
-    sonic_arm_swooper(s + 1, 0x3A, -6, 0x43E);
-    sonic_arm_swooper(s + 2, 0x22, -4, 0x464);
+    sonic_arm_rat(w + 2, 0x7D0, 0x3FB, 0x7C8, 0x838);
+    sonic_arm_rat(w + 3, 0x8FC, 0x3FB, 0x8D8, 0x958);
+    Mm1Obj *s = ovl_obj(PIRANHAS);
+    sonic_arm_piranha(s, 0x2A, -4, 0x418);
+    sonic_arm_piranha(s + 1, 0x3A, -6, 0x43E);
+    sonic_arm_piranha(s + 2, 0x22, -4, 0x464);
     SONIC_TILE(107, 58) = SONIC_TILE(107, 59) = 0x13;
     ovl_answer(t, 0);
     REGS(flags_zc(1, 0));
@@ -412,29 +413,29 @@ static void sonic_fourth_lot(Mm1Transition *t, const OvlCamera *cam)
 static void sonic_fourth_ends(Mm1Transition *t)
 {
     sonic_spawners_off(8, 12);
-    for (Mm1Obj *w = ovl_obj(WALKERS); w <= ovl_obj(WALKERS_LAST); w++) w->flags &= ~OBJ_ACTIVE;
-    for (Mm1Obj *s = ovl_obj(SWOOPERS); s <= ovl_obj(SWOOPERS_LAST); s++) s->flags &= ~OBJ_ACTIVE;
-    REGS(flags_zc(ovl_obj(SWOOPERS_LAST)->flags == 0, 0));
+    for (Mm1Obj *w = ovl_obj(RATS); w <= ovl_obj(RATS_LAST); w++) w->flags &= ~OBJ_ACTIVE;
+    for (Mm1Obj *s = ovl_obj(PIRANHAS); s <= ovl_obj(PIRANHAS_LAST); s++) s->flags &= ~OBJ_ACTIVE;
+    REGS(flags_zc(ovl_obj(PIRANHAS_LAST)->flags == 0, 0));
     SONIC_TILE(107, 58) = 0x9C;
     SONIC_TILE(107, 59) = 0x9E;
     ovl_answer(t, 0x9E9C);                          /* (as the original leaves it: ax) */
 }
 
-/* fifth event: two spawners, three chasers, two hoppers and two walkers. No transition */
+/* fifth event: two spawners, three batvires, two frogbots and two rats. No transition */
 static void sonic_fifth_lot(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
     sonic_event_end(t, A_END_FIFTH);
     RESTART = A_RESTART_FIFTH;
     sonic_arm_spawners(t, 13, 14, FR_SPAWNED, 6);
-    Mm1Obj *c = ovl_obj(CHASERS);
-    sonic_arm_chaser(c, 0x14, 0x20, 0x828, 0x25A, 0x6D8, 0xAA8, 0x258, 0x338);
-    sonic_arm_chaser(c + 1, 0x14, 0x20, 0x918, 0x25A, 0x6D8, 0xAA8, 0x258, 0x338);
-    sonic_arm_chaser(c + 2, 0x14, 0x20, 0xA88, 0x25A, 0x6D8, 0xAA8, 0x258, 0x338);
-    sonic_arm_hopper(ovl_obj(HOPPERS), 0x694, 0x1BC, 0x688, 0x708);
-    sonic_arm_hopper(ovl_obj(HOPPERS) + 1, 0x79C, 0x1BC, 0x778, 0x7C8);
-    sonic_arm_walker(ovl_obj(WALKERS), 0x8FC, 0x17B, 0x888, 0x988);
-    sonic_arm_walker(ovl_obj(WALKERS) + 1, 0x7D0, 0x15B, 0x6D8, 0x868);
+    Mm1Obj *c = ovl_obj(BATVIRES);
+    sonic_arm_batvire(c, 0x14, 0x20, 0x828, 0x25A, 0x6D8, 0xAA8, 0x258, 0x338);
+    sonic_arm_batvire(c + 1, 0x14, 0x20, 0x918, 0x25A, 0x6D8, 0xAA8, 0x258, 0x338);
+    sonic_arm_batvire(c + 2, 0x14, 0x20, 0xA88, 0x25A, 0x6D8, 0xAA8, 0x258, 0x338);
+    sonic_arm_frogbot(ovl_obj(FROGBOTS), 0x694, 0x1BC, 0x688, 0x708);
+    sonic_arm_frogbot(ovl_obj(FROGBOTS) + 1, 0x79C, 0x1BC, 0x778, 0x7C8);
+    sonic_arm_rat(ovl_obj(RATS), 0x8FC, 0x17B, 0x888, 0x988);
+    sonic_arm_rat(ovl_obj(RATS) + 1, 0x7D0, 0x15B, 0x6D8, 0x868);
     ovl_answer(t, 0);
     REGS(flags_zc(1, 0));
 }
@@ -444,8 +445,8 @@ static void sonic_fifth_ends(Mm1Transition *t)
 {
     (void)t;
     sonic_spawners_off(13, 14);
-    for (Mm1Obj *c = ovl_obj(CHASERS); c <= ovl_obj(CHASERS_LAST); c++) c->flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
-    Mm1Obj *h = ovl_obj(HOPPERS), *w = ovl_obj(WALKERS);
+    for (Mm1Obj *c = ovl_obj(BATVIRES); c <= ovl_obj(BATVIRES_LAST); c++) c->flags &= ~(OBJ_ACTIVE | OBJ_AGAIN);
+    Mm1Obj *h = ovl_obj(FROGBOTS), *w = ovl_obj(RATS);
     h[0].flags &= ~OBJ_ACTIVE;
     h[1].flags &= ~OBJ_ACTIVE;
     w[0].flags &= ~OBJ_ACTIVE;
@@ -453,16 +454,16 @@ static void sonic_fifth_ends(Mm1Transition *t)
     REGS(flags_zc(w[1].flags == 0, 0));
 }
 
-/* event: the big walker, and the tiles that come and go (the script at 0740h). No transition */
+/* event: the eel, and the tiles that come and go (the script at 0740h). No transition */
 static void sonic_flash_lot(Mm1Transition *t, const OvlCamera *cam)
 {
     (void)cam;
     sonic_event_end(t, A_END_FLASH);
-    Mm1Obj *o = ovl_obj(BIG_WALKER);
+    Mm1Obj *o = ovl_obj(EEL);
     o->flags |= OBJ_ACTIVE;
     o->energy = 8;
     o->damage = 6;
-    o->frame = FR_BIG_WALKER;
+    o->frame = FR_EEL;
     o->x = 0x898;
     o->y = 0xF8;
     o->lim_left = 0x808;
@@ -477,11 +478,11 @@ static void sonic_flash_lot(Mm1Transition *t, const OvlCamera *cam)
     REGS(flags_zc(1, 0));
 }
 
-/* the end of that: the big walker goes, the tiles stop */
+/* the end of that: the eel goes, the tiles stop */
 static void sonic_flash_ends(Mm1Transition *t)
 {
     (void)t;
-    Mm1Obj *o = ovl_obj(BIG_WALKER);
+    Mm1Obj *o = ovl_obj(EEL);
     o->flags &= ~OBJ_ACTIVE;
     REGS(flags_zc(o->flags == 0, 0));
     sonic_flash()->at = 0;
@@ -676,8 +677,8 @@ static void sonic_walks(Mm1Obj *o)
     else if (o->x <= o->lim_left) o->facing = 0;
 }
 
-/* n buster hits on enemy o, a unit each: 1 if beaten. cx left as the original counts it */
-static int sonic_buster_takes(Mm1Obj *o, uint8_t n)
+/* n plasma cannon hits on enemy o, a unit each: 1 if beaten. cx left as the original counts it */
+static int sonic_plasma_takes(Mm1Obj *o, uint8_t n)
 {
     REGS(ch = 0);
     for (;;) {
@@ -688,9 +689,9 @@ static int sonic_buster_takes(Mm1Obj *o, uint8_t n)
     return n != 0;
 }
 
-/* hits on enemy o: buster 1 unit, Sonic nothing, Volt, Dyna and explosions kill. 1 if beaten.
-   ah left as the original counts it */
-static int sonic_buster_hurts(Mm1Obj *o, OvlHit h)
+/* hits on enemy o: plasma cannon 1 unit, Sonic nothing, Volt, Dyna and explosions kill. 1 if
+   beaten. ah left as the original counts it */
+static int sonic_plasma_hurts(Mm1Obj *o, OvlHit h)
 {
     if (h.hits == 0) return 0;
     if (h.hits & HIT_BLAST) return 1;
@@ -701,20 +702,20 @@ static int sonic_buster_hurts(Mm1Obj *o, OvlHit h)
         ovl_leaves_ah(--arm);
         return !(arm & 0x80);
     }
-    return sonic_buster_takes(o, h.hits);
+    return sonic_plasma_takes(o, h.hits);
 }
 
-/* the hoppers: stand, then after a random wait hop toward the player; one hit destroys them */
-static void sonic_hoppers_frame(void)
+/* the frogbots: stand, then after a random wait hop toward the player; one hit destroys them */
+static void sonic_frogbots_frame(void)
 {
-    ovl_hoppers(&sonic_drops, HOPPERS, HOPPERS_LAST, MOVE_AT, FR_HOPPER, FR_HOPPER_HOP);
+    ovl_frogbots(&sonic_drops, FROGBOTS, FROGBOTS_LAST, MOVE_AT, FR_FROGBOT, FR_FROGBOT_HOP);
 }
 
-/* the walkers: walk 4 a frame, stand for a random while, turn at walls and their limits */
-static void sonic_walkers_frame(void)
+/* the rats: walk 4 a frame, stand for a random while, turn at walls and their limits */
+static void sonic_rats_frame(void)
 {
     OvlSaved s = ovl_enter();
-    for (Mm1Obj *o = ovl_obj(WALKERS); o <= ovl_obj(WALKERS_LAST); o++) {
+    for (Mm1Obj *o = ovl_obj(RATS); o <= ovl_obj(RATS_LAST); o++) {
         if (!(o->flags & OBJ_ACTIVE)) continue;
         ovl_queue(o, o->frame, QUEUE_BACK);
         if (ovl_frozen(&sonic_drops)) continue;
@@ -723,24 +724,24 @@ static void sonic_walkers_frame(void)
             continue;
         }
         MOVE_X = 0;
-        if (o->frame == FR_WALKER_STAND && --o->count != 0)     /* standing */
+        if (o->frame == FR_RAT_STAND && --o->count != 0)        /* standing */
             o->anim = (uint8_t)((rol16(sonic_rand_next(), 5) & 0x1F) + 0x20);
         else if (--o->anim != 0) {                  /* walking */
             MOVE_X = 4;
-            o->frame = o->anim & 2 ? FR_WALKER_B : FR_WALKER;
+            o->frame = o->anim & 2 ? FR_RAT_B : FR_RAT;
         } else {                                    /* it stops for a while */
             o->count = (uint8_t)((rol16(sonic_rand_next(), 3) & 7) + 8);
-            o->frame = FR_WALKER_STAND;
+            o->frame = FR_RAT_STAND;
         }
         sonic_walks(o);
-        if (sonic_buster_hurts(o, sonic_hit(o, HIT_SHOTS))) ovl_beaten(o);
+        if (sonic_plasma_hurts(o, sonic_hit(o, HIT_SHOTS))) ovl_beaten(o);
     }
-    ovl_loop_end(WALKERS, WALKERS_LAST);
+    ovl_loop_end(RATS, RATS_LAST);
     ovl_leave(s);
 }
 
-/* swooper o is gone for a random while */
-static void sonic_swooper_rests(Mm1Obj *o)
+/* piranha o is gone for a random while */
+static void sonic_piranha_rests(Mm1Obj *o)
 {
     o->flags &= ~OBJ_ACTIVE;
     uint16_t r = rol16(sonic_rand_next(), 5);
@@ -748,17 +749,17 @@ static void sonic_swooper_rests(Mm1Obj *o)
     ovl_leaves_ax((uint16_t)((r & 0xFF00) | o->count));    /* (as the original leaves it) */
 }
 
-/* the swoopers: come in at the screen's right edge and fly left until past their end or the
+/* the piranhas: come in at the screen's right edge and fly left until past their end or the
    left edge, then wait a random while */
-static void sonic_swoopers_frame(void)
+static void sonic_piranhas_frame(void)
 {
     OvlSaved s = ovl_enter();
-    for (Mm1Obj *o = ovl_obj(SWOOPERS); o <= ovl_obj(SWOOPERS_LAST); o++) {
+    for (Mm1Obj *o = ovl_obj(PIRANHAS); o <= ovl_obj(PIRANHAS_LAST); o++) {
         if (!(o->flags & OBJ_AGAIN)) continue;
         if (!(o->flags & OBJ_ACTIVE)) {             /* waiting: then in at the right edge */
             if ((int8_t)--o->count >= 0) continue;
             o->flags |= OBJ_ACTIVE;
-            o->frame = FR_SWOOPER;
+            o->frame = FR_PIRANHA;
             o->energy = 4;
             o->x = (uint16_t)((CAM_TILE_X + 0x14) << 4);
             o->y = (uint16_t)o->vy;
@@ -768,30 +769,30 @@ static void sonic_swoopers_frame(void)
         ovl_queue(o, o->frame, QUEUE_FRONT);
         if (ovl_frozen(&sonic_drops)) continue;
         if (o->energy == 0) {
-            if (ovl_burst(&sonic_drops, o)) sonic_swooper_rests(o);
+            if (ovl_burst(&sonic_drops, o)) sonic_piranha_rests(o);
             continue;
         }
-        o->frame = ++o->anim & 4 ? FR_SWOOPER_B : FR_SWOOPER;
+        o->frame = ++o->anim & 4 ? FR_PIRANHA_B : FR_PIRANHA;
         o->x += o->vx;
         if (o->lim_left > o->x || (uint16_t)(CAM_TILE_X << 4) >= o->x) {    /* past its end, or the screen's */
-            sonic_swooper_rests(o);
+            sonic_piranha_rests(o);
             continue;
         }
-        if (sonic_buster_hurts(o, sonic_hit(o, HIT_SHOTS))) ovl_beaten(o);
+        if (sonic_plasma_hurts(o, sonic_hit(o, HIT_SHOTS))) ovl_beaten(o);
     }
-    ovl_loop_end(SWOOPERS, SWOOPERS_LAST);
+    ovl_loop_end(PIRANHAS, PIRANHAS_LAST);
     ovl_leave(s);
 }
 
-/* a chaser's step toward the player, d away: 4, or -4, or 0 when it is less than 4 behind */
+/* a batvire's step toward the player, d away: 4, or -4, or 0 when it is less than 4 behind */
 static int16_t sonic_chase_step(uint16_t d)
 {
     if (!(d & 0x8000)) return 4;
     return ((uint16_t)(d + 4) & 0x8000) ? -4 : 0;
 }
 
-/* chaser o closes in on the player, inside its box */
-static void sonic_chaser_closes_in(Mm1Obj *o)
+/* batvire o closes in on the player, inside its box */
+static void sonic_batvire_closes_in(Mm1Obj *o)
 {
     Mm1Obj *pl = ovl_player();
     MOVE_X = sonic_chase_step((uint16_t)(pl->x - 2 - o->x));
@@ -805,12 +806,12 @@ static void sonic_chaser_closes_in(Mm1Obj *o)
     else if (o->lim_bottom <= o->y) o->y = o->lim_bottom;
 }
 
-/* the chasers: appear at their start and close in on the player (4 every other frame) inside
+/* the batvires: appear at their start and close in on the player (4 every other frame) inside
    their box; one hit kills; they return after a random wait */
-static void sonic_chasers_frame(void)
+static void sonic_batvires_frame(void)
 {
     OvlSaved s = ovl_enter();
-    for (Mm1Obj *o = ovl_obj(CHASERS); o <= ovl_obj(CHASERS_LAST); o++) {
+    for (Mm1Obj *o = ovl_obj(BATVIRES); o <= ovl_obj(BATVIRES_LAST); o++) {
         if (!(o->flags & OBJ_ACTIVE)) {             /* after its wait: at its start */
             if ((o->flags & OBJ_AGAIN) && (int8_t)--o->anim < 0) {
                 o->flags |= OBJ_ACTIVE;
@@ -828,21 +829,21 @@ static void sonic_chasers_frame(void)
                 uint16_t r = rol16(sonic_rand_next(), 4);
                 o->anim = (uint8_t)((r & 0x0F) + o->count);
                 ovl_leaves_ax((uint16_t)((r & 0xFF00) | o->anim));    /* (as the original leaves it) */
-                o->frame = FR_CHASER;
+                o->frame = FR_BATVIRE;
             }
             continue;
         }
-        o->frame = ++o->anim & 2 ? FR_CHASER_B : FR_CHASER;
-        if (o->anim & 1) sonic_chaser_closes_in(o);    /* every other frame */
+        o->frame = ++o->anim & 2 ? FR_BATVIRE_B : FR_BATVIRE;
+        if (o->anim & 1) sonic_batvire_closes_in(o);   /* every other frame */
         if (sonic_hit(o, HIT_SHOTS).hits) ovl_beaten(o);
     }
-    ovl_loop_end(CHASERS, CHASERS_LAST);
+    ovl_loop_end(BATVIRES, BATVIRES_LAST);
     ovl_leave(s);
 }
 
-/* hits on the big walker: explosions 2 units, buster 1, others nothing. 1 if beaten. ah left
+/* hits on the eel: explosions 2 units, plasma cannon 1, others nothing. 1 if beaten. ah left
    as the original counts it */
-static int sonic_big_walker_hurt(Mm1Obj *o, OvlHit h)
+static int sonic_eel_hurt(Mm1Obj *o, OvlHit h)
 {
     uint8_t n = h.hits;
     if (n == 0) return 0;
@@ -860,14 +861,14 @@ static int sonic_big_walker_hurt(Mm1Obj *o, OvlHit h)
         REGS(ch = 0);
         return 0;
     }
-    return sonic_buster_takes(o, n);
+    return sonic_plasma_takes(o, n);
 }
 
-/* the big walker: walks between its limits and walls; when destroyed it returns at its start */
-static void sonic_big_walker_frame(void)
+/* the eel: walks between its limits and walls; when destroyed it returns at its start */
+static void sonic_eel_frame(void)
 {
     OvlSaved s = ovl_enter();
-    Mm1Obj *o = ovl_obj(BIG_WALKER);
+    Mm1Obj *o = ovl_obj(EEL);
     if (!(o->flags & OBJ_ACTIVE)) goto done;
     ovl_queue(o, o->frame, QUEUE_BACK);
     if (ovl_frozen(&sonic_drops)) goto done;
@@ -875,7 +876,7 @@ static void sonic_big_walker_frame(void)
         if (ovl_burst(&sonic_drops, o)) {           /* it comes back at its start */
             o->flags |= OBJ_ACTIVE;
             o->energy = 8;
-            o->frame = FR_BIG_WALKER;
+            o->frame = FR_EEL;
             o->x = 0x9C8;
             o->y = 0xF8;
         }
@@ -883,11 +884,11 @@ static void sonic_big_walker_frame(void)
     }
     MOVE_X = 4;
     ++o->anim;
-    o->frame = (uint16_t)(FR_BIG_WALKER + (o->anim & 4 ? FRAME_SIZE : 0) + (o->anim & 8 ? 2 * FRAME_SIZE : 0));
+    o->frame = (uint16_t)(FR_EEL + (o->anim & 4 ? FRAME_SIZE : 0) + (o->anim & 8 ? 2 * FRAME_SIZE : 0));
     sonic_walks(o);
-    if (sonic_big_walker_hurt(o, sonic_hit(o, HIT_SHOTS | HIT_THROUGH))) ovl_beaten(o);
+    if (sonic_eel_hurt(o, sonic_hit(o, HIT_SHOTS | HIT_THROUGH))) ovl_beaten(o);
 done:
-    ovl_loop_end(BIG_WALKER, BIG_WALKER);
+    ovl_loop_end(EEL, EEL);
     ovl_leave(s);
 }
 
@@ -915,11 +916,11 @@ static OvlFrame sonic_enemies_frame(uint8_t screen, uint16_t col, uint16_t row)
     sonic_rand_next();
     sonic_spawners_frame();
     sonic_flash_frame();
-    sonic_hoppers_frame();
-    sonic_walkers_frame();
-    sonic_swoopers_frame();
-    sonic_chasers_frame();
-    sonic_big_walker_frame();
+    sonic_frogbots_frame();
+    sonic_rats_frame();
+    sonic_piranhas_frame();
+    sonic_batvires_frame();
+    sonic_eel_frame();
     sonic_items_frame();
     return sonic_boss_frame();
 }
@@ -963,7 +964,7 @@ static OvlStart sonic_restart_at_gate(void)
     return (OvlStart){ 0x96, 0 };
 }
 
-/* a fresh start: gravity for items, hoppers and waves, flashing tiles off, items placed */
+/* a fresh start: gravity for items, frogbots and waves, flashing tiles off, items placed */
 static void sonic_setup(void)
 {
     static const struct { uint8_t slot; uint16_t frame, x, y; } placed[] = {
@@ -974,7 +975,7 @@ static void sonic_setup(void)
     ovl_run_end(EVENT_END, &none);
     for (Mm1Obj *it = ovl_obj(ITEMS); it <= ovl_obj(ITEMS_LAST); it++) it->phys |= PHYS_GRAVITY;
     for (int k = 0; k < 3; k++) {
-        ovl_obj(HOPPERS)[k].phys |= PHYS_GRAVITY;
+        ovl_obj(FROGBOTS)[k].phys |= PHYS_GRAVITY;
         ovl_obj(WAVES)[k].phys |= PHYS_GRAVITY;
     }
     sonic_flash()->at = 0;
@@ -1064,22 +1065,22 @@ void sonic_third_event(void)
     ovl_event_regs(sonic_third_lot);
 }
 
-// @lift 2FB0:0C19 far overlay=SONIC plain=sonic_hopper_a_wakes
-void sonic_hopper_a(void)
+// @lift 2FB0:0C19 far overlay=SONIC plain=sonic_frogbot_a_wakes
+void sonic_frogbot_a(void)
 {
-    ovl_event_regs(sonic_hopper_a_wakes);
+    ovl_event_regs(sonic_frogbot_a_wakes);
 }
 
-// @lift 2FB0:0C6D far overlay=SONIC plain=sonic_hopper_b_wakes
-void sonic_hopper_b(void)
+// @lift 2FB0:0C6D far overlay=SONIC plain=sonic_frogbot_b_wakes
+void sonic_frogbot_b(void)
 {
-    ovl_event_regs(sonic_hopper_b_wakes);
+    ovl_event_regs(sonic_frogbot_b_wakes);
 }
 
-// @lift 2FB0:0CC1 far overlay=SONIC plain=sonic_hopper_c_wakes
-void sonic_hopper_c(void)
+// @lift 2FB0:0CC1 far overlay=SONIC plain=sonic_frogbot_c_wakes
+void sonic_frogbot_c(void)
 {
-    ovl_event_regs(sonic_hopper_c_wakes);
+    ovl_event_regs(sonic_frogbot_c_wakes);
 }
 
 // @lift 2FB0:0D15 far overlay=SONIC plain=sonic_ladder_closes
@@ -1180,34 +1181,34 @@ void sonic_spawners(void)
     sonic_spawners_frame();
 }
 
-// @lift 2FB0:1818 near overlay=SONIC plain=sonic_hoppers_frame
-void sonic_hoppers(void)
+// @lift 2FB0:1818 near overlay=SONIC plain=sonic_frogbots_frame
+void sonic_frogbots(void)
 {
-    sonic_hoppers_frame();
+    sonic_frogbots_frame();
 }
 
-// @lift 2FB0:1912 near overlay=SONIC plain=sonic_walkers_frame
-void sonic_walkers(void)
+// @lift 2FB0:1912 near overlay=SONIC plain=sonic_rats_frame
+void sonic_rats(void)
 {
-    sonic_walkers_frame();
+    sonic_rats_frame();
 }
 
-// @lift 2FB0:1A19 near overlay=SONIC plain=sonic_swoopers_frame
-void sonic_swoopers(void)
+// @lift 2FB0:1A19 near overlay=SONIC plain=sonic_piranhas_frame
+void sonic_piranhas(void)
 {
-    sonic_swoopers_frame();
+    sonic_piranhas_frame();
 }
 
-// @lift 2FB0:1B0F near overlay=SONIC plain=sonic_chasers_frame
-void sonic_chasers(void)
+// @lift 2FB0:1B0F near overlay=SONIC plain=sonic_batvires_frame
+void sonic_batvires(void)
 {
-    sonic_chasers_frame();
+    sonic_batvires_frame();
 }
 
-// @lift 2FB0:1C38 near overlay=SONIC plain=sonic_big_walker_frame
-void sonic_big_walker(void)
+// @lift 2FB0:1C38 near overlay=SONIC plain=sonic_eel_frame
+void sonic_eel(void)
 {
-    sonic_big_walker_frame();
+    sonic_eel_frame();
 }
 
 // @lift 2FB0:1D23 near overlay=SONIC plain=sonic_boss_frame
@@ -1274,9 +1275,9 @@ const OvlRoutine ovl_sonic_routines[] = {
     { .off = 0x09F5, .event = sonic_second_lot },
     { .off = 0x0A93, .end = sonic_second_ends },
     { .off = 0x0AD5, .event = sonic_third_lot },
-    { .off = 0x0C19, .event = sonic_hopper_a_wakes },
-    { .off = 0x0C6D, .event = sonic_hopper_b_wakes },
-    { .off = 0x0CC1, .event = sonic_hopper_c_wakes },
+    { .off = 0x0C19, .event = sonic_frogbot_a_wakes },
+    { .off = 0x0C6D, .event = sonic_frogbot_b_wakes },
+    { .off = 0x0CC1, .event = sonic_frogbot_c_wakes },
     { .off = 0x0D15, .event = sonic_ladder_closes },
     { .off = 0x0D37, .end = sonic_third_ends },
     { .off = 0x0DDD, .event = sonic_fourth_lot },

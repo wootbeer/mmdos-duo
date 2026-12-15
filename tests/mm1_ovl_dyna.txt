@@ -1,9 +1,9 @@
 # Dynaman's stage (DYNA.BIN) through its events (overlay tests). The setup screen with the N, D
 # cheat (invincible), the intro taken as beaten (bosses_beaten 1213h = 40h), Dynaman picked,
-# lives 1211h = 5. Right from the start, firing and jumping (the carrier). Then the player is
+# lives 1211h = 5. Right from the start, firing and jumping (the assembler). Then the player is
 # moved (pokes of his x 0A17h, y 0A19h) onto the door of the tiles that come and go and dies
 # (Esc, F10, P): the restart past them (the rocks again); left, firing. Moved onto the vents',
-# the drips', the second carrier's, the walkers' and the hazards' doors; a death: the restart in
+# the drips', the second assembler's, the army ants' and the hazards' doors; a death: the restart in
 # the lower part, right along the bottom (flames, pistons, jets). Moved before the gate: through
 # it and the boss's gate; a death (the restart at the gate), the boss's gate again and Dynaman
 # fought with the buster, then beaten with the Volt weapon (1215h = 2, 1218h kept full).

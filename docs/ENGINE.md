@@ -403,12 +403,12 @@ the screen.
 | `game/shared/sprites.c` `sh_sprite_queue`, left and right clip | on the screen or not, for every sprite | yes (`ShSpriteQueue.view_extra`). A sprite only in the wider view counts as queued but takes no entry; the Enhanced picture draws it from `VT_CULLED` |
 | MM3 `shot_frame`; the enemy shots in `enemy_shots.c`; `falling_block_frame`, `bouncing_block_frame`; `dying_frame` | shots gone, a block's thud heard, the player's burst | yes (the queue) |
 | MM3 `robot_masters.c` `outside_view` | a boss winds up an attack | no: boss rooms fall back |
-| MM1 `buster_frame`, `sonic_frame`; `ovl_vents`; `voltman_shots`; `sonic_spawners_frame`; `volt_walkers_frame`, `volt_sparks_frame`, `volt_bolts_fly`; `dyna_drips_frame`, `dyna_rocks_frame`; `wily_shots_frame` | shots gone, sounds heard on the screen | yes (the queue) |
+| MM1 `plasma_frame`, `sonic_frame`; `ovl_vents`; `voltman_shots`; `sonic_spawners_frame`; `volt_eels_frame`, `volt_sparks_frame`, `volt_bolts_fly`; `dyna_drips_frame`, `dyna_rocks_frame`; `wily_shots_frame` | shots gone, sounds heard on the screen | yes (the queue) |
 | MM1 `far_from_player` | a Sonic shot gone past 140h from the player | yes: 140h + the extension |
-| MM1 `carrier_flies` | the carrier gone A0h past the player | yes: A0h + the extension |
-| MM1 `volt_flier_moves`, `volt_flier_again` | the flier comes again A0h behind, placed 140h ahead | yes: both + the extension |
+| MM1 `assembler_flies` | the assembler gone A0h past the player | yes: A0h + the extension |
+| MM1 `volt_bird_moves`, `volt_bird_again` | the bird comes again A0h behind, placed 140h ahead | yes: both + the extension |
 | MM1 `flash_step` | a tile that comes and goes is drawn into the page | no: the page is the original's width; the Enhanced picture draws the sides from the map |
-| Cameras, enemy AI distances, door events, MM1's `ovl_carrier` respawn | | not tests of the view |
+| Cameras, enemy AI distances, door events, MM1's `ovl_assembler` respawn | | not tests of the view |
 
 All stages of both games are hooked. **Boss rooms fall back** to Dimmed sides: MM3 from the boss
 in its slot or the boss room's state; MM1 while a boss object is active or the boss is beaten.

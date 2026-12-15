@@ -1,4 +1,4 @@
-# Mega Man 3: stage 1, then the boss routine at 91BD put in object slot 0 next to the player, who fires at it. Fight
+# Mega Man 3: stage 1, then the boss routine at 9364 (Dr. Wily's machine) put in object slot 0 next to the player, who fires at it. Fight
 30 tap right
 40 tap down
 50 tap down
@@ -14,7 +14,7 @@
 1450 tap enter
 2200 down right
 2500 tap j
-2300 pokew 2805 91BD
+2300 pokew 2805 9364
 2300 pokew 2807 AC0
 2300 pokew 2809 1F0
 2300 poke 2812 40

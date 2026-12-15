@@ -2,7 +2,7 @@
  *
  * The sounds by kind, for the per-kind volume. Both games have the same 13 sound lists (0 is
  * silence) and use them alike, so one table serves both:
- *   1 the buster (shots)                  7 the player bursts, a boss beaten (blasts, jingle)
+ *   1 the Plasma Cannon (shots)           7 the player bursts, a boss beaten (blasts, jingle)
  *   2 landing (other)                     8 MM1's gates (other)
  *   3 a shot hits (hits)                  9 explosions, a block breaks, MM3's boss beaten (blasts)
  *   4 the player hurt (hits)             10 the stage select's cursor, thrown things (menus)

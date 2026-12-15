@@ -1,4 +1,4 @@
-# Mega Man 3: stage 1, then the boss routine at 9364 put in object slot 0 next to the player, who fires at it. Fight
+# Mega Man 3: stage 1, then the boss routine at 8638 (Bit Man) put in object slot 0 next to the player, who fires at it. It hits the wall and drops shots
 30 tap right
 40 tap down
 50 tap down
@@ -14,8 +14,8 @@
 1450 tap enter
 2200 down right
 2500 tap j
-2300 pokew 2805 9364
-2300 pokew 2807 AC0
+2300 pokew 2805 8638
+2300 pokew 2807 A90
 2300 pokew 2809 1F0
 2300 poke 2812 40
 2304 tap left
@@ -28,3 +28,4 @@
 2386 tap space
 2398 tap space
 2410 tap space
+2300 poke 282C FF

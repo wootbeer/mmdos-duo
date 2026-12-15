@@ -71,7 +71,7 @@ static inline uint16_t mm1_obj_off(uint16_t seg, const Mm1Obj *o)
 #define STATE_ON_LADDER (STATE_LADDER | STATE_LADDER_TOP)
 #define STATE_MOVES     0x07FF          /* all of the above */
 
-/* the code segment's objects: the player, his three shots (the weapons other than the buster
+/* the code segment's objects: the player, his three shots (the weapons other than the plasma cannon
    use the first), the explosion's five pieces */
 #define PLAYER          0x0A17
 #define SHOT0           0x0A33

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Custom music: stages can also be named by their Robot Master (`mm3.stage.blademan`,
+  `mm1.stage.sonicman`, ...)
+
+### Changed
+- The code and docs use the names from the games' manuals: the Robot Masters, the weapons
+  (Plasma Cannon, Bit Cannon, ...) and Mega Man's enemies (Batvire, Frogbot, Spyder, ...)
+
 ## 0.1.1
 
 ### Changed

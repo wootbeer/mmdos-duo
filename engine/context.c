@@ -1,7 +1,8 @@
 /* context.c - an EngContext as [music] keys, most particular first. Each key comes as
  * "<game>.<key>" and then "<key>" alone, so one mapping can serve both games.
  *
- *   stage:  stage.<name>[.<part>], stage.<number>, stage          e.g. mm3.stage.sewer
+ *   stage:  stage.<name>[.<part>], stage.<master>, stage.<number>, stage   e.g. mm3.stage.sewer,
+ *           mm3.stage.blademan
  *   boss:   stage.<name>.boss, stage.<number>.boss, boss, then the stage's keys
  *   Wily:   stage.wily.<part>, stage.wily (and .boss as above)
  *   others: setup, title, stage_select, wily_intro, stage_clear, death, weapon_get,
@@ -22,10 +23,11 @@ int eng_context_keys(const char *game, const EngContext *c, char keys[][64], con
     int nb = 0, n = 0;
     int screen = c->screen >= 0 && c->screen < ENG_CTX_COUNT ? c->screen : ENG_CTX_NONE;
     if (screen == ENG_CTX_STAGE && c->stage) {
-        char names[3][32];
+        char names[4][32];
         int nn = 0;
         if (c->part) snprintf(names[nn++], 32, "%.16s.%d", c->stage, c->part);
         snprintf(names[nn++], 32, "%.24s", c->stage);
+        if (c->master) snprintf(names[nn++], 32, "%.24s", c->master);
         if (c->stage_no) snprintf(names[nn++], 32, "%d", c->stage_no);
         if (c->boss) {
             for (int i = 0; i < nn; i++) snprintf(base[nb++], 48, "stage.%.31s.boss", names[i]);
