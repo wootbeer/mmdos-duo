@@ -90,7 +90,7 @@ static struct {
 
 /* the frame shown before the one shown now, as eng_scene_latch kept it */
 typedef struct { int ok; Shown sh; int pan; unsigned cut; } Held;
-static struct { Held from, now; unsigned seq; int any; } L;
+static struct { Held from2, from, now; unsigned seq; int any; } L;     /* from2: the frame before from */
 
 static Page *page_find(uint16_t id, int make)
 {
@@ -712,6 +712,7 @@ int eng_scene_force_hd;
 int eng_scene_latch(void)
 {
     if (L.any && L.seq == S.show_seq) return 0;     /* nothing new: still between the same two */
+    L.from2 = L.from;
     L.from = L.now;
     L.now.ok = eng_scene_ready() && S.shown.lines_done >= S.lines;
     L.now.sh = S.shown;
@@ -838,8 +839,10 @@ static const uint8_t *mask_scaled(int m, int n)
 static uint8_t *hd_bg, *hd_bgm, *hd_bgn, *hd_bgmn, *hd_mask;
 static size_t hd_bg_cap, hd_bgm_cap, hd_bgn_cap, hd_bgmn_cap, hd_mask_cap;
 
-/* the scene into rgb ((320 + 2 wide) n x 200 n); from: the frame before, behind: how far toward it */
-static int hd_draw(const Shown *sh, int pan, const EngSceneView *v, const Held *from, double behind, uint8_t *rgb)
+/* the scene into rgb ((320 + 2 wide) n x 200 n); from: the frame before, behind: how far toward it;
+   from2: the frame before that, for the camera (or NULL) */
+static int hd_draw(const Shown *sh, int pan, const EngSceneView *v, const Held *from, const Held *from2, double behind,
+                   uint8_t *rgb)
 {
     const Page *p = &sh->pg;
     int n = v->scale < 1 ? 1 : v->scale > ENG_UPSCALE_MAX ? ENG_UPSCALE_MAX : v->scale;
@@ -851,14 +854,25 @@ static int hd_draw(const Shown *sh, int pan, const EngSceneView *v, const Held *
     /* the camera: the page's pixel at the screen's top left, maybe between two frames */
     double cx = smooth ? sh->camx - sh->sx : sh->ox + pan, cy = sh->oy;
     int interp = 0;
-    if (from && behind > 0) {
-        int ax, ay, bx, by;
+    if (from) {
+        int ax, ay, bx, by, qx, qy;
         cam_of(&from->sh, from->pan, smooth, &ax, &ay);
         cam_of(sh, pan, smooth, &bx, &by);
         if (abs(ax - bx) <= HD_SNAP_CAMERA && abs(ay - by) <= HD_SNAP_CAMERA) {
             interp = 1;
-            cx += behind * (ax - bx);
-            cy += behind * (ay - by);
+            if (from2 && (cam_of(&from2->sh, from2->pan, smooth, &qx, &qy), 1) &&
+                abs(qx - ax) <= HD_SNAP_CAMERA && abs(qy - ay) <= HD_SNAP_CAMERA) {
+                /* the mean of the last two steps, each interpolated: a camera that moves every
+                   other frame (MM1 recentring after a stop) moves evenly, and the picture runs on
+                   from one frame to the next (at the end of a frame, halfway between it and the
+                   one before, where the next frame starts) */
+                double f = 1 - behind;
+                cx += 0.5 * (qx + f * (ax - qx) + ax + f * (bx - ax)) - bx;
+                cy += 0.5 * (qy + f * (ay - qy) + ay + f * (by - ay)) - by;
+            } else {
+                cx += behind * (ax - bx);
+                cy += behind * (ay - by);
+            }
         }
     }
     shift_x = (int)floor((sh->ox + pan - cx) * n + 0.5);
@@ -1002,16 +1016,18 @@ static int hd_picture(uint8_t *rgb, const EngSceneView *v)
         static size_t keep_cap;
         size_t sz = (size_t)(SC_W + 2 * v->wide) * n * SC_H * n * 3, row = (size_t)(SC_W + 2 * v->wide) * n * 3;
         int dl = S.shown.lines_done < 0 ? 0 : S.shown.lines_done;
-        if (!hd_grow(&keep, &keep_cap, sz) || !hd_draw(&S.prev, S.pan, v, NULL, 0, keep)) return 0;
-        if (!hd_draw(&S.shown, S.pan, v, NULL, 0, rgb)) return 0;
+        if (!hd_grow(&keep, &keep_cap, sz) || !hd_draw(&S.prev, S.pan, v, NULL, NULL, 0, keep)) return 0;
+        if (!hd_draw(&S.shown, S.pan, v, NULL, NULL, 0, rgb)) return 0;
         memcpy(rgb + (size_t)dl * n * row, keep + (size_t)dl * n * row, sz - (size_t)dl * n * row);
         return 1;
     }
-    const Held *from = NULL;
-    if (v->behind > 0 && L.any && L.seq == S.show_seq && L.from.ok && L.now.ok && L.from.cut == L.now.cut &&
-        L.now.cut == S.cut_seq)
+    const Held *from = NULL, *from2 = NULL;
+    if ((v->behind > 0 || v->interp) && L.any && L.seq == S.show_seq && L.from.ok && L.now.ok &&
+        L.from.cut == L.now.cut && L.now.cut == S.cut_seq) {
         from = &L.from;
-    return hd_draw(&S.shown, S.pan, v, from, from ? v->behind : 0, rgb);
+        if (v->interp && L.from2.ok && L.from2.cut == L.now.cut) from2 = &L.from2;
+    }
+    return hd_draw(&S.shown, S.pan, v, from, from2, from ? v->behind : 0, rgb);
 }
 
 int eng_scene_picture(uint8_t *rgb, const EngSceneView *v)
@@ -1022,7 +1038,7 @@ int eng_scene_picture(uint8_t *rgb, const EngSceneView *v)
     EngSceneView vv = *v;
     if (vv.wide < 0) vv.wide = 0;
     if (vv.wide > SC_MAXWIDE) vv.wide = SC_MAXWIDE;
-    if (vv.scale > 1 || vv.behind > 0 || eng_pack_on() || eng_scene_force_hd) return hd_picture(rgb, &vv);
+    if (vv.scale > 1 || vv.behind > 0 || vv.interp || eng_pack_on() || eng_scene_force_hd) return hd_picture(rgb, &vv);
     int w = SC_W + 2 * vv.wide;
     if (S.shown.lines_done < S.lines) {     /* the lines not copied yet: the frame before */
         static uint8_t keep[SC_H][SC_W + 2 * SC_MAXWIDE], keep_side[SC_H][SC_W + 2 * SC_MAXWIDE];

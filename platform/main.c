@@ -1815,6 +1815,7 @@ static int enhanced_picture(double behind)
     v.filter_sprites = cfg_now.up_sprites;
     v.filter_tiles = cfg_now.up_tiles;
     v.behind = behind;
+    v.interp = cfg_now.interp;
     packs_sync();
     if (!wide_rgb && !(wide_rgb = (uint8_t *)malloc((size_t)(320 + 2 * 160) * 200 * 3 * ENG_UPSCALE_MAX * ENG_UPSCALE_MAX))) return 0;
     if (!eng_scene_picture(wide_rgb, &v)) {

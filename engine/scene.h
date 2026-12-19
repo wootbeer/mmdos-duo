@@ -17,6 +17,8 @@ typedef struct EngSceneView {
     int scale;          /* output pixels a pixel, 1 to 4 (0 counts as 1): the sharper layers */
     int filter_sprites, filter_tiles;   /* how each layer is scaled: ENG_UPSCALE_* (upscale.h) */
     double behind;      /* high-refresh interpolation: 0 the frame now, toward 1 the one before */
+    int interp;         /* interpolation on: the camera is eased over the last three frames (also
+                           at behind 0), so a camera that moves every other frame moves evenly */
     int hud_edge;       /* widescreen: the energy bars at the picture's edge (0: at their 4:3 place) */
 } EngSceneView;
 

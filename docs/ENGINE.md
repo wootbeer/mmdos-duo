@@ -260,6 +260,10 @@ their place (`eng_scene_hud_home`), and with HUD Edge drawn last, at the edge.
   anything foreign, CGA's line copies, an object over 24 pixels away, or a sprite with no match.
   The platform draws the pictures between frames by time (`interpolate()`, `interp_behind()` in
   `platform/main.c`). The game's pacing is unchanged; the picture is a frame behind.
+  The camera is eased over three frames (`EngSceneView.interp`): the mean of the last two steps,
+  each interpolated, so a camera that moves every other frame (MM1 recentring after a stop, 4
+  pixels a step) moves evenly instead of in pulses. It runs on from frame to frame, and adds half
+  a frame of lag to the camera only; sprites are placed on the map, so they stay with the tiles.
 - **Upscale** 2-4 (`upscale_sprites`, `upscale_tiles`: `scalenx` or `nearest`): `engine/upscale.c`
   scales colour numbers per layer: the view's tiles as one image with a 2-pixel margin (no seams),
   each sprite image on its own (cached), masks nearest. Positions are in output pixels, so smooth
