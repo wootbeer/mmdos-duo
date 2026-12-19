@@ -44,6 +44,7 @@
 #opengl = 1
 # The Enhanced picture (Enhanced video... in the settings; README "Enhanced video"): view only
 #renderer = original
+# smooth: the picture by the camera, not the card's panning (differs only as a scroll starts)
 #smooth = 0
 # widescreen: 0 off, 1 dimmed sides (view only), 2 Wide: the play area as wide (CHANGES PLAY:
 # enemies, shots and "on the screen" reach the wider edges; boss rooms stay as the original)

@@ -9,7 +9,13 @@
 - Custom music: stages can also be named by their Robot Master (`mm3.stage.blademan`,
   `mm1.stage.sonicman`, ...)
 
+### Fixed
+- The frame rate counter and messages flickered with Interpolation on
+
 ### Changed
+- The settings: Game, Display and Sound have their own pages, and a page taller than the window
+  scrolls. Smooth scrolling is no longer in the settings: it changed only a frame as a scroll
+  starts or stops (the ini still takes `smooth`)
 - Saving the same moment twice gives the same file (memory addresses are left out of states)
 - The code and docs use the names from the games' manuals: the Robot Masters, the weapons
   (Plasma Cannon, Bit Cannon, ...) and Mega Man's enemies (Batvire, Frogbot, Spyder, ...)

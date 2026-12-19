@@ -11,8 +11,10 @@ Settings > Enhanced video, or `[video]` in the ini.
 - **Renderer** (`renderer = enhanced`): rebuilds the picture from the game's tiles, map and
   sprites, so it can draw more than the original. Screens it can't rebuild (title pictures, the
   setup screen, text) are shown as the original draws them. The rest of this list needs it.
-- **Smooth scrolling** (`smooth = 1`): the camera and sprites move a pixel at a time, not in
-  steps of 4.
+- **Smooth scrolling** (`smooth = 1`, in the ini only): the picture placed by the game's camera
+  instead of the card's panning. The two differ only for a frame as a scroll starts or stops (the
+  camera off the card's 4-pixel step), so it isn't in the settings. For smooth motion use
+  Interpolation.
 - **Widescreen** (`widescreen = 1`, "Dimmed sides"): 16:9, with more of the map shown dimmed at
   both sides (`side_dim`, 0 to 100). The game still plays on its 320-pixel screen.
 - **Widescreen "Wide"** (`widescreen = 2`): **changes play.** The whole widescreen picture is the
@@ -22,7 +24,8 @@ Settings > Enhanced video, or `[video]` in the ini.
 - **Colors** (`card_colors = ega`): a game on CGA shown in EGA colours.
 - **Interpolation** (`interpolate = 1`): on a display faster than 60 Hz, or at a Game speed under
   100%, pictures are drawn between the game's frames so motion is smooth. Set `refresh = 144` if your display's rate isn't found.
-  Best with Smooth scrolling and Upscale 2 or more.
+  Best with Upscale 2 or more, and with a Game slowdown (each game frame then lasts 2 or 3
+  retraces, and the pictures between are interpolated).
 - **Upscale** (`upscale = 2`, 3 or 4): the picture made bigger before the screen filter, sprites
   and tiles each with Scale2x/Scale3x (`scalenx`) or plain blocks (`nearest`).
 

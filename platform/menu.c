@@ -6,13 +6,15 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { PAGE_MAIN, PAGE_VOLUMES, PAGE_MUSIC, PAGE_VOICES, PAGE_VIDEO, PAGE_STATES, PAGE_CONTROLS, PAGE_ABOUT, PAGE_COUNT };
+enum { PAGE_MAIN, PAGE_VOLUMES, PAGE_MUSIC, PAGE_VOICES, PAGE_VIDEO, PAGE_STATES, PAGE_CONTROLS, PAGE_ABOUT, PAGE_GAME, PAGE_DISPLAY, PAGE_SOUND, PAGE_COUNT };
 /* DO_PAGE_* in the same order as PAGE_* */
 enum { DO_NONE, DO_RESUME, DO_RESET, DO_LIST, DO_QUIT, DO_STATE_SAVE, DO_STATE_LOAD, DO_RESTART, DO_BIND, DO_BIND_RESET, DO_OPEN_URL,
-       DO_PAGE_MAIN, DO_PAGE_VOLUMES, DO_PAGE_MUSIC, DO_PAGE_VOICES, DO_PAGE_VIDEO, DO_PAGE_STATES, DO_PAGE_CONTROLS, DO_PAGE_ABOUT };
+       DO_PAGE_MAIN, DO_PAGE_VOLUMES, DO_PAGE_MUSIC, DO_PAGE_VOICES, DO_PAGE_VIDEO, DO_PAGE_STATES, DO_PAGE_CONTROLS, DO_PAGE_ABOUT,
+       DO_PAGE_GAME, DO_PAGE_DISPLAY, DO_PAGE_SOUND };
 static const char *const smenu_titles[PAGE_COUNT] = {
     "Settings", "Settings: sound volumes", "Settings: custom music", "Settings: enhanced sound",
-    "Settings: enhanced video", "Save states", "Settings: controls", "About",
+    "Settings: enhanced video", "Save states", "Settings: controls", "About", "Settings: game",
+    "Settings: display", "Settings: sound",
 };
 
 #define ABOUT_URL "https://github.com/wootbeer"
@@ -40,6 +42,7 @@ static const char *smenu_wide[WIDE_COUNT] = { "Off", "Dimmed sides", "Wide (chan
 static const char *const smenu_hud[] = { "Default", "Edge" };
 static const char *const smenu_colors[] = { "The card's", "EGA" };
 static float smenu_x, smenu_y, smenu_w, smenu_row, smenu_val_x;     /* where it was last drawn */
+static int smenu_top, smenu_vis;        /* a page taller than the screen: its first row shown, rows shown */
 
 static SmenuItem *smenu_add(const char *label)
 {
@@ -80,6 +83,8 @@ static int smenu_pickable(int i, int dir)
     return 0;
 }
 
+static void smenu_build_more(void);
+
 static void smenu_build(void)
 {
     smenu_n = 0;
@@ -101,7 +106,6 @@ static void smenu_build(void)
     }
     if (smenu_page == PAGE_VIDEO) {
         smenu_choice("Renderer", &cfg_now.renderer, smenu_path, 2);
-        smenu_choice("Smooth scrolling", &cfg_now.smooth, smenu_onoff, 2);
         smenu_wide[WIDE_PLAY] = !cfg_now.renderer ? "Wide (needs Enhanced)"
                               : smenu_in_game && eng_view_extra_want() > 0 && eng_view_extra_now() == 0 ? "Wide (dimmed here)"
                               : "Wide (changes play)";
@@ -176,28 +180,17 @@ static void smenu_build(void)
         smenu_action("Back", DO_PAGE_MAIN);
         return;
     }
+    if (smenu_page == PAGE_GAME || smenu_page == PAGE_DISPLAY || smenu_page == PAGE_SOUND) {
+        smenu_build_more();
+        return;
+    }
     smenu_action("Resume", DO_RESUME);
     smenu_action("Save states...", DO_PAGE_STATES);
     smenu_action("Controls...", DO_PAGE_CONTROLS);
-    smenu_number("Game speed", &cfg_now.speed, SPEED_MIN, SPEED_STEP, (SPEED_MAX - SPEED_MIN) / SPEED_STEP + 1, "%");
-    smenu_number("Game slowdown", &cfg_now.slowdown, 0, 1, SLOWDOWN_STEPS + 1, "");
-    smenu_choice("God mode", &cfg_now.god, smenu_onoff, 2);
-    smenu_choice("Display", &cfg_now.display, cfg_display_names, DISPLAY_COUNT);
-    smenu_choice("Aspect", &cfg_now.square, smenu_aspect, 2);
-#ifndef __ANDROID__
-    smenu_choice("Full screen", &cfg_now.fullscreen, smenu_onoff, 2);
-#endif
-    smenu_choice("Screen filter", &cfg_now.filter, cfg_filter_names, FILTER_COUNT);
-    smenu_choice("Color", &cfg_now.look, cfg_look_names, LOOK_COUNT);
-    smenu_number("Brightness", &cfg_now.brightness, 50, 5, 21, "%");
-    smenu_choice("Show frame rate", &cfg_now.show_fps, smenu_onoff, 2);
+    smenu_action("Game...", DO_PAGE_GAME);
+    smenu_action("Display...", DO_PAGE_DISPLAY);
     smenu_action("Enhanced video...", DO_PAGE_VIDEO);
-    smenu_number("Volume", &cfg_now.volume, 0, 5, 21, "");
-    smenu_choice("Speaker tone", &cfg_now.speaker, smenu_onoff, 2);
-    smenu_choice("Soft tone", &cfg_now.soft, smenu_onoff, 2);
-    smenu_choice("Stereo", &cfg_now.stereo, smenu_onoff, 2);
-    smenu_choice("Reverb", &cfg_now.reverb, cfg_reverb_names, REVERB_COUNT);
-    smenu_choice("Bass boost", &cfg_now.bass, smenu_onoff, 2);
+    smenu_action("Sound...", DO_PAGE_SOUND);
     smenu_action("Sound volumes...", DO_PAGE_VOLUMES);
     smenu_action("Custom music...", DO_PAGE_MUSIC);
     smenu_action("Enhanced sound...", DO_PAGE_VOICES);
@@ -207,6 +200,39 @@ static void smenu_build(void)
 #ifndef __ANDROID__
     smenu_action("Quit", DO_QUIT);
 #endif
+}
+
+/* the pages split from the main one */
+static void smenu_build_more(void)
+{
+    if (smenu_page == PAGE_GAME) {
+        smenu_number("Game speed", &cfg_now.speed, SPEED_MIN, SPEED_STEP, (SPEED_MAX - SPEED_MIN) / SPEED_STEP + 1, "%");
+        smenu_number("Game slowdown", &cfg_now.slowdown, 0, 1, SLOWDOWN_STEPS + 1, "");
+        smenu_choice("God mode", &cfg_now.god, smenu_onoff, 2);
+        smenu_action("Back", DO_PAGE_MAIN);
+        return;
+    }
+    if (smenu_page == PAGE_DISPLAY) {
+        smenu_choice("Display", &cfg_now.display, cfg_display_names, DISPLAY_COUNT);
+        smenu_choice("Aspect", &cfg_now.square, smenu_aspect, 2);
+#ifndef __ANDROID__
+        smenu_choice("Full screen", &cfg_now.fullscreen, smenu_onoff, 2);
+#endif
+        smenu_choice("Screen filter", &cfg_now.filter, cfg_filter_names, FILTER_COUNT);
+        smenu_choice("Color", &cfg_now.look, cfg_look_names, LOOK_COUNT);
+        smenu_number("Brightness", &cfg_now.brightness, 50, 5, 21, "%");
+        smenu_choice("Show frame rate", &cfg_now.show_fps, smenu_onoff, 2);
+        smenu_action("Back", DO_PAGE_MAIN);
+        return;
+    }
+    /* PAGE_SOUND */
+    smenu_number("Volume", &cfg_now.volume, 0, 5, 21, "");
+    smenu_choice("Speaker tone", &cfg_now.speaker, smenu_onoff, 2);
+    smenu_choice("Soft tone", &cfg_now.soft, smenu_onoff, 2);
+    smenu_choice("Stereo", &cfg_now.stereo, smenu_onoff, 2);
+    smenu_choice("Reverb", &cfg_now.reverb, cfg_reverb_names, REVERB_COUNT);
+    smenu_choice("Bass boost", &cfg_now.bass, smenu_onoff, 2);
+    smenu_action("Back", DO_PAGE_MAIN);
 }
 
 void smenu_open(int in_game)
@@ -317,11 +343,13 @@ void smenu_tap(float x, float y)
     if (bind_waiting() >= 0) { bind_start(-1); return; }
     if (x < smenu_x || x >= smenu_x + smenu_w || y < smenu_y) { smenu_close(); return; }
     int row = (int)((y - smenu_y) / smenu_row) - 2;     /* the title takes two rows */
-    if (row >= smenu_n) {
-        if (row > smenu_n + 2) smenu_close();           /* below the panel */
+    if (row >= smenu_vis) {
+        if (row > smenu_vis + 2) smenu_close();         /* below the panel */
         return;
     }
-    if (row < 0 || smenu_items[row].text) return;
+    if (row < 0) return;
+    row += smenu_top;
+    if (row >= smenu_n || smenu_items[row].text) return;
     smenu_sel = row;
     SmenuItem *it = &smenu_items[row];
     if (!it->value) { smenu_do(it); return; }
@@ -336,8 +364,16 @@ void smenu_draw(int w, int h)
     float s = (float)(h / 450 > 1 ? h / 450 : 1);
     const int cols = smenu_page == PAGE_CONTROLS ? 54 : 44;
     float row = 19 * s, cw = 8 * s;
-    float pw = (cols + 4) * cw, ph = (smenu_n + 5) * row;
-    if (pw > w) { s = w / ((cols + 4) * 8.0f); if (s < 0.5f) s = 0.5f; cw = 8 * s; row = 19 * s; pw = (cols + 4) * cw; ph = (smenu_n + 5) * row; }
+    float pw = (cols + 4) * cw;
+    if (pw > w) { s = w / ((cols + 4) * 8.0f); if (s < 0.5f) s = 0.5f; cw = 8 * s; row = 19 * s; pw = (cols + 4) * cw; }
+    /* the rows that fit (with the title and the two lines below); the rest scroll with the choice */
+    int fit = (int)(h / row) - 5;
+    smenu_vis = smenu_n < (fit > 3 ? fit : 3) ? smenu_n : (fit > 3 ? fit : 3);
+    if (smenu_sel < smenu_top) smenu_top = smenu_sel;
+    if (smenu_sel >= smenu_top + smenu_vis) smenu_top = smenu_sel - smenu_vis + 1;
+    if (smenu_top > smenu_n - smenu_vis) smenu_top = smenu_n - smenu_vis;
+    if (smenu_top < 0) smenu_top = 0;
+    float ph = (smenu_vis + 5) * row;
     float x = (w - pw) / 2, y = (h - ph) / 2;
     if (y < 0) y = 0;
     smenu_x = x; smenu_y = y; smenu_w = pw; smenu_row = row;
@@ -348,9 +384,9 @@ void smenu_draw(int w, int h)
     olay_rect(x, y, pw, ph, 16, 18, 34, 235);
     olay_rect(x, y, pw, 2 * s, 90, 110, 200, 255);
     olay_text(x + 2 * cw, y + ty + row * 0.4f, smenu_titles[smenu_page], s, 255, 255, 255, 255);
-    for (int i = 0; i < smenu_n; i++) {
+    for (int i = smenu_top; i < smenu_top + smenu_vis; i++) {
         const SmenuItem *it = &smenu_items[i];
-        float ry = y + (i + 2) * row;
+        float ry = y + (i - smenu_top + 2) * row;
         int sel = i == smenu_sel;
         if (sel) olay_rect(x + cw, ry, pw - 2 * cw, row, 60, 80, 170, 255);
         Uint8 c = sel ? 255 : 210;
@@ -383,7 +419,10 @@ void smenu_draw(int w, int h)
         }
         olay_text(smenu_val_x, ry + ty, v, s, dim ? 140 : 255, dim ? 140 : 255, dim ? 140 : 160, 255);
     }
-    float fy = y + (smenu_n + 2.5f) * row + ty;
+    /* more above or below: a mark at the first or last row shown */
+    if (smenu_top > 0) olay_text(x + pw - 3 * cw, y + 2 * row + ty, "^", s, 255, 255, 160, 255);
+    if (smenu_top + smenu_vis < smenu_n) olay_text(x + pw - 3 * cw, y + (smenu_vis + 1) * row + ty, "v", s, 255, 255, 160, 255);
+    float fy = y + (smenu_vis + 2.5f) * row + ty;
     if (smenu_page == PAGE_CONTROLS) {
         olay_text(x + 2 * cw, fy, bind_waiting() >= 0 ? "Esc cancels" : "Enter sets a key or button, Left clears the key", s, 150, 150, 170, 255);
         char p[80];

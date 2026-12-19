@@ -17,7 +17,7 @@ Made for retro handhelds, but works with keyboard, gamepad and touch.
 - **Gamepad support** on every screen, with remappable keys and buttons, and touch controls on Android
 - **Save states**, restart stage and rewind
 - **Screen filters** (LCD, CRT, Scanlines, xBR), colour looks, full screen
-- **Enhanced video**: smooth scrolling, widescreen, high refresh rate interpolation, upscaling, replacement packs
+- **Enhanced video**: widescreen, high refresh rate interpolation, upscaling, replacement packs
 - **Enhanced sound** and **custom music** for each stage
 - **Game speed**, from 50% to 120%, smooth with interpolation; God mode; the games' own slowdown
   kept as a setting
@@ -90,15 +90,18 @@ right. Android's Back button opens the settings.
 ## Settings
 F12, or Back on a gamepad. They work in a game and on the game list, and the game waits while
 they are open.
-- **Game speed**: the whole game slower or faster, 50% to 120%, everything together (music and
-  sound too, at the same pitch). The game itself plays the same. Under 100%, turn on Enhanced
-  video with Interpolation so motion stays smooth.
-- **Game slowdown**: if a game runs too fast, press F2 a few times in the game (F1 undoes it), or set
-  it here. Each step adds a delay to every frame. Around 6 to 8 the games drop to half speed.
+- **Game** (Game speed, Game slowdown, God mode):
+  - **Game slowdown**: if a game runs too fast, press F2 in the game (F1 undoes it), or set it
+    here. Each step adds a delay to every frame, and the music keeps its tempo. The games wait for
+    the screen, so there are three speeds: up to about 6 full speed (60 frames a second), 8 to 16
+    half (30), 18 and up a third (20).
+  - **Game speed**: the whole game slower or faster, 50% to 120%, the music too (at the same
+    pitch). For a speed between the slowdown's steps, such as slowdown 16 with Game speed 80%.
+  - Either way, turn on Enhanced video with Interpolation so motion stays smooth.
 - **Display**: 4:3, stretch or integer scaling, full screen, screen filter, colour, brightness,
   frame rate counter
-- **Enhanced video**: smooth scrolling, widescreen, interpolation, upscaling, replacement packs
-- **Sound**: volume, speaker tone, stereo, reverb, bass boost, a volume for each kind of sound
+- **Enhanced video**: widescreen, interpolation, upscaling, replacement packs
+- **Sound**: volume, speaker tone, stereo, reverb, bass boost; and a volume for each kind of sound
 - **Enhanced sound** and **custom music**
 - **Game**: God mode
 - **Controls**: keys and buttons, and the touch controls on Android

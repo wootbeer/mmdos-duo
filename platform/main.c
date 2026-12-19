@@ -1940,6 +1940,8 @@ static void interpolate(void)
         if (!enhanced_picture(interp_behind(f))) return;
         scr_picture_scaled(wide_rgb, (320 + 2 * wide_now) * scale_now, 200 * scale_now, scale_now);
         touch_draw(cur != NULL);
+        if (cur) msg_draw();            /* on every picture, or they flicker */
+        if (cfg_now.show_fps) fps_draw();
         int w, h;
         scr_output_size(&w, &h);
         smenu_draw(w, h);
@@ -1990,9 +1992,6 @@ static void show_timed(int text)
         else if (cfg_now.renderer && enhanced_picture(interp ? interp_behind(f) : 0))
             scr_picture_scaled(wide_rgb, (320 + 2 * wide_now) * scale_now, 200 * scale_now, scale_now);
         else scr_picture(gfx_rgb, 320, 200);
-#ifdef __ANDROID__
-        atouch_frame(1, cfg_now.touch_mode, cfg_now.touch_size, cfg_now.touch_opacity);
-#endif
         touch_draw(1);
         msg_draw();
         if (cfg_now.show_fps) fps_draw();
@@ -2020,6 +2019,9 @@ static void present(void)
         int text = eng_image_text_mode();
         if (text) draw_text(eng_image_text());
         else eng_image_picture(gfx_rgb);
+#ifdef __ANDROID__
+        atouch_frame(1, cfg_now.touch_mode, cfg_now.touch_size, cfg_now.touch_opacity);
+#endif
         show_timed(text);
         timing_line();
         if (max_frames && ++frame >= max_frames) quit = 1;
