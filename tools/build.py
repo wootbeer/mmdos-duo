@@ -1,6 +1,11 @@
 """Build MM.EXE / MM3.EXE from the decomp sources and check them against the originals.
 
-  python3 tools/build.py [mm1] [mm3]        (both by default)
+  python3 tools/build.py [mm1] [mm3] [--dir GAMEFILES]       (both by default)
+
+The assembly is not in the repo: it is the games' own code. When decomp/<game> has none, it is
+made first from your copy of the game (gamefiles/<game>, or GAMEFILES/<game>) with
+tools/gen_asm.py, gen_stub.py and (MM1) gen_overlay.py, which need the capstone module
+(pip install capstone).
 
 Needs Python 3 and NASM (2.15 or newer) on the PATH. Output goes to build/<game>/:
   <EXE>           the packed executable, as shipped
@@ -34,6 +39,38 @@ def unpacked_exe(image, relocs, h):
     for i, (o, s) in enumerate(relocs):
         struct.pack_into('<HH', hdr, 28 + 4 * i, o, s)
     return bytes(hdr) + image
+
+
+def find_file(folder, name):
+    """name in folder, in any letter case"""
+    if os.path.isdir(folder):
+        for f in os.listdir(folder):
+            if f.lower() == name.lower():
+                return os.path.join(folder, f)
+    return None
+
+
+def make_sources(game, gamefiles):
+    """generate decomp/<game>'s assembly from the game files if it is missing: 1 if it is there"""
+    g = games.GAMES[game]
+    src = os.path.join(ROOT, 'decomp', game)
+    want = [g['asm'], 'EXEPACK.ASM'] + ['overlays/%s.ASM' % n for n in g.get('overlays', {})]
+    if all(os.path.exists(os.path.join(src, w)) for w in want):
+        return 1
+    folder = os.path.join(gamefiles, game)
+    exe = find_file(folder, g['exe'])
+    bins = {n: find_file(folder, n + '.BIN') for n in g.get('overlays', {})}
+    if not exe or None in bins.values():
+        print('%-4s no assembly yet, and no game files in %s to make it from' % (game, folder))
+        return 0
+    os.makedirs(src, exist_ok=True)
+    tools = os.path.dirname(os.path.abspath(__file__))
+    run = lambda *a: subprocess.run([sys.executable, os.path.join(tools, a[0])] + list(a[1:]), check=True)
+    run('gen_asm.py', game, exe)
+    run('gen_stub.py', game, exe)
+    if bins:
+        run('gen_overlay.py', '--dir', os.path.dirname(next(iter(bins.values()))))
+    return 1
 
 
 def build(game):
@@ -74,8 +111,14 @@ def build_overlay(game, name, want):
 
 
 def main():
-    names = sys.argv[1:] or list(games.GAMES)
-    ok = all([build(n) for n in names])
+    args = sys.argv[1:]
+    gamefiles = os.path.join(ROOT, 'gamefiles')
+    if '--dir' in args:
+        k = args.index('--dir')
+        gamefiles = args[k + 1]
+        del args[k:k + 2]
+    names = args or list(games.GAMES)
+    ok = all([make_sources(n, gamefiles) and build(n) for n in names])
     sys.exit(0 if ok else 1)
 
 

@@ -107,8 +107,8 @@ entry points (start position, whether a weapon breaks a block, doors and items, 
 enemies and the boss), and writes far pointers to its own routines into the overlay in return.
 They ship with the data files, not in MM.EXE.
 
-Their sources are `decomp/mm1/overlays/<NAME>.ASM`, made by `tools/gen_overlay.py` and built and
-checked by `tools/build.py`. Besides the entry table and calls, the generator follows the routine
+Their sources are `decomp/mm1/overlays/<NAME>.ASM`, made from the game files by
+`tools/gen_overlay.py` and built and checked by `tools/build.py`. Besides the entry table and calls, the generator follows the routine
 pointers the overlays keep in variables (`call word [cs:var]`, set with
 `mov word [cs:var], routine`: each stage's events are small state machines) and the door tables
 (`mov bx, [cs:si+table]` then `jmp bx`).

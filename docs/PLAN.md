@@ -2,7 +2,7 @@
 
 ## Done
 - **Decomp.** Both EXEs, and MM1's five stage overlays, build from `decomp/` to the original
-  bytes (`tools/build.py`).
+  bytes (`tools/build.py`, which makes the assembly from your game files).
 - **C version.** Every routine of both games is plain C in `game/`, checked call by call against
   the original in the test rig (`rig/`, [CONVERTING.md](CONVERTING.md)). Code the two games do
   the same way is shared in `game/shared/`.
@@ -22,4 +22,3 @@
   "Measurements").
 - The Enhanced renderer for the Tandy drivers, and for more of the screens that stay Original
   (titles, menus).
-- Name more of the data in `decomp/`, so the assembly can move.

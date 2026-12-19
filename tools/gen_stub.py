@@ -14,7 +14,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def main():
     game = sys.argv[1]
     g = games.GAMES[game]
-    u = mz.unpack(open(os.path.join(ROOT, 'gamefiles', game, g['exe']), 'rb').read())
+    exe = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, 'gamefiles', game, g['exe'])
+    u = mz.unpack(open(exe, 'rb').read())
     code = u.stub_code
     org = u.hdr_len
     msg = code.find(mz.MSG)

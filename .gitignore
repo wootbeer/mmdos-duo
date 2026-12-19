@@ -52,3 +52,7 @@ local.properties
 *.swp
 .DS_Store
 Thumbs.db
+
+# the games' assembly: made from your game files by tools/build.py, never committed
+decomp/*/*.ASM
+decomp/*/overlays/

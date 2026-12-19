@@ -123,8 +123,9 @@ like `--widescreen 1` or `--keys.jump=Z`. `mmdos-duo --help` lists them all.
 See [BUILDING.md](BUILDING.md).
 
 ## Decomp
-Both games were written in 8086 assembly. `decomp/` has their source, which builds back to the
-exact bytes of the original EXEs (`python tools/build.py`). Every routine was then rewritten in C
+Both games were written in 8086 assembly. `python tools/build.py` makes their source in `decomp/`
+from your game files and builds it back to the exact bytes of the original EXEs (the source isn't
+in the repo, as it is the games' own code). Every routine was then rewritten in C
 (`game/`) and checked against the original, call by call, in a test rig that runs the original
 games. The C keeps the original's behaviour, bugs included; fixes and extras are only in the port.
 

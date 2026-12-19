@@ -12,9 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y nasm libsdl2-dev
-      - name: The decomp builds (the byte check needs the game files)
-        run: python3 tools/build.py
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
+      # (the decomp's assembly is made from the game files, so CI cannot build it)
       - run: python3 tools/check_views.py
       - name: Test rig and the program with make
         run: make -C platform -j && make -C rig -j

@@ -1,12 +1,14 @@
 # Building
 
 ## The decomp
-Needs Python 3 and [NASM](https://www.nasm.us/) 2.15 or newer.
+Needs Python 3, [NASM](https://www.nasm.us/) 2.15 or newer, the capstone module
+(`pip install capstone`) and your copy of the games in `gamefiles/mm1` and `gamefiles/mm3`.
 ```
 python tools/build.py
 ```
-Builds `build/mm1/MM.EXE` (and Mega Man's five stage overlays) and `build/mm3/MM3.EXE`, and checks
-them against the originals in `gamefiles/` if they are there.
+The assembly is the games' own code, so it isn't in the repo: the first run makes it in `decomp/`
+from your game files. Then it builds `build/mm1/MM.EXE` (and Mega Man's five stage overlays) and
+`build/mm3/MM3.EXE` and checks that they match the originals byte for byte.
 
 ## The program
 Needs CMake 3.16+, a C compiler, SDL2 and Python 3.
@@ -79,5 +81,5 @@ The program has options for testing too:
 every shader, and `tools/check_shaders.sh` checks them with glslangValidator.
 
 ## GitHub Actions
-Every push builds the decomp, Linux (in the Steam Runtime), Windows and Android; the programs are
+Every push builds Linux (in the Steam Runtime), Windows and Android; the programs are
 under the run's Artifacts. A version tag makes a release, see [docs/RELEASING.md](docs/RELEASING.md).

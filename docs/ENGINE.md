@@ -35,7 +35,7 @@ engine/     (C11, no SDL)
 game/mm1, game/mm3   the two games (one source for the rig and the program)
 game/shared          code the two games share
 rig/        the 8086 interpreter and the verifier, on engine/'s machine
-decomp/     the assembly, unchanged
+decomp/     the assembly, made from the game files (tools/build.py), not committed
 ```
 
 `make -C platform`, CMake and the Android build take the engine from `engine/*.c`,

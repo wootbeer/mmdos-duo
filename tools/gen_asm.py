@@ -2,8 +2,8 @@
 
   python3 tools/gen_asm.py mm1|mm3 [path/to/EXE]
 
-Run once to start each decomp; the .ASM files are now edited by hand, so running it again
-overwrites them. The output is assembled and compared with the original image; anything NASM
+Writes decomp/<game>/<EXE>.ASM. It is not kept in the repo (it is the game's own code):
+tools/build.py runs this when the file is missing. The output is assembled and compared with the original image; anything NASM
 would encode differently is written with a macro from decomp/masm.inc or as bytes.
 """
 import os, re, struct, subprocess, sys, tempfile
