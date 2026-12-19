@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 ### Added
 - Game speed (Settings, or `speed` in `[game]`): 50% to 120% of the original's pace, the whole
