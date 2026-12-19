@@ -587,6 +587,13 @@ static void scr_save_shot(const char *path)
     SDL_FreeSurface(sf);
 }
 
+int scr_vsync(void)
+{
+    if (scr_gl) return SDL_GL_GetSwapInterval() != 0;
+    SDL_RendererInfo info;
+    return scr_ren && !SDL_GetRendererInfo(scr_ren, &info) && (info.flags & SDL_RENDERER_PRESENTVSYNC);
+}
+
 void scr_present(const char *shot)
 {
     if (scr_gl) {

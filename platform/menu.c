@@ -179,6 +179,7 @@ static void smenu_build(void)
     smenu_action("Resume", DO_RESUME);
     smenu_action("Save states...", DO_PAGE_STATES);
     smenu_action("Controls...", DO_PAGE_CONTROLS);
+    smenu_number("Game speed", &cfg_now.speed, SPEED_MIN, SPEED_STEP, (SPEED_MAX - SPEED_MIN) / SPEED_STEP + 1, "%");
     smenu_number("Game slowdown", &cfg_now.slowdown, 0, 1, SLOWDOWN_STEPS + 1, "");
     smenu_choice("God mode", &cfg_now.god, smenu_onoff, 2);
     smenu_choice("Display", &cfg_now.display, cfg_display_names, DISPLAY_COUNT);

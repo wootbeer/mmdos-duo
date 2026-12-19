@@ -61,6 +61,8 @@ extern long eng_audio_changes;          /* speaker changes so far */
    the frames made. max must be at least 16384 to keep every sample */
 #define ENG_AUDIO_MAX_FRAMES 16384
 int eng_audio_render(double now_us, int16_t *out, int max);
+/* the sound's time: how far it is made (after a state load, where the state left it) */
+double eng_audio_time(void);
 
 /* ---- the sequencer (sequencer.c) ----
    The game reports each sound it starts and each timer tick (game/shared/sound.h), and the

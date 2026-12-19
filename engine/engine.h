@@ -60,6 +60,13 @@ int eng_frame(void);
 int eng_picture(void);
 /* stop the game where it is (between two frames) */
 void eng_stop(void);
+/* the game speed, in percent of the original's (machine time to real time; the game itself is
+   the same at any speed). The sound slows with it at the same pitch. */
+void eng_set_speed(int percent);
+int eng_speed(void);
+/* the sound's clock, for eng_audio_render: the machine's at 100% */
+double eng_audio_clock(void);
+void eng_audio_clock_loaded(void);     /* the state's sound was put back (state.c) */
 
 /* input: a key (PC scancode set 1, 80h set on release), the joystick (-1, 0, 1, two buttons) */
 void eng_key(uint8_t scancode);

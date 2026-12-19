@@ -165,6 +165,18 @@ over 8 retraces left out):
 - CGA doesn't wait: it runs as fast as the cost tables say, about 1.5 game frames a retrace in
   MM1 and 1.1 in MM3. A "locked 60 Hz" mode would change CGA's speed.
 
+### Game speed
+The Game speed setting (`speed`, `eng_set_speed`) scales real time, not the machine: a display
+frame is still 1/60 s of machine time, shown for 100/speed of that in real time. So the game is
+the same at any speed (the same state trace), and so are its waits on the retrace and the timer.
+The sound is made on its own clock (`eng_audio_clock`), running at 100/speed of the machine's, so
+the speaker's notes keep their divisor's pitch and only last longer. At 100% that clock is the
+machine's, untouched. After a state load it goes on from where the state's sound had got to.
+
+At a speed other than 100% the platform shows pictures by the display, not by the frame
+(`show_timed` in `platform/main.c`): each refresh that falls in a frame's time shows that frame,
+interpolated to the refresh's moment, and a frame with no refresh in its time isn't shown.
+
 ## The picture
 
 ### Original path

@@ -150,6 +150,11 @@ void spk_advance(double now_us, long long *first, long long *upto)
     spk_out = *upto;
 }
 
+double eng_audio_time(void)
+{
+    return spk_base_us + spk_cur * 1e6 / AUD_RATE;
+}
+
 double spk_time_us(long long n)
 {
     return spk_base_us + (double)n * 1e6 / AUD_RATE;

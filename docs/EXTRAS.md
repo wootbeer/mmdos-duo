@@ -20,11 +20,27 @@ Settings > Enhanced video, or `[video]` in the ini.
   Dimmed sides, as their arenas are one screen wide.
 - **HUD** (`hud = edge`): with widescreen, the energy bars at the picture's edges.
 - **Colors** (`card_colors = ega`): a game on CGA shown in EGA colours.
-- **Interpolation** (`interpolate = 1`): on a display faster than 60 Hz, pictures are drawn between
-  the game's frames so motion is smooth. Set `refresh = 144` if your display's rate isn't found.
+- **Interpolation** (`interpolate = 1`): on a display faster than 60 Hz, or at a Game speed under
+  100%, pictures are drawn between the game's frames so motion is smooth. Set `refresh = 144` if your display's rate isn't found.
   Best with Smooth scrolling and Upscale 2 or more.
 - **Upscale** (`upscale = 2`, 3 or 4): the picture made bigger before the screen filter, sprites
   and tiles each with Scale2x/Scale3x (`scalenx`) or plain blocks (`nearest`).
+
+## Game speed
+`speed` in `[game]`, 50 to 120 percent, 100 by default: the whole game runs at that share of the
+original's 60 frames a second. Play, animation, music and sound all slow down or speed up
+together, and the game plays exactly the same, frame for frame; notes keep their pitch and only
+last longer or shorter. The settings go in steps of 5; the ini takes any value, such as 117, the
+pace of a VGA card (70 frames a second, how the games ran on a 486 with VGA). Custom music isn't
+affected.
+
+At a speed under 100% the game makes fewer than 60 frames a second, so use the Enhanced renderer
+with Interpolation to keep motion smooth (at any refresh rate, 60 Hz too). Without it, frames are
+shown for one or two refreshes, unevenly.
+
+The games' own slowdown (F1/F2, `slowdown`) is a delay in each frame instead: it only slows a
+frame once the delay makes it miss a retrace, so it jumps from full speed to half speed, and the
+music keeps its tempo.
 
 ## Replacement packs
 Every tile and sprite has a hash of its pixels. A pack is a folder of PNGs named by those hashes:

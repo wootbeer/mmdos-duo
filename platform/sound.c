@@ -59,7 +59,7 @@ void aud_flush(void)
 {
     static int16_t buf[ENG_AUDIO_MAX_FRAMES * 2];
     aud_configure();
-    int n = eng_audio_render(eng_clock_us(), buf, ENG_AUDIO_MAX_FRAMES);
+    int n = eng_audio_render(eng_audio_clock(), buf, ENG_AUDIO_MAX_FRAMES);
     eng_wav_write(&aud_wav, buf, n);
     if (!aud_dev || !n) return;
     if (SDL_GetQueuedAudioSize(aud_dev) > ENG_AUDIO_RATE / 5 * 4) SDL_ClearQueuedAudio(aud_dev);    /* keep the lag short */

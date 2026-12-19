@@ -3,10 +3,14 @@
 ## Unreleased
 
 ### Added
+- Game speed (Settings, or `speed` in `[game]`): 50% to 120% of the original's pace, the whole
+  game together, with the sound at the same pitch. The game plays the same at any speed. With
+  Interpolation, motion stays smooth below 100% on any display.
 - Custom music: stages can also be named by their Robot Master (`mm3.stage.blademan`,
   `mm1.stage.sonicman`, ...)
 
 ### Changed
+- Saving the same moment twice gives the same file (memory addresses are left out of states)
 - The code and docs use the names from the games' manuals: the Robot Masters, the weapons
   (Plasma Cannon, Bit Cannon, ...) and Mega Man's enemies (Batvire, Frogbot, Spyder, ...)
 

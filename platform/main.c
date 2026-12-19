@@ -356,7 +356,7 @@ static int pad_back_free = 1;           /* Back opens the settings unless [pad] 
     .renderer = 0, .smooth = 0, .wide = WIDE_OFF, .hud_edge = 0, .side_dim = 50, .card_colors = 0, \
     .interp = 0, .upscale = 1, .up_sprites = ENG_UPSCALE_SCALENX, .up_tiles = ENG_UPSCALE_SCALENX, \
     .packs = 0, .pack_dump = 0, \
-    .rewind = 0, .rewind_seconds = 30, .show_fps = 0, .slowdown = 3, .god = 0, \
+    .rewind = 0, .rewind_seconds = 30, .show_fps = 0, .speed = 100, .slowdown = 3, .god = 0, \
     .touch_mode = 0, .touch_size = 2, .touch_opacity = 30, \
 }
 const ClientSettings cfg_defaults = CFG_DEFAULTS;
@@ -765,6 +765,7 @@ static void cfg_apply(const char *sect, const char *k, char *v)
         if (!SDL_strcasecmp(k, "rewind")) s->rewind = atoi(v) != 0;
         if (!SDL_strcasecmp(k, "rewind_seconds")) s->rewind_seconds = cfg_clamp(atoi(v), 5, 120);
     } else if (!SDL_strcasecmp(sect, "game")) {
+        if (!SDL_strcasecmp(k, "speed")) cfg_now.speed = cfg_clamp(atoi(v), SPEED_MIN, SPEED_MAX);
         if (!SDL_strcasecmp(k, "slowdown")) cfg_now.slowdown = cfg_clamp(atoi(v), 0, SLOWDOWN_STEPS);
         if (!SDL_strcasecmp(k, "god")) cfg_now.god = atoi(v) != 0;
     } else if (!SDL_strcasecmp(sect, "touch")) {
@@ -853,6 +854,7 @@ static int cfg_keys(const ClientSettings *s, CfgKey *k)
     CFG_PUT("sound", "positional", "%d", s->positional);
     CFG_PUT("states", "rewind", "%d", s->rewind);
     CFG_PUT("states", "rewind_seconds", "%d", s->rewind_seconds);
+    CFG_PUT("game", "speed", "%d", s->speed);
     CFG_PUT("game", "slowdown", "%d", s->slowdown);
     CFG_PUT("game", "god", "%d", s->god);
     CFG_PUT("video", "show_fps", "%d", s->show_fps);
@@ -1355,6 +1357,7 @@ static int start_game(Game *g)
 {
     slow_seen = -1;
     view_extra_sync();
+    eng_set_speed(cfg_now.speed);
     if (!eng_start(g->m, g->dir)) return 0;
     memset(pad_held, 0, sizeof pad_held);
     memset(key_held, 0, sizeof key_held);
@@ -1476,7 +1479,7 @@ static void slow_check(Uint64 frame_ticks)
     double secs = (double)(now - t0) / hz;
     enum { SLOW_LINES = 10 };
     static int lines;
-    if (cur && !fast && !max_frames_cli && shown < 55 * secs && lines <= SLOW_LINES && (!last_log || now - last_log > 60 * hz)) {
+    if (cur && !fast && !max_frames_cli && shown < 55 * secs * cfg_now.speed / 100 && lines <= SLOW_LINES && (!last_log || now - last_log > 60 * hz)) {
         if (lines++ == SLOW_LINES) SDL_Log("slow: more seconds like these, not logged");
         else {
             char c[160];
@@ -1557,6 +1560,12 @@ static int subframes, shot_sub;         /* --subframes n: n - 1 untimed interpol
 static int selfcheck;                   /* --selfcheck: compare the Enhanced picture at 1:1 with the Original */
 static const char *selfcheck_dump;      /* --selfcheck-dump prefix: the first mismatch as two PPMs */
 static Uint64 freq, next;
+
+/* counter ticks a display frame: a 60th of a second at the game speed (the game list at 60) */
+static Uint64 frame_ticks(void)
+{
+    return cur ? (Uint64)((double)freq * 100.0 / (60.0 * cfg_now.speed)) : freq / 60;
+}
 static int stick_x, stick_y;            /* the left stick in the settings: -1, 0, 1 */
 
 static void set_fullscreen(int on)
@@ -1914,10 +1923,15 @@ static double interp_behind(double f)
     return into >= interp_gap ? 0 : 1.0 - into / interp_gap;
 }
 
-static void interpolate(void)
+static Uint64 refresh_ticks(void)
 {
     int hz = refresh_hz ? refresh_hz : scr_refresh_hz();
-    Uint64 slot = freq / 60, per = freq / (Uint64)(hz > 0 ? hz : 60), end = next + slot;
+    return freq / (Uint64)(hz > 0 ? hz : 60);
+}
+
+static void interpolate(void)
+{
+    Uint64 slot = frame_ticks(), per = refresh_ticks(), end = next + slot;
     for (int i = 1; i < (subframes ? subframes : 9); i++) {
         Uint64 now = SDL_GetPerformanceCounter();
         /* stop unless this picture and the retrace's own fit before the retrace ends */
@@ -1939,11 +1953,78 @@ static void interpolate(void)
     }
 }
 
-/* draw the game list or the game's screen, then wait for the next 60th of a second */
+/* A game speed other than 100%: a frame no longer lasts a whole number of refreshes, so the
+   pictures follow the display instead of the frames. Each refresh that falls in this frame's
+   time shows it, interpolated to that moment (the Enhanced renderer with Interpolation), and a
+   frame with no refresh in its time isn't shown. With vsync the display sets the pace; without,
+   a picture each refresh period and a wait for the frame's end. */
+static Uint64 last_shown;               /* when the last picture's present returned */
+
+static Uint64 shown_at(Uint64 now, Uint64 per)
+{
+    if (!scr_vsync() || !last_shown || now - last_shown > 4 * per) return now;
+    Uint64 t = last_shown + per;
+    while (t <= now) t += per;
+    return t;
+}
+
+static int present_timed(void)
+{
+    return cur && cfg_now.speed != 100 && !fast && !subframes && !smenu_is_open() && !rewinding
+           && !(shot && max_frames && frame + 1 >= max_frames);        /* --shot: the frame as it was */
+}
+
+/* the pictures of one frame at a game speed other than 100% */
+static void show_timed(int text)
+{
+    Uint64 slot = frame_ticks(), per = refresh_ticks(), start = next, end = next + slot;
+    int vsync = scr_vsync(), interp = !text && cfg_now.renderer && cfg_now.interp;
+    if (!text && cfg_now.renderer) interp_latch();
+    for (int n = 0; n < 16 && (n == 0 || interp); n++) {
+        Uint64 now = SDL_GetPerformanceCounter(), at = shown_at(now, per);
+        /* past this frame's time: the next frame shows it (unless nothing was shown for a while,
+           when the game runs slower than asked) */
+        if (at > end + per / 16 && !(n == 0 && now - last_shown > 3 * (per > slot ? per : slot))) break;
+        double f = at <= start ? 0 : (double)(at - start) / (double)slot;
+        if (text) scr_picture(text_rgb, 640, 400);
+        else if (cfg_now.renderer && enhanced_picture(interp ? interp_behind(f) : 0))
+            scr_picture_scaled(wide_rgb, (320 + 2 * wide_now) * scale_now, 200 * scale_now, scale_now);
+        else scr_picture(gfx_rgb, 320, 200);
+#ifdef __ANDROID__
+        atouch_frame(1, cfg_now.touch_mode, cfg_now.touch_size, cfg_now.touch_opacity);
+#endif
+        touch_draw(1);
+        msg_draw();
+        if (cfg_now.show_fps) fps_draw();
+        int w, h;
+        scr_output_size(&w, &h);
+        smenu_draw(w, h);
+        scr_present(NULL);
+        last_shown = SDL_GetPerformanceCounter();
+        if (!vsync) {                   /* the next picture a refresh period on, within the frame */
+            Uint64 due = now + per;
+            if (due > end) break;
+            now = SDL_GetPerformanceCounter();
+            if (now < due) SDL_Delay((Uint32)((due - now) * 1000 / freq));
+        }
+    }
+}
+
+/* draw the game list or the game's screen, then wait for the next display frame (frame_ticks) */
 static void present(void)
 {
     static Uint64 prev_end;
     Uint64 draw0 = SDL_GetPerformanceCounter();
+    int timed = present_timed();
+    if (timed) {
+        int text = eng_image_text_mode();
+        if (text) draw_text(eng_image_text());
+        else eng_image_picture(gfx_rgb);
+        show_timed(text);
+        timing_line();
+        if (max_frames && ++frame >= max_frames) quit = 1;
+        goto wait;
+    }
     int text = !cur || eng_image_text_mode();
     if (!cur) draw_menu(sel);
     else if (text) draw_text(eng_image_text());
@@ -1972,17 +2053,21 @@ static void present(void)
     /* the last frame of a test run: --shot saves the output as shown */
     scr_present(max_frames && frame + 1 >= max_frames && shot && !shot_sub ? shot : NULL);
     if (max_frames && ++frame >= max_frames) quit = 1;
-    next += freq / 60;
+wait:
+    next += frame_ticks();
     Uint64 now = SDL_GetPerformanceCounter();
     slow_draw += now - draw0;
-    if (now < next && !fast) {
-        Uint32 ms = (Uint32)((next - now) * 1000 / freq);
+    /* timed with vsync: the display sets the pace, so the next frame is made at once, but never
+       more than a frame ahead (a present may not wait, in a hidden window) */
+    Uint64 until = timed && scr_vsync() ? next - frame_ticks() : next;
+    if (now < until && !fast) {
+        Uint32 ms = (Uint32)((until - now) * 1000 / freq);
         SDL_Delay(ms);
         Uint64 after = SDL_GetPerformanceCounter(), asked = (Uint64)ms * freq / 1000;
         slow_sleep += after - now;
         if (after - now > asked) slow_over += after - now - asked;
         now = after;
-    } else if (now - next > freq / 4) next = now;
+    } else if (now > next && now - next > freq / 4) next = now;     /* far behind: start again from now */
     slow_check(prev_end ? now - prev_end : 0);
     prev_end = now;
 }
@@ -2012,6 +2097,7 @@ static void game_frame(void)
             } else game_key(script[i].code);
         }
     slowdown_sync();
+    eng_set_speed(cfg_now.speed);
     game_god_mode = cfg_now.god;
     if (pokes_on && (long)eng_clock_frame() == now)
         for (int i = 0; i < npokes; i++) if (pokes[i].frame == now) eng_poke(pokes[i].off, pokes[i].val, pokes[i].word);

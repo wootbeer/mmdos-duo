@@ -19,7 +19,8 @@ Made for retro handhelds, but works with keyboard, gamepad and touch.
 - **Screen filters** (LCD, CRT, Scanlines, xBR), colour looks, full screen
 - **Enhanced video**: smooth scrolling, widescreen, high refresh rate interpolation, upscaling, replacement packs
 - **Enhanced sound** and **custom music** for each stage
-- **God mode**, and the games' own slowdown kept as a setting
+- **Game speed**, from 50% to 120%, smooth with interpolation; God mode; the games' own slowdown
+  kept as a setting
 - Some bugs of the originals fixed, see the [changelog](CHANGELOG.md)
 
 Everything plays as it did on DOS by default, except a slight Game slowdown (3). The extras are
@@ -89,6 +90,9 @@ right. Android's Back button opens the settings.
 ## Settings
 F12, or Back on a gamepad. They work in a game and on the game list, and the game waits while
 they are open.
+- **Game speed**: the whole game slower or faster, 50% to 120%, everything together (music and
+  sound too, at the same pitch). The game itself plays the same. Under 100%, turn on Enhanced
+  video with Interpolation so motion stays smooth.
 - **Game slowdown**: if a game runs too fast, press F2 a few times in the game (F1 undoes it), or set
   it here. Each step adds a delay to every frame. Around 6 to 8 the games drop to half speed.
 - **Display**: 4:3, stretch or integer scaling, full screen, screen filter, colour, brightness,

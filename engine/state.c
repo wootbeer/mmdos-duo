@@ -316,6 +316,7 @@ int eng_state_apply(const EngState *s)
     /* what was seen and heard */
     Rd sr = { sound, sound + nsound, 0 };
     for (const GameVar *const *l = (const GameVar *const *)eng_audio_vars; *l; l++) vars_get(&sr, *l);
+    eng_audio_clock_loaded();
     Rd tr = { tap, tap + ntap, 0 };
     vars_get(&tr, vtap_vars);
     if (!eng_scene_load(scene, nscene)) eng_scene_reset(eng_game()->video);

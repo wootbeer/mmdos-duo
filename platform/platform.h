@@ -58,12 +58,17 @@ typedef struct {
     int rewind;         /* save states: keep the last seconds for rewind (Backspace) */
     int rewind_seconds; /* how many */
     int show_fps;       /* the frame rates in a corner */
+    int speed;          /* the game speed, percent of the original's 60 frames a second (all of it:
+                           play, animation, music, sound at the same pitch) */
     int slowdown;       /* the games' F1/F2 slowdown; 0 is the original's pace */
     int god;            /* God mode: the player takes no damage ([game] god) */
     int touch_mode;     /* Android: the touch controls, ATOUCH_* (android_touch.h): auto, always, off */
     int touch_size;     /* Android: their size, descore's step 0 to 8 (2: 100%) */
     int touch_opacity;  /* Android: their opacity, percent, 30 to 100 */
 #define SLOWDOWN_STEPS 64               /* the games' own maximum (F2 stops there) */
+#define SPEED_MIN 50                    /* the game speed setting: 50% to 120%, in steps of 5 */
+#define SPEED_MAX 120
+#define SPEED_STEP 5
 } ClientSettings;
 
 extern ClientSettings cfg_now;
@@ -92,6 +97,7 @@ void scr_picture(const uint8_t *rgb, int tw, int th);
 void scr_picture_scaled(const uint8_t *rgb, int tw, int th, int n);
 /* the refresh rate of the window's display, Hz (0 if not known) */
 int scr_refresh_hz(void);
+int scr_vsync(void);                    /* 1 if a present waits for the display's refresh */
 /* draw the overlay, save the output as shown to shot (if not NULL), then show it */
 void scr_present(const char *shot);
 void scr_context_restore(void);         /* Android: make the GL objects again after a pause */

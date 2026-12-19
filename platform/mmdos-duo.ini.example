@@ -68,6 +68,9 @@
 #packs_folder = packs
 
 [game]
+# The game speed, 50 to 120 percent of the original's 60 frames a second: play, animation, music
+# and sound together, notes at the same pitch. 117 is a VGA card's pace. Best with interpolate = 1.
+speed = 100
 # The games' own F1/F2 slowdown, 0 (the original speed, fast on EGA) to 64; F1/F2 in a game
 # change it. 3 by default.
 slowdown = 3

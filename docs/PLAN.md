@@ -18,7 +18,5 @@
 
 ## Next
 - More quality of life options.
-- A locked 60 Hz mode (the same speed on EGA, a different one on CGA; see ENGINE.md,
-  "Measurements").
 - The Enhanced renderer for the Tandy drivers, and for more of the screens that stay Original
   (titles, menus).

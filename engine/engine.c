@@ -79,9 +79,49 @@ int eng_game_in(const GameModule *g, const char *dir)
     return find_exe(g, dir, p, sizeof p);
 }
 
+/* The game speed: the machine's time runs at speed percent of real time. The sound is made on
+   its own clock, which runs that much slower than the machine's (longer notes at the same
+   pitch), so it keeps up with real time. At 100% it is the machine's clock, untouched, until
+   the speed is first changed. */
+static int eng_speed_pc = 100;
+static int aud_mapped;                  /* the sound's clock is not the machine's */
+static double aud_v0, aud_a0;           /* machine time aud_v0 is sound time aud_a0 */
+
+static double aud_us(double us)
+{
+    return aud_mapped ? aud_a0 + (us - aud_v0) * 100.0 / eng_speed_pc : us;
+}
+
+double eng_audio_clock(void) { return aud_us(eng_clock_us()); }
+
+void eng_set_speed(int percent)
+{
+    if (percent < 10) percent = 10;
+    if (percent > 400) percent = 400;
+    if (percent == eng_speed_pc) return;
+    double now = eng_clock_us(), a = aud_us(now);
+    eng_speed_pc = percent;
+    aud_v0 = now;
+    aud_a0 = a;
+    aud_mapped = 1;
+}
+
+int eng_speed(void) { return eng_speed_pc; }
+
+/* a game started, or a state was loaded: the sound goes on from where it is */
+static void aud_clock_sync(double sound_us)
+{
+    if (!aud_mapped) return;
+    aud_v0 = eng_clock_us();
+    aud_a0 = sound_us;
+}
+
+void eng_audio_clock_loaded(void) { aud_clock_sync(eng_audio_time()); }
+
 /* the speaker changed: at the volume of the kind of sound playing */
 static void eng_speaker(double us, int on, uint16_t div)
 {
+    us = aud_us(us);
     float gain = 1;
     const GameModule *g = eng_cur;
     if (g && g->context && g->context->sound_now) {
@@ -101,7 +141,7 @@ static void eng_speaker(double us, int on, uint16_t div)
 static void eng_sound_tap(int what, uint16_t n, const uint8_t *list, int x)
 {
     const GameModule *g = eng_cur;
-    double us = eng_clock_us();
+    double us = eng_audio_clock();
     switch (what) {
     case SH_TAP_START: {
         static uint16_t notes[1024];
@@ -289,7 +329,8 @@ int eng_start(const GameModule *g, const char *dir)
     eng_clock_speaker = eng_speaker;
     eng_clock_on_frame(eng_display_frame);
     eng_clock_on_picture(eng_yield);
-    eng_audio_reset(eng_clock_us());
+    aud_clock_sync(eng_clock_us());
+    eng_audio_reset(eng_audio_clock());
     eng_scene_reset(g->video);
     vtap_hook = eng_scene_tap;
     eng_replay_on = 0;
