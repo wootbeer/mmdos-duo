@@ -13,6 +13,9 @@
 - The frame rate counter and messages flickered with Interpolation on
 - With Interpolation the background pulsed when Mega Man stopped: the games move the camera back
   a step every other frame, and now it eases evenly
+- With Interpolation the background wobbled while scrolling: the pictures now follow the display's
+  refreshes, a frame that's a refresh shorter than the rest (with a slowdown) no longer makes the
+  next pictures jump, and the camera is the game's own rather than the 4-pixel steps
 
 ### Changed
 - Game slowdown is 18 by default: a third of full speed (20 frames a second), about the pace the

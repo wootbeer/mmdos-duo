@@ -1805,7 +1805,9 @@ static int enhanced_picture(double behind)
 {
     EngSceneView v;
     memset(&v, 0, sizeof v);
-    v.smooth = cfg_now.smooth;
+    /* with Interpolation the camera is the game's own, not the card's 4-pixel steps, so a camera
+       moving 2 pixels a frame moves evenly */
+    v.smooth = cfg_now.smooth || cfg_now.interp;
     v.wide = cfg_now.wide ? scr_wide_sides() : 0;
     /* Wide: the sides are play area and not dimmed, except where it falls back (boss rooms) */
     v.dim = cfg_now.wide == WIDE_PLAY && eng_view_extra_now() > 0 ? 100 : cfg_now.side_dim;
@@ -1916,11 +1918,22 @@ static unsigned long interp_at, interp_gap = 1;     /* retrace of the last new f
 
 static void interp_latch(void)
 {
+    static unsigned long gaps[5];       /* the last ones, for the pace */
+    static int ngaps;
     unsigned long r = (unsigned long)eng_clock_frame();
     if (!eng_scene_latch()) return;
     unsigned long g = r - interp_at;
-    interp_gap = g < 1 ? 1 : g > 4 ? 4 : g;          /* a longer wait (a pause) is not a pace */
+    g = g < 1 ? 1 : g > 4 ? 4 : g;                  /* a longer wait (a pause) is not a pace */
     interp_at = r;
+    /* the pace is the median of the last five: a single short or long frame (2 retraces among
+       3s with a slowdown) doesn't make the next one hold or jump */
+    gaps[ngaps++ % 5] = g;
+    int n = ngaps < 5 ? ngaps : 5;
+    unsigned long sorted[5];
+    memcpy(sorted, gaps, sizeof sorted);
+    for (int i = 1; i < n; i++)
+        for (int j = i; j > 0 && sorted[j - 1] > sorted[j]; j--) { unsigned long t = sorted[j]; sorted[j] = sorted[j - 1]; sorted[j - 1] = t; }
+    interp_gap = sorted[n / 2];
 }
 
 /* how far back toward the frame before; f is the position in this retrace, 0 to 1 */
@@ -1962,8 +1975,8 @@ static void interpolate(void)
     }
 }
 
-/* A game speed other than 100%: a frame no longer lasts a whole number of refreshes, so the
-   pictures follow the display instead of the frames. Each refresh that falls in this frame's
+/* With Interpolation, or a game speed other than 100% (a frame then doesn't last a whole number
+   of refreshes): the pictures follow the display instead of the frames. Each refresh that falls in this frame's
    time shows it, interpolated to that moment (the Enhanced renderer with Interpolation), and a
    frame with no refresh in its time isn't shown. With vsync the display sets the pace; without,
    a picture each refresh period and a wait for the frame's end. */
@@ -1979,7 +1992,8 @@ static Uint64 shown_at(Uint64 now, Uint64 per)
 
 static int present_timed(void)
 {
-    return cur && cfg_now.speed != 100 && !fast && !subframes && !smenu_is_open() && !rewinding
+    return cur && (cfg_now.speed != 100 || (cfg_now.renderer && cfg_now.interp)) && !fast && !subframes
+           && !smenu_is_open() && !rewinding
            && !(shot && max_frames && frame + 1 >= max_frames);        /* --shot: the frame as it was */
 }
 
