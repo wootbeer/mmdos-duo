@@ -54,8 +54,9 @@ with the debug key unless you give it the release key (see [docs/RELEASING.md](d
 These need the game files in `gamefiles/mm1` and `gamefiles/mm3`.
 
 - `make -C rig` builds the test rig, which runs the original games and checks the C against them.
-- `python3 tools/reference.py check -j 8` runs every script in `tests/` and compares the result
-  with the original's.
+- `python3 tools/reference.py record -j 8` records what every script in `tests/` does (the state,
+  picture and sound) into `ref/`; record once on a commit you trust. After a change,
+  `python3 tools/reference.py check -j 8` runs them again and names the first difference.
 - `tools/verify.sh mm3` checks the converted routines call by call.
 - `python3 tools/build.py` checks that the decomp builds the original EXEs.
 

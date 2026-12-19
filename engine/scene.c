@@ -157,6 +157,12 @@ uint8_t *eng_scene_save(size_t *n)
     uint8_t *out = (uint8_t *)malloc(size), *o = out;
     if (!out) return NULL;
     memcpy(o, &S, sizeof S);
+    /* no addresses in the state: they differ from run to run, and loading sets them anyway */
+#define SC_NOPTR(f) do { size_t at_ = (size_t)((const uint8_t *)&(f) - (const uint8_t *)&S), n_ = sizeof(f); memset(o + at_, 0, n_); } while (0)
+    SC_NOPTR(S.ops);
+    for (int i = 0; i < SC_SPRS; i++) { SC_NOPTR(S.spr[i].pix); SC_NOPTR(S.spr[i].sc); }
+    SC_NOPTR(S.tile_sc);
+#undef SC_NOPTR
     o += sizeof S;
     memcpy(o, &L, sizeof L);
     o += sizeof L;

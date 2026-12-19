@@ -154,6 +154,7 @@ void eng_image_snap_take(void *m)
     M.cpu = cpu; M.icount = eng_icount;
     eng_files_tell(M.fpos);
     memcpy(m, &M, sizeof M);
+    ((EngMachine *)m)->cpu.memory = NULL;  /* an address: not part of the state (snap_put keeps cpu's) */
 }
 void eng_image_snap_put(const void *m)
 {
