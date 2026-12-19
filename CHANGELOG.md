@@ -13,6 +13,9 @@
 - The frame rate counter and messages flickered with Interpolation on
 
 ### Changed
+- Game slowdown is 18 by default: a third of full speed (20 frames a second), about the pace the
+  games were made for; the music keeps its tempo. An mmdos-duo.ini from 0.1.x with slowdown 3
+  (the old default) moves to 18; any other value is kept
 - The settings: Game, Display and Sound have their own pages, and a page taller than the window
   scrolls. Smooth scrolling is no longer in the settings: it changed only a frame as a scroll
   starts or stops (the ini still takes `smooth`)

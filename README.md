@@ -23,8 +23,9 @@ Made for retro handhelds, but works with keyboard, gamepad and touch.
   kept as a setting
 - Some bugs of the originals fixed, see the [changelog](CHANGELOG.md)
 
-Everything plays as it did on DOS by default, except a slight Game slowdown (3). The extras are
-all in the settings.
+Everything plays as it did on DOS by default, except Game slowdown 18: on a fast PC the games run
+at 60 frames a second, much faster than they were made for, and 18 brings them to 20. F1 and F2
+change it in a game. The extras are all in the settings.
 
 ## Download
 Get the latest version from [Releases](https://github.com/wootbeer/mmdos-duo/releases).

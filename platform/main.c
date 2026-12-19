@@ -356,7 +356,7 @@ static int pad_back_free = 1;           /* Back opens the settings unless [pad] 
     .renderer = 0, .smooth = 0, .wide = WIDE_OFF, .hud_edge = 0, .side_dim = 50, .card_colors = 0, \
     .interp = 0, .upscale = 1, .up_sprites = ENG_UPSCALE_SCALENX, .up_tiles = ENG_UPSCALE_SCALENX, \
     .packs = 0, .pack_dump = 0, \
-    .rewind = 0, .rewind_seconds = 30, .show_fps = 0, .speed = 100, .slowdown = 3, .god = 0, \
+    .rewind = 0, .rewind_seconds = 30, .show_fps = 0, .speed = 100, .slowdown = 18, .god = 0, \
     .touch_mode = 0, .touch_size = 2, .touch_opacity = 30, \
 }
 const ClientSettings cfg_defaults = CFG_DEFAULTS;
@@ -787,6 +787,7 @@ static void config_load(void)
     FILE *f = eng_fopen(cfg_path, "r");
     if (!f) return;
     char line[1100], sect[32] = "";
+    int has_speed = 0;
     while (fgets(line, sizeof line, f)) {
         char *t = trim(line);
         if (*t == '#' || *t == ';' || !*t) continue;
@@ -794,9 +795,14 @@ static void config_load(void)
         char *eq = strchr(t, '=');
         if (!eq) continue;
         *eq = 0;
-        cfg_apply(sect, trim(t), uncomment(trim(eq + 1)));
+        char *key = trim(t);
+        if (!SDL_strcasecmp(sect, "game") && !SDL_strcasecmp(key, "speed")) has_speed = 1;
+        cfg_apply(sect, key, uncomment(trim(eq + 1)));
     }
     fclose(f);
+    /* an ini from 0.1.x (no speed key yet) with that version's default slowdown, 3: the new
+       default, 18 (a third of full speed, about as the games were made to run) */
+    if (!has_speed && cfg_now.slowdown == 3) cfg_now.slowdown = cfg_defaults.slowdown;
     bind_back_check();
 }
 

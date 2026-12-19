@@ -72,9 +72,10 @@
 # The game speed, 50 to 120 percent of the original's 60 frames a second: play, animation, music
 # and sound together, notes at the same pitch. 117 is a VGA card's pace. Best with interpolate = 1.
 speed = 100
-# The games' own F1/F2 slowdown, 0 (the original speed, fast on EGA) to 64; F1/F2 in a game
-# change it. 3 by default.
-slowdown = 3
+# The games' own F1/F2 slowdown, 0 to 64; F1/F2 in a game change it. The games wait for the
+# screen, so it gives three speeds: up to about 6 full speed (60 frames a second, fast on EGA),
+# 8 to 16 half (30), 18 and up a third (20). 18 by default.
+slowdown = 18
 # God mode: the player takes no damage (0 off, 1 on)
 god = 0
 
